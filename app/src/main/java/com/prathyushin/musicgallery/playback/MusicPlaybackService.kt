@@ -32,6 +32,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.widget.WidgetUpdater
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -75,10 +76,12 @@ class MusicPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 refreshCustomLayout()
                 fadeInIfNeeded(player)
+                updateHomeWidgets()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) scheduleCrossfadeMonitor() else stopCrossfadeMonitor()
+                updateHomeWidgets()
             }
         })
 
@@ -247,6 +250,45 @@ class MusicPlaybackService : MediaSessionService() {
     private fun stopCrossfadeMonitor() {
         crossfadeRunnable?.let { mainHandler.removeCallbacks(it) }
         crossfadeRunnable = null
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val player = exoPlayer
+        when (intent?.action) {
+            WidgetUpdater.ACTION_TOGGLE_PLAY -> if (player != null) {
+                if (player.isPlaying) player.pause() else player.play()
+            }
+            WidgetUpdater.ACTION_NEXT -> player?.seekToNextMediaItem()
+            WidgetUpdater.ACTION_PREV -> player?.seekToPreviousMediaItem()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun updateHomeWidgets() {
+        val player = exoPlayer ?: return
+        val item = player.currentMediaItem
+        val meta = item?.mediaMetadata
+        val title = meta?.title?.toString()
+        val artist = meta?.artist?.toString()
+        val isPlaying = player.isPlaying
+        val artUri = meta?.artworkUri
+
+        if (artUri != null) {
+            bitmapExecutor?.execute {
+                val bmp = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        contentResolver.loadThumbnail(artUri, Size(256, 256), null)
+                    } else {
+                        contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it) }
+                    }
+                }.getOrNull()
+                mainHandler.post {
+                    WidgetUpdater.updateAll(applicationContext, title, artist, isPlaying, bmp)
+                }
+            }
+        } else {
+            WidgetUpdater.updateAll(applicationContext, title, artist, isPlaying, null)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
