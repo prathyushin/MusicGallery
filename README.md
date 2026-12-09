@@ -101,5 +101,5 @@ cd MusicGallery
 ---
 
 <div align="center">
-  Built by <strong>Pratyush</strong>
+  Built by <strong>Prathyush</strong>
 </div>
