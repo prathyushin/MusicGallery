@@ -10,8 +10,31 @@ data class RestoredMusicSession(
     val repeatMode: Int
 )
 
+enum class UserRegion(val label: String, val subtitle: String) {
+    GLOBAL("Global", "Standard 4-season weather & holidays"),
+    INDIA_KERALA("India (Kerala)", "Kerala monsoons, Vishu, Onam & Indian festivals")
+}
+
 class SessionStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isOnboardingCompleted(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun saveUserProfile(name: String, region: UserRegion) {
+        prefs.edit()
+            .putString(KEY_USER_NAME, name.trim())
+            .putString(KEY_USER_REGION, region.name)
+            .putBoolean(KEY_ONBOARDING_DONE, true)
+            .apply()
+    }
+
+    fun getUserName(): String = prefs.getString(KEY_USER_NAME, "").orEmpty()
+
+    fun getUserRegion(): UserRegion {
+        val raw = prefs.getString(KEY_USER_REGION, UserRegion.GLOBAL.name)
+        return runCatching { UserRegion.valueOf(raw ?: UserRegion.GLOBAL.name) }
+            .getOrDefault(UserRegion.GLOBAL)
+    }
 
     fun saveSeasonPreference(prefName: String) {
         prefs.edit().putString(KEY_SEASON_PREF, prefName).apply()
@@ -95,5 +118,8 @@ class SessionStore(context: Context) {
         private const val KEY_REPEAT = "music_repeat"
         private const val KEY_PODCAST_FEEDS = "podcast_feeds"
         private const val KEY_SEASON_PREF = "season_preference"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_REGION = "user_region"
+        private const val KEY_ONBOARDING_DONE = "onboarding_completed"
     }
 }

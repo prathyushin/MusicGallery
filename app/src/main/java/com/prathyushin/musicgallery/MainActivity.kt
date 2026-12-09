@@ -38,6 +38,11 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
@@ -170,13 +176,16 @@ fun MusicGalleryApp(
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
+    var userName by remember { mutableStateOf(sessionStore.getUserName()) }
+    var userRegion by remember { mutableStateOf(sessionStore.getUserRegion()) }
+    var showOnboardingDialog by remember { mutableStateOf(!sessionStore.isOnboardingCompleted()) }
     var seasonPref by remember {
         mutableStateOf(
             runCatching { SeasonPreference.valueOf(sessionStore.getSeasonPreference()) }
                 .getOrDefault(SeasonPreference.AUTO)
         )
     }
-    val activeSeason = remember(seasonPref) { resolveActiveSeason(seasonPref) }
+    val activeSeason = remember(seasonPref, userRegion) { resolveActiveSeason(seasonPref, userRegion) }
     var showSeasonDialog by remember { mutableStateOf(false) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
@@ -422,6 +431,7 @@ fun MusicGalleryApp(
                                         favorites = favorites,
                                         accentColor = activePalette.accent,
                                         activeSeason = activeSeason,
+                                        userName = userName,
                                         onPlayTracks = ::playList,
                                         onToggleFavorite = libraryViewModel::toggleFavorite,
                                         onPlayNext = controller::playNext,
@@ -555,12 +565,106 @@ fun MusicGalleryApp(
         }
     }
 
+    if (showOnboardingDialog) {
+        var draftName by remember { mutableStateOf(userName) }
+        var draftRegion by remember { mutableStateOf(userRegion) }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Welcome to Music Gallery") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Personalize your greetings and seasonal weather. You can change this anytime.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        singleLine = true,
+                        label = { Text("Your name") },
+                        placeholder = { Text("e.g. Pratyush") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "Region",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    UserRegion.entries.forEach { regionOption ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { draftRegion = regionOption }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = draftRegion == regionOption,
+                                onClick = { draftRegion = regionOption }
+                            )
+                            Column {
+                                Text(regionOption.label, color = LiquidColors.TextPrimary)
+                                Text(regionOption.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        userName = draftName.trim()
+                        userRegion = draftRegion
+                        sessionStore.saveUserProfile(userName, userRegion)
+                        showOnboardingDialog = false
+                    }
+                ) { Text("Continue") }
+            }
+        )
+    }
+
     if (showSeasonDialog) {
+        var editName by remember(showSeasonDialog) { mutableStateOf(userName) }
         AlertDialog(
             onDismissRequest = { showSeasonDialog = false },
-            title = { Text("Seasonal Atmosphere") },
+            title = { Text("Profile & Seasonal Atmosphere") },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        singleLine = true,
+                        label = { Text("Your name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Region", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    UserRegion.entries.forEach { regionOption ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    userRegion = regionOption
+                                    sessionStore.saveUserProfile(editName, regionOption)
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = userRegion == regionOption,
+                                onClick = {
+                                    userRegion = regionOption
+                                    sessionStore.saveUserProfile(editName, regionOption)
+                                }
+                            )
+                            Text(regionOption.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Atmosphere", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     SeasonPreference.entries.forEach { option ->
                         Row(
                             modifier = Modifier
@@ -568,9 +672,7 @@ fun MusicGalleryApp(
                                 .clickable {
                                     seasonPref = option
                                     sessionStore.saveSeasonPreference(option.name)
-                                    showSeasonDialog = false
-                                }
-                                .padding(vertical = 4.dp),
+                                },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
@@ -578,7 +680,6 @@ fun MusicGalleryApp(
                                 onClick = {
                                     seasonPref = option
                                     sessionStore.saveSeasonPreference(option.name)
-                                    showSeasonDialog = false
                                 }
                             )
                             Text(option.label, color = LiquidColors.TextPrimary)
@@ -587,7 +688,13 @@ fun MusicGalleryApp(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSeasonDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = {
+                        userName = editName.trim()
+                        sessionStore.saveUserProfile(userName, userRegion)
+                        showSeasonDialog = false
+                    }
+                ) { Text("Done") }
             }
         )
     }

@@ -49,6 +49,7 @@ fun HomeScreen(
     favorites: Set<Long>,
     accentColor: Color,
     activeSeason: ActiveSeason = ActiveSeason.NONE,
+    userName: String = "",
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onPlayNext: (Track) -> Unit,
@@ -57,7 +58,7 @@ fun HomeScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val greeting = remember(activeSeason) { buildSeasonalGreeting(activeSeason) }
+    val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }
