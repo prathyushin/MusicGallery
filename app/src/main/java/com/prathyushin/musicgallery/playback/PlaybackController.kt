@@ -7,10 +7,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +72,9 @@ class PlaybackController(
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
     private val _queueMediaIds = MutableStateFlow<List<String>>(emptyList())
     val queueMediaIds: StateFlow<List<String>> = _queueMediaIds.asStateFlow()
 
@@ -124,6 +129,7 @@ class PlaybackController(
                     _currentMediaId.value = connectedController.currentMediaItem?.mediaId
                     _shuffleEnabled.value = connectedController.shuffleModeEnabled
                     _repeatMode.value = connectedController.repeatMode
+                    _playbackSpeed.value = connectedController.playbackParameters.speed
                     syncQueue()
                     syncSnapshot()
                     if (connectedController.isPlaying) startPositionTicker()
@@ -209,11 +215,35 @@ class PlaybackController(
         }
     }
 
+    fun restoreQueuePaused(
+        tracks: List<Track>,
+        index: Int,
+        positionMs: Long,
+        shuffleEnabled: Boolean,
+        repeatMode: Int
+    ) {
+        if (tracks.isEmpty() || index !in tracks.indices) return
+        enqueueOrRun {
+            controller?.apply {
+                if (mediaItemCount > 0) return@apply
+                setMediaItems(tracks.map(::toMediaItem), index, positionMs.coerceAtLeast(0L))
+                this.shuffleModeEnabled = shuffleEnabled
+                this.repeatMode = repeatMode
+                prepare()
+                pause()
+                syncQueue()
+                syncSnapshot()
+            }
+        }
+    }
+
     fun playQueue(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty() || index !in tracks.indices) return
         val target = tracks[index]
         enqueueOrRun {
             controller?.apply {
+                setPlaybackParameters(PlaybackParameters(1.0f))
+                _playbackSpeed.value = 1.0f
                 setMediaItems(tracks.map(::toMediaItem), index, 0L)
                 prepare()
                 play()
@@ -221,6 +251,48 @@ class PlaybackController(
                 syncSnapshot()
             }
             onTrackStarted(target.id)
+        }
+    }
+
+    fun playPodcastEpisode(episode: PodcastEpisode, showTitle: String, startPositionMs: Long = 0L) {
+        val audioUrl = episode.audioUrl ?: return
+        val item = MediaItem.Builder()
+            .setMediaId("podcast:${episode.id}")
+            .setUri(audioUrl)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(episode.title)
+                    .setArtist(showTitle)
+                    .setArtworkUri(episode.artworkUrl?.let(Uri::parse))
+                    .build()
+            )
+            .build()
+        enqueueOrRun {
+            controller?.apply {
+                setMediaItem(item, startPositionMs.coerceAtLeast(0L))
+                prepare()
+                play()
+                syncQueue()
+                syncSnapshot()
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        _playbackSpeed.value = clamped
+        enqueueOrRun {
+            controller?.setPlaybackParameters(PlaybackParameters(clamped))
+        }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        enqueueOrRun {
+            controller?.let { active ->
+                val target = (active.currentPosition + deltaMs).coerceAtLeast(0L)
+                active.seekTo(target)
+                _positionMs.value = target
+            }
         }
     }
 

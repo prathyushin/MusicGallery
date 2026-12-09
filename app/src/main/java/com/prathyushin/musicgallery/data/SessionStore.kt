@@ -1,0 +1,92 @@
+package com.prathyushin.musicgallery.data
+
+import android.content.Context
+
+data class RestoredMusicSession(
+    val queueIds: List<Long>,
+    val currentTrackId: Long?,
+    val positionMs: Long,
+    val shuffleEnabled: Boolean,
+    val repeatMode: Int
+)
+
+class SessionStore(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun saveAppMode(mode: String) {
+        prefs.edit().putString(KEY_APP_MODE, mode).apply()
+    }
+
+    fun getAppMode(): String = prefs.getString(KEY_APP_MODE, MODE_MUSIC) ?: MODE_MUSIC
+
+    fun saveMusicSession(
+        queueIds: List<Long>,
+        currentTrackId: Long?,
+        positionMs: Long,
+        shuffleEnabled: Boolean,
+        repeatMode: Int
+    ) {
+        val serializedIds = queueIds.take(200).joinToString(",")
+        prefs.edit()
+            .putString(KEY_QUEUE_IDS, serializedIds)
+            .putLong(KEY_CURRENT_TRACK_ID, currentTrackId ?: -1L)
+            .putLong(KEY_POSITION_MS, positionMs.coerceAtLeast(0L))
+            .putBoolean(KEY_SHUFFLE, shuffleEnabled)
+            .putInt(KEY_REPEAT, repeatMode)
+            .apply()
+    }
+
+    fun loadMusicSession(): RestoredMusicSession? {
+        val rawIds = prefs.getString(KEY_QUEUE_IDS, "").orEmpty()
+        if (rawIds.isBlank()) return null
+        val ids = rawIds.split(",").mapNotNull { it.toLongOrNull() }
+        if (ids.isEmpty()) return null
+        val currentId = prefs.getLong(KEY_CURRENT_TRACK_ID, -1L).takeIf { it > 0L }
+        return RestoredMusicSession(
+            queueIds = ids,
+            currentTrackId = currentId,
+            positionMs = prefs.getLong(KEY_POSITION_MS, 0L),
+            shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+            repeatMode = prefs.getInt(KEY_REPEAT, 0)
+        )
+    }
+
+    fun getSavedPodcastFeeds(): List<String> {
+        val raw = prefs.getStringSet(KEY_PODCAST_FEEDS, emptySet()).orEmpty()
+        return raw.sorted()
+    }
+
+    fun addPodcastFeed(feedUrl: String) {
+        val current = prefs.getStringSet(KEY_PODCAST_FEEDS, emptySet()).orEmpty().toMutableSet()
+        current.add(feedUrl.trim())
+        prefs.edit().putStringSet(KEY_PODCAST_FEEDS, current).apply()
+    }
+
+    fun removePodcastFeed(feedUrl: String) {
+        val current = prefs.getStringSet(KEY_PODCAST_FEEDS, emptySet()).orEmpty().toMutableSet()
+        current.remove(feedUrl)
+        prefs.edit().putStringSet(KEY_PODCAST_FEEDS, current).apply()
+    }
+
+    fun saveEpisodeProgress(episodeId: String, positionMs: Long) {
+        prefs.edit().putLong("ep_pos_$episodeId", positionMs.coerceAtLeast(0L)).apply()
+    }
+
+    fun getEpisodeProgress(episodeId: String): Long {
+        return prefs.getLong("ep_pos_$episodeId", 0L)
+    }
+
+    companion object {
+        const val MODE_MUSIC = "MUSIC"
+        const val MODE_PODCAST = "PODCAST"
+
+        private const val PREFS_NAME = "music_gallery_session"
+        private const val KEY_APP_MODE = "app_mode"
+        private const val KEY_QUEUE_IDS = "music_queue_ids"
+        private const val KEY_CURRENT_TRACK_ID = "music_current_track_id"
+        private const val KEY_POSITION_MS = "music_position_ms"
+        private const val KEY_SHUFFLE = "music_shuffle"
+        private const val KEY_REPEAT = "music_repeat"
+        private const val KEY_PODCAST_FEEDS = "podcast_feeds"
+    }
+}
