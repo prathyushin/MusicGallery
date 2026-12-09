@@ -192,6 +192,9 @@ fun MusicGalleryApp(
     val availableRecapMonths by libraryViewModel.availableRecapMonths.collectAsState()
     val selectedRecapMonth by libraryViewModel.selectedRecapMonth.collectAsState()
     val yearlyWrap by libraryViewModel.yearlyWrap.collectAsState()
+    val weatherMix by libraryViewModel.weatherMix.collectAsState()
+    val habitMix by libraryViewModel.habitMix.collectAsState()
+    val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
     var showYearlyWrap by remember { mutableStateOf(false) }
 
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
@@ -277,6 +280,12 @@ fun MusicGalleryApp(
     LaunchedEffect(activity) {
         if ((activity as? MainActivity)?.hasAudioPermission() == true) {
             libraryViewModel.scanLibrary()
+        }
+    }
+
+    LaunchedEffect(tracks.size, activeSeason) {
+        if (tracks.isNotEmpty()) {
+            libraryViewModel.refreshWeatherMix(activeSeason)
         }
     }
 
@@ -510,6 +519,14 @@ fun MusicGalleryApp(
                                         recentlyAdded = recentlyAdded,
                                         mostPlayed = mostPlayed,
                                         recentlyPlayed = recentlyPlayed,
+                                        weatherMix = weatherMix,
+                                        habitMix = habitMix,
+                                        rediscoverMix = rediscoverMix,
+                                        onSelectMood = { mood ->
+                                            libraryViewModel.buildMoodMix(mood) { mix ->
+                                                activeDetail = CollectionDetail(mix.title, mix.subtitle, mix.tracks)
+                                            }
+                                        },
                                         albums = albums,
                                         currentTrackId = currentTrack?.id,
                                         favorites = favorites,

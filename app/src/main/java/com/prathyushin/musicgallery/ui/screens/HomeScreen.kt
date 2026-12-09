@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.radio.CuratedMix
+import com.prathyushin.musicgallery.radio.MusicMood
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -47,6 +49,10 @@ fun HomeScreen(
     recentlyAdded: List<Track>,
     mostPlayed: List<Track> = emptyList(),
     recentlyPlayed: List<Track> = emptyList(),
+    weatherMix: CuratedMix? = null,
+    habitMix: CuratedMix? = null,
+    rediscoverMix: CuratedMix? = null,
+    onSelectMood: (MusicMood) -> Unit = {},
     albums: List<AlbumGroup>,
     currentTrackId: Long?,
     favorites: Set<Long>,
@@ -105,12 +111,74 @@ fun HomeScreen(
         if (tracks.isEmpty()) {
             item { EmptyLibraryState() }
         } else {
-            if (customization.showSmartMixes && (mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty())) {
+            item {
+                SectionHeader("Moods & Vibes", "Tailored offline mixes from your acoustic library")
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(MusicMood.entries) { mood ->
+                        LiquidGlassContainer(
+                            modifier = Modifier.clickable { onSelectMood(mood) },
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(
+                                    text = mood.label,
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = mood.subtitle,
+                                    color = LiquidColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val hasMixes = mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty() ||
+                weatherMix != null || habitMix != null || rediscoverMix != null
+            if (customization.showSmartMixes && hasMixes) {
                 item {
                     SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (weatherMix != null && weatherMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = weatherMix.title,
+                                    subtitle = weatherMix.subtitle,
+                                    sampleTrack = weatherMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(weatherMix.title, weatherMix.subtitle, weatherMix.tracks) }
+                                )
+                            }
+                        }
+                        if (habitMix != null && habitMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = habitMix.title,
+                                    subtitle = habitMix.subtitle,
+                                    sampleTrack = habitMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(habitMix.title, habitMix.subtitle, habitMix.tracks) }
+                                )
+                            }
+                        }
+                        if (rediscoverMix != null && rediscoverMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = rediscoverMix.title,
+                                    subtitle = rediscoverMix.subtitle,
+                                    sampleTrack = rediscoverMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(rediscoverMix.title, rediscoverMix.subtitle, rediscoverMix.tracks) }
+                                )
+                            }
+                        }
                         if (mostPlayed.isNotEmpty()) {
                             item {
                                 SmartMixCard(

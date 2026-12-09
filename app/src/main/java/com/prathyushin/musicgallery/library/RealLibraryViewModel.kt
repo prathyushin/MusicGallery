@@ -23,7 +23,11 @@ import com.prathyushin.musicgallery.radio.LibraryIndexWorker
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.radio.RadioQueueRanker
 import com.prathyushin.musicgallery.radio.SmartQueueDatabase
+import com.prathyushin.musicgallery.radio.CuratedMix
+import com.prathyushin.musicgallery.radio.MusicMood
 import com.prathyushin.musicgallery.radio.TrackFilter
+import com.prathyushin.musicgallery.radio.VibeRecommendationEngine
+import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +86,15 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _yearlyWrap = MutableStateFlow(YearlyWrapData(year = currentYear))
     val yearlyWrap: StateFlow<YearlyWrapData> = _yearlyWrap.asStateFlow()
+
+    private val _weatherMix = MutableStateFlow<CuratedMix?>(null)
+    val weatherMix: StateFlow<CuratedMix?> = _weatherMix.asStateFlow()
+
+    private val _habitMix = MutableStateFlow<CuratedMix?>(null)
+    val habitMix: StateFlow<CuratedMix?> = _habitMix.asStateFlow()
+
+    private val _rediscoverMix = MutableStateFlow<CuratedMix?>(null)
+    val rediscoverMix: StateFlow<CuratedMix?> = _rediscoverMix.asStateFlow()
 
     private val sessionStore = SessionStore(application.applicationContext)
 
@@ -299,13 +312,70 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             db.getPlayEventsInRange(ms, me)
         }
         _monthlyRecap.value = RecapEngine.buildMonthlyRecap(selYear, selMonth, monthEvents, byId)
+        val indexedList = smartQueueDb.getAllTracks()
+        val indexedByMediaId = indexedList.associateBy { it.mediaStoreId }
+        val favIds = _favorites.value
+
         _yearlyWrap.value = RecapEngine.buildYearlyWrap(
             year = currentYear,
             userName = sessionStore.getUserName(),
             events = yearEvents,
             tracksById = byId,
-            indexedTracks = smartQueueDb.getAllTracks()
+            indexedTracks = indexedList
         )
+
+        val nowMs = System.currentTimeMillis()
+        val hour24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        _habitMix.value = VibeRecommendationEngine.buildTimeOfDayHabitMix(
+            currentHour24 = hour24,
+            tracks = scanned,
+            playEvents = yearEvents,
+            indexedByMediaId = indexedByMediaId
+        ).takeIf { it.tracks.isNotEmpty() }
+
+        _rediscoverMix.value = VibeRecommendationEngine.buildRediscoverMix(
+            tracks = scanned,
+            playEvents = yearEvents,
+            favoriteIds = favIds,
+            nowMs = nowMs
+        ).takeIf { it.tracks.isNotEmpty() }
+    }
+
+    fun refreshWeatherMix(season: ActiveSeason) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val scanned = _tracks.value
+            if (scanned.isEmpty()) {
+                _weatherMix.value = null
+                return@launch
+            }
+            val indexedByMediaId = smartQueueDb.getAllTracks().associateBy { it.mediaStoreId }
+            val mix = VibeRecommendationEngine.buildWeatherMix(
+                season = season,
+                tracks = scanned,
+                indexedByMediaId = indexedByMediaId,
+                favoriteIds = _favorites.value
+            )
+            _weatherMix.value = mix.takeIf { it.tracks.isNotEmpty() }
+        }
+    }
+
+    fun buildMoodMix(mood: MusicMood, onReady: (CuratedMix) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val scanned = _tracks.value
+            val indexedByMediaId = smartQueueDb.getAllTracks().associateBy { it.mediaStoreId }
+            val radioEvents = smartQueueDb.getRecentPlaybackEvents(windowDays = 90)
+            val mix = VibeRecommendationEngine.buildMoodMix(
+                mood = mood,
+                tracks = scanned,
+                indexedByMediaId = indexedByMediaId,
+                radioEvents = radioEvents,
+                favoriteIds = _favorites.value,
+                nowMs = System.currentTimeMillis()
+            )
+            withContext(Dispatchers.Main) {
+                onReady(mix)
+            }
+        }
     }
 
     private fun buildGroups(scanned: List<Track>) {
