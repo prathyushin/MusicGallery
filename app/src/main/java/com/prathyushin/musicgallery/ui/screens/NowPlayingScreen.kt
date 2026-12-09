@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -255,6 +257,27 @@ fun NowPlayingScreen(
                 }
             }
 
+            if (customization.playerCoverStyle == PlayerCoverStyle.SPATIAL_GLASS) {
+                SpatialGlassNowPlayingBody(
+                    queueTracks = queueTracks,
+                    pagerState = pagerState,
+                    track = track,
+                    playing = playing,
+                    progress = progress,
+                    positionMs = positionMs,
+                    effectiveDuration = effectiveDuration,
+                    isFavorite = isFavorite,
+                    palette = palette,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onSeekTo = onSeekTo,
+                    onToggleFavorite = onToggleFavorite,
+                    onOpenLyrics = { activeSheet = PlayerSheet.LYRICS },
+                    onOpenEq = { activeSheet = PlayerSheet.EQ },
+                    onOpenQueue = { activeSheet = PlayerSheet.QUEUE }
+                )
+            } else {
             Spacer(Modifier.height(14.dp))
 
             HorizontalPager(
@@ -495,6 +518,7 @@ fun NowPlayingScreen(
                         Text("Queue (${queueTracks.size})", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
                     }
                 }
+            }
             }
         }
     }
@@ -741,6 +765,234 @@ private fun WaveformScrubber(
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
+        }
+    }
+}
+
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SpatialGlassNowPlayingBody(
+    queueTracks: List<Track>,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    track: Track,
+    playing: Boolean,
+    progress: Float,
+    positionMs: Long,
+    effectiveDuration: Long,
+    isFavorite: Boolean,
+    palette: ArtworkPalette,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenQueue: () -> Unit
+) {
+    Spacer(Modifier.weight(0.6f))
+
+    // 3D Fanned Spatial Glass Carousel
+    HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = 2,
+        contentPadding = PaddingValues(horizontal = 54.dp),
+        pageSpacing = (-22).dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(378.dp)
+    ) { page ->
+        val pageTrack = queueTracks[page]
+        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+        val absOffset = pageOffset.absoluteValue.coerceIn(0f, 2f)
+        val clamped = absOffset.coerceIn(0f, 1f)
+        val scale = lerp(0.80f, 1f, 1f - clamped)
+        val alpha = lerp(0.62f, 1f, 1f - clamped)
+        val rotationY = (pageOffset * 26f).coerceIn(-34f, 34f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2f - absOffset)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                    this.rotationY = rotationY
+                    cameraDistance = 14f * density
+                }
+                .clip(RoundedCornerShape(30.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.20f),
+                            Color(0xFF1A181F).copy(alpha = 0.72f)
+                        )
+                    )
+                )
+                .border(1.2.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(30.dp))
+                .padding(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                TrackArtwork(
+                    track = pageTrack,
+                    size = 264.dp,
+                    cornerRadius = 22.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = pageTrack.artist,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = pageTrack.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    Spacer(Modifier.weight(0.5f))
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+        Slider(
+            value = progress,
+            onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+            ),
+            modifier = Modifier.fillMaxWidth().height(26.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+            Text(formatDuration(effectiveDuration), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    // Floating Spatial Glass Control Dock Pill
+    LiquidGlassContainer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        shape = RoundedCornerShape(36.dp),
+        tint = Color(0x661C1A22)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xCC0F0F14))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackArtwork(track = track, size = 38.dp, cornerRadius = 10.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (isFavorite) LiquidColors.CrimsonGlow else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(2.5.dp)
+                        .background(palette.accent)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(onClick = onPlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play or pause",
+                        tint = Color.Black,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+                IconButton(onClick = onOpenLyrics, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Lyrics, "Lyrics", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onOpenEq, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Tune, "Equalizer", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onOpenQueue, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp))
+                }
+            }
         }
     }
 }
