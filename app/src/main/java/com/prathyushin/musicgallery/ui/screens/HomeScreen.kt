@@ -1,0 +1,254 @@
+package com.prathyushin.musicgallery.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.model.AlbumGroup
+import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
+import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.SectionHeader
+import com.prathyushin.musicgallery.ui.components.TrackArtwork
+import com.prathyushin.musicgallery.ui.components.TrackRow
+import java.util.Calendar
+
+@Composable
+fun HomeScreen(
+    tracks: List<Track>,
+    recentlyAdded: List<Track>,
+    albums: List<AlbumGroup>,
+    currentTrackId: Long?,
+    favorites: Set<Long>,
+    accentColor: Color,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onOpenAlbum: (AlbumGroup) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "GOOD MORNING"
+            in 12..16 -> "GOOD AFTERNOON"
+            in 17..21 -> "GOOD EVENING"
+            else -> "LATE NIGHT"
+        }
+    }
+    val favoriteTracks = remember(tracks, favorites) {
+        tracks.filter { it.id in favorites }
+    }
+    val quickPicks = remember(favoriteTracks, recentlyAdded, tracks) {
+        (favoriteTracks + recentlyAdded + tracks).distinctBy { it.id }.take(4)
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 165.dp)
+    ) {
+        item {
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+                color = accentColor
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Your sound,\nyour world.",
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (tracks.isEmpty()) {
+                    "Music Gallery scans audio stored on your device."
+                } else {
+                    "${tracks.size} songs · ${albums.size} albums · ${favorites.size} favorites"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = LiquidColors.TextSecondary
+            )
+        }
+
+        if (tracks.isEmpty()) {
+            item { EmptyLibraryState() }
+        } else {
+            item {
+                SectionHeader("Quick Picks", "Jump straight back into your library")
+            }
+            item {
+                val rows = if (quickPicks.size > 2) 2 else 1
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.height((rows * 94 + (rows - 1) * 12).dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    userScrollEnabled = false
+                ) {
+                    items(quickPicks, key = { it.id }) { track ->
+                        LiquidGlassContainer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(94.dp)
+                                .clickable {
+                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    onPlayTracks(tracks, idx)
+                                },
+                            shape = RoundedCornerShape(22.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TrackArtwork(track = track, size = 68.dp, cornerRadius = 14.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (albums.isNotEmpty()) {
+                item {
+                    SectionHeader("Albums", "Tap any album to explore its tracks")
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(albums.take(12), key = { "${it.id}-${it.name}" }) { album ->
+                            Column(
+                                modifier = Modifier
+                                    .width(142.dp)
+                                    .clickable { onOpenAlbum(album) }
+                            ) {
+                                TrackArtwork(
+                                    track = album.tracks.firstOrNull(),
+                                    size = 142.dp,
+                                    cornerRadius = 22.dp
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = album.name,
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = album.artist,
+                                    color = LiquidColors.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (recentlyAdded.isNotEmpty()) {
+                item {
+                    SectionHeader("Recently Added", "Newest audio files on this device")
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(recentlyAdded.take(10), key = { "recent-${it.id}" }) { track ->
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .clickable {
+                                        val idx = recentlyAdded.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                        onPlayTracks(recentlyAdded, idx)
+                                    },
+                                shape = RoundedCornerShape(22.dp)
+                            ) {
+                                Column(Modifier.padding(10.dp)) {
+                                    TrackArtwork(track = track, size = 116.dp, cornerRadius = 16.dp)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = track.title,
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionHeader("All Music", "${tracks.size} songs available offline")
+            }
+            items(tracks, key = { "all-${it.id}" }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlayingCurrent = track.id == currentTrackId,
+                    isFavorite = track.id in favorites,
+                    onClick = {
+                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        onPlayTracks(tracks, idx)
+                    },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    onPlayNext = { onPlayNext(track) },
+                    onAddToQueue = { onAddToQueue(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) }
+                )
+            }
+        }
+    }
+}
