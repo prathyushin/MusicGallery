@@ -42,6 +42,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -85,6 +88,7 @@ import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
+import com.prathyushin.musicgallery.data.WeatherCity
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
@@ -99,6 +103,7 @@ private enum class SettingsPage {
     PLAYBACK,
     LIBRARY,
     ATMOSPHERE,
+    BACKUP,
     UPDATES
 }
 
@@ -114,15 +119,24 @@ fun SettingsScreen(
     albumCount: Int,
     artistCount: Int,
     accentColor: Color,
+    liveWeatherEnabled: Boolean,
+    weatherCity: WeatherCity,
+    weatherStatusText: String?,
+    backupStatusText: String?,
     updateStatusText: String?,
     onBack: () -> Unit,
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
+    onToggleLiveWeather: (Boolean) -> Unit,
+    onSelectWeatherCity: (WeatherCity) -> Unit,
+    onRefreshLiveWeather: () -> Unit,
     onToggleEqEnabled: (Boolean) -> Unit,
     onBassBoostChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
     onRescanLibrary: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onOpenProfile: () -> Unit,
     onCheckUpdates: () -> Unit,
     onPreviewUpdateBubble: () -> Unit,
@@ -181,9 +195,23 @@ fun SettingsScreen(
                 seasonPref = seasonPref,
                 activeSeason = activeSeason,
                 userRegion = userRegion,
+                liveWeatherEnabled = liveWeatherEnabled,
+                weatherCity = weatherCity,
+                weatherStatusText = weatherStatusText,
                 accentColor = accentColor,
                 onSelectSeasonPref = onSelectSeasonPref,
+                onToggleLiveWeather = onToggleLiveWeather,
+                onSelectWeatherCity = onSelectWeatherCity,
+                onRefreshLiveWeather = onRefreshLiveWeather,
                 onOpenProfile = onOpenProfile,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.BACKUP -> BackupSettingsPage(
+                backupStatusText = backupStatusText,
+                accentColor = accentColor,
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -288,8 +316,18 @@ private fun SettingsHomeList(
 
         item {
             Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("SYSTEM & ABOUT")
+            SettingsSectionLabel("BACKUP, SYSTEM & ABOUT")
             Spacer(Modifier.height(6.dp))
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Backup,
+                title = "Backup & Restore",
+                subtitle = "Export or import favorites, playlists & stats",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.BACKUP) }
+            )
+        }
+
+        item {
             SettingsCategoryCard(
                 icon = Icons.Rounded.SystemUpdate,
                 title = "Updates",
@@ -513,8 +551,14 @@ private fun AtmosphereSettingsPage(
     seasonPref: SeasonPreference,
     activeSeason: ActiveSeason,
     userRegion: UserRegion,
+    liveWeatherEnabled: Boolean,
+    weatherCity: WeatherCity,
+    weatherStatusText: String?,
     accentColor: Color,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
+    onToggleLiveWeather: (Boolean) -> Unit,
+    onSelectWeatherCity: (WeatherCity) -> Unit,
+    onRefreshLiveWeather: () -> Unit,
     onOpenProfile: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -537,6 +581,47 @@ private fun AtmosphereSettingsPage(
         }
 
         item {
+            SettingsGroupCard("LIVE WEATHER SYNC (OPEN-METEO)", accentColor) {
+                ToggleRow(
+                    label = "Sync Auto Mode with Live Weather",
+                    checked = liveWeatherEnabled,
+                    onCheckedChange = onToggleLiveWeather
+                )
+                if (liveWeatherEnabled) {
+                    Spacer(Modifier.height(6.dp))
+                    AboutMetaRow(
+                        label = "Forecast",
+                        value = weatherStatusText ?: "Fetching ${weatherCity.label}…"
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    WeatherCity.entries.forEach { city ->
+                        RadioRow(
+                            label = city.label,
+                            selected = weatherCity == city,
+                            onClick = { onSelectWeatherCity(city) }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.22f))
+                            .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                            .clickable(onClick = onRefreshLiveWeather),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Refresh, null, tint = accentColor, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Refresh Weather Now", color = accentColor, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        item {
             SettingsGroupCard("WEATHER & FESTIVAL EFFECTS", accentColor) {
                 SeasonPreference.entries.forEach { pref ->
                     RadioRow(
@@ -556,6 +641,88 @@ private fun AtmosphereSettingsPage(
                 accentColor = accentColor,
                 onClick = onOpenProfile
             )
+        }
+    }
+}
+
+
+@Composable
+private fun BackupSettingsPage(
+    backupStatusText: String?,
+    accentColor: Color,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar(
+                "Backup & Restore",
+                "Local JSON snapshot of your library & preferences",
+                onBack
+            )
+        }
+
+        item {
+            SettingsGroupCard("WHAT IS INCLUDED", accentColor) {
+                AboutMetaRow("Favorites & Playlists", "Included")
+                AboutMetaRow("Listening History & Recap", "Included")
+                AboutMetaRow("Track Tag Overrides", "Included")
+                AboutMetaRow("Theme, Weather & Podcasts", "Included")
+                if (!backupStatusText.isNullOrBlank()) {
+                    AboutMetaRow("Status", backupStatusText)
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onExportBackup),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.CloudUpload, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Export Backup (.json)", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        item {
+            LiquidGlassContainer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clickable(onClick = onImportBackup),
+                shape = CircleShape
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, null, tint = LiquidColors.TextPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Restore from Backup File",
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
         }
     }
 }

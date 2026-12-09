@@ -76,6 +76,35 @@ class SessionStore(context: Context) {
         )
     }
 
+
+    fun saveLiveWeatherEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_WEATHER_ENABLED, enabled).apply()
+    }
+
+    fun isLiveWeatherEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false)
+
+    fun saveWeatherCityId(cityId: String) {
+        prefs.edit().putString(KEY_WEATHER_CITY_ID, cityId).apply()
+    }
+
+    fun getWeatherCityId(): String = prefs.getString(KEY_WEATHER_CITY_ID, "kochi") ?: "kochi"
+
+    fun saveLastWeatherSnapshot(summary: String, tempC: Float, weatherCode: Int) {
+        prefs.edit()
+            .putString(KEY_LAST_WEATHER_SUMMARY, summary)
+            .putFloat(KEY_LAST_WEATHER_TEMP, tempC)
+            .putInt(KEY_LAST_WEATHER_CODE, weatherCode)
+            .apply()
+    }
+
+    fun getLastWeatherSummary(): String = prefs.getString(KEY_LAST_WEATHER_SUMMARY, "").orEmpty()
+
+    fun getLastWeatherTempC(): Float? =
+        if (prefs.contains(KEY_LAST_WEATHER_TEMP)) prefs.getFloat(KEY_LAST_WEATHER_TEMP, 0f) else null
+
+    fun getLastWeatherCode(): Int? =
+        if (prefs.contains(KEY_LAST_WEATHER_CODE)) prefs.getInt(KEY_LAST_WEATHER_CODE, -1) else null
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -163,5 +192,10 @@ class SessionStore(context: Context) {
         private const val KEY_SHOW_SMART_MIXES = "cust_smart_mixes"
         private const val KEY_SHOW_ALBUMS = "cust_albums"
         private const val KEY_SHOW_RECENT = "cust_recent"
+        private const val KEY_LIVE_WEATHER_ENABLED = "live_weather_enabled"
+        private const val KEY_WEATHER_CITY_ID = "weather_city_id"
+        private const val KEY_LAST_WEATHER_SUMMARY = "last_weather_summary"
+        private const val KEY_LAST_WEATHER_TEMP = "last_weather_temp"
+        private const val KEY_LAST_WEATHER_CODE = "last_weather_code"
     }
 }

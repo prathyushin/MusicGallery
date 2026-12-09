@@ -1,11 +1,15 @@
 package com.prathyushin.musicgallery.podcast
 
+import android.content.Context
+import android.net.Uri
 import android.util.Xml
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.PodcastShow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -16,11 +20,85 @@ class PodcastFeedRepository {
                 connectTimeout = 10_000
                 readTimeout = 15_000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "MusicGallery/3.1")
+                setRequestProperty("User-Agent", "MusicGallery/6.0")
             }
             connection.inputStream.use { input -> parse(input, feedUrl) }.also { connection.disconnect() }
         }
     }
+
+    fun getDownloadedFile(context: Context, episode: PodcastEpisode): File? {
+        val file = File(podcastsDir(context), "${sanitizeId(episode.id)}.mp3")
+        return file.takeIf { it.exists() && it.length() > 0L }
+    }
+
+    fun getDownloadedEpisodeIds(context: Context): Set<String> {
+        val dir = podcastsDir(context)
+        return dir.listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.name.endsWith(".mp3") && it.length() > 0L }
+            ?.map { it.name.removeSuffix(".mp3") }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    fun getTotalDownloadBytes(context: Context): Long {
+        return podcastsDir(context).listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+    }
+
+    fun resolvePlayableEpisode(context: Context, episode: PodcastEpisode): PodcastEpisode {
+        val localFile = getDownloadedFile(context, episode) ?: return episode
+        return episode.copy(audioUrl = Uri.fromFile(localFile).toString())
+    }
+
+    suspend fun downloadEpisode(context: Context, episode: PodcastEpisode): Result<File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = episode.audioUrl ?: error("Episode has no audio URL")
+                val dir = podcastsDir(context)
+                val target = File(dir, "${sanitizeId(episode.id)}.mp3")
+                val temp = File(dir, "${sanitizeId(episode.id)}.tmp")
+
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = true
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "MusicGallery/6.0")
+                }
+                try {
+                    connection.inputStream.use { input ->
+                        FileOutputStream(temp).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                            }
+                            output.flush()
+                        }
+                    }
+                    if (target.exists()) target.delete()
+                    if (!temp.renameTo(target)) {
+                        temp.copyTo(target, overwrite = true)
+                        temp.delete()
+                    }
+                    target
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+
+    fun deleteDownload(context: Context, episode: PodcastEpisode): Boolean {
+        val file = File(podcastsDir(context), "${sanitizeId(episode.id)}.mp3")
+        return !file.exists() || file.delete()
+    }
+
+    private fun podcastsDir(context: Context): File =
+        File(context.filesDir, "podcasts").apply { mkdirs() }
+
+    private fun sanitizeId(id: String): String =
+        id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     private fun parse(input: java.io.InputStream, feedUrl: String): PodcastFeed {
         val parser = Xml.newPullParser().apply { setInput(input, "UTF-8") }

@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -63,7 +64,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,10 @@ import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.AppUpdateChecker
+import com.prathyushin.musicgallery.data.BackupManager
+import com.prathyushin.musicgallery.data.LiveWeatherService
+import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.data.WeatherCity
 import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
@@ -223,7 +230,105 @@ fun MusicGalleryApp(
                 .getOrDefault(SeasonPreference.AUTO)
         )
     }
-    val activeSeason = remember(seasonPref, userRegion) { resolveActiveSeason(seasonPref, userRegion) }
+    var liveWeatherEnabled by remember { mutableStateOf(sessionStore.isLiveWeatherEnabled()) }
+    var weatherCity by remember { mutableStateOf(WeatherCity.fromId(sessionStore.getWeatherCityId())) }
+    var liveWeatherSeason by remember {
+        mutableStateOf<ActiveSeason?>(
+            sessionStore.getLastWeatherCode()?.let { code ->
+                sessionStore.getLastWeatherTempC()?.let { temp ->
+                    LiveWeatherService.mapWeatherToSeason(code, temp)
+                }
+            }
+        )
+    }
+    var weatherStatusText by remember {
+        mutableStateOf(sessionStore.getLastWeatherSummary().takeIf { it.isNotBlank() })
+    }
+    var backupStatusText by remember { mutableStateOf<String?>(null) }
+
+    val activeSeason = remember(seasonPref, userRegion, liveWeatherSeason, liveWeatherEnabled) {
+        resolveActiveSeason(
+            preference = seasonPref,
+            region = userRegion,
+            liveWeatherSeason = if (liveWeatherEnabled) liveWeatherSeason else null
+        )
+    }
+
+    fun refreshLiveWeather() {
+        if (!liveWeatherEnabled) {
+            liveWeatherSeason = null
+            return
+        }
+        weatherStatusText = "Fetching ${weatherCity.label}…"
+        appScope.launch {
+            LiveWeatherService.fetchCurrentWeather(weatherCity)
+                .onSuccess { snap ->
+                    liveWeatherSeason = snap.mappedSeason
+                    weatherStatusText = "${snap.formattedSummary} -> ${snap.mappedSeason.badge}"
+                    sessionStore.saveLastWeatherSnapshot(snap.formattedSummary, snap.temperatureC, snap.weatherCode)
+                }
+                .onFailure {
+                    weatherStatusText = sessionStore.getLastWeatherSummary()
+                        .takeIf { s -> s.isNotBlank() }
+                        ?: "Offline · using calendar season"
+                }
+        }
+    }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            backupStatusText = "Exporting backup…"
+            appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    val db = MusicGalleryDatabase(context.applicationContext)
+                    try {
+                        BackupManager.exportToUri(context.applicationContext, uri, db, sessionStore)
+                    } finally {
+                        db.close()
+                    }
+                }
+                backupStatusText = res.fold(
+                    onSuccess = { s ->
+                        "Exported ${s.favoriteCount} favorites, ${s.playlistCount} playlists, ${s.playEventCount} plays"
+                    },
+                    onFailure = { err -> "Export failed: ${err.message ?: "Unknown error"}" }
+                )
+            }
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupStatusText = "Restoring backup…"
+            appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    val db = MusicGalleryDatabase(context.applicationContext)
+                    try {
+                        BackupManager.importFromUri(context.applicationContext, uri, db, sessionStore)
+                    } finally {
+                        db.close()
+                    }
+                }
+                res.onSuccess { s ->
+                    userName = sessionStore.getUserName()
+                    userRegion = sessionStore.getUserRegion()
+                    seasonPref = runCatching { SeasonPreference.valueOf(sessionStore.getSeasonPreference()) }
+                        .getOrDefault(SeasonPreference.AUTO)
+                    customization = sessionStore.loadCustomization()
+                    liveWeatherEnabled = sessionStore.isLiveWeatherEnabled()
+                    weatherCity = WeatherCity.fromId(sessionStore.getWeatherCityId())
+                    libraryViewModel.scanLibrary()
+                    backupStatusText = "Restored ${s.favoriteCount} favorites, ${s.playlistCount} playlists, ${s.playEventCount} plays"
+                }.onFailure { err ->
+                    backupStatusText = "Restore failed: ${err.message ?: "Invalid file"}"
+                }
+            }
+        }
+    }
     var showSeasonDialog by remember { mutableStateOf(false) }
     var customization by remember { mutableStateOf(sessionStore.loadCustomization()) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
@@ -299,6 +404,10 @@ fun MusicGalleryApp(
 
     LaunchedEffect(Unit) {
         pendingUpdate = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+    }
+
+    LaunchedEffect(liveWeatherEnabled, weatherCity) {
+        refreshLiveWeather()
     }
 
     LaunchedEffect(tracks.size, activeSeason) {
@@ -762,6 +871,10 @@ fun MusicGalleryApp(
                     albumCount = albums.size,
                     artistCount = artists.size,
                     accentColor = activePalette.accent,
+                    liveWeatherEnabled = liveWeatherEnabled,
+                    weatherCity = weatherCity,
+                    weatherStatusText = weatherStatusText,
+                    backupStatusText = backupStatusText,
                     updateStatusText = updateStatusText,
                     onBack = { showSettings = false },
                     onUpdateCustomization = { updated ->
@@ -772,11 +885,26 @@ fun MusicGalleryApp(
                         seasonPref = pref
                         sessionStore.saveSeasonPreference(pref.name)
                     },
+                    onToggleLiveWeather = { enabled ->
+                        liveWeatherEnabled = enabled
+                        sessionStore.saveLiveWeatherEnabled(enabled)
+                    },
+                    onSelectWeatherCity = { city ->
+                        weatherCity = city
+                        sessionStore.saveWeatherCityId(city.id)
+                    },
+                    onRefreshLiveWeather = { refreshLiveWeather() },
                     onToggleEqEnabled = controller::setEqEnabled,
                     onBassBoostChange = controller::setBassBoost,
                     onVirtualizerChange = controller::setVirtualizer,
                     onCrossfadeChange = controller::setCrossfadeSeconds,
                     onRescanLibrary = { libraryViewModel.scanLibrary() },
+                    onExportBackup = {
+                        backupExportLauncher.launch("music_gallery_backup_${System.currentTimeMillis()}.json")
+                    },
+                    onImportBackup = {
+                        backupImportLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
                     onOpenProfile = { showOnboardingDialog = true },
                     onCheckUpdates = {
                         updateStatusText = "Checking for updates…"

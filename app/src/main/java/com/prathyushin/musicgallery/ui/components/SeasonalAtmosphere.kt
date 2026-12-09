@@ -59,7 +59,8 @@ enum class ActiveSeason(val badge: String, val festivalGreeting: String?) {
 
 fun resolveActiveSeason(
     preference: SeasonPreference,
-    region: UserRegion = UserRegion.GLOBAL
+    region: UserRegion = UserRegion.GLOBAL,
+    liveWeatherSeason: ActiveSeason? = null
 ): ActiveSeason {
     return when (preference) {
         SeasonPreference.WINTER -> ActiveSeason.WINTER
@@ -73,6 +74,7 @@ fun resolveActiveSeason(
         SeasonPreference.FESTIVE -> ActiveSeason.FESTIVE
         SeasonPreference.OFF -> ActiveSeason.NONE
         SeasonPreference.AUTO -> {
+            if (liveWeatherSeason != null) return liveWeatherSeason
             val cal = Calendar.getInstance()
             val year = cal.get(Calendar.YEAR)
             val month = cal.get(Calendar.MONTH) + 1

@@ -314,6 +314,120 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         )
     }
 
+
+    fun getAllFavoriteEntries(): List<Pair<Long, Long>> {
+        val list = mutableListOf<Pair<Long, Long>>()
+        readableDatabase.rawQuery("SELECT track_id, added_at FROM favorites ORDER BY added_at ASC", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                list += cursor.getLong(0) to cursor.getLong(1)
+            }
+        }
+        return list
+    }
+
+    fun getAllPlayEvents(): List<PlayEventRow> {
+        val rows = mutableListOf<PlayEventRow>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, artist, duration_ms, played_at FROM play_events ORDER BY played_at ASC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rows += PlayEventRow(
+                    trackId = cursor.getLong(0),
+                    artist = cursor.getString(1),
+                    durationMs = cursor.getLong(2),
+                    playedAt = cursor.getLong(3)
+                )
+            }
+        }
+        return rows
+    }
+
+    fun restoreFromBackup(
+        favorites: List<Pair<Long, Long>>,
+        playlists: List<Playlist>,
+        overrides: List<TrackOverride>,
+        playEvents: List<PlayEventRow>
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            favorites.forEach { (trackId, addedAt) ->
+                val cv = ContentValues().apply {
+                    put("track_id", trackId)
+                    put("added_at", addedAt)
+                }
+                db.insertWithOnConflict("favorites", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            overrides.forEach { ov ->
+                val cv = ContentValues().apply {
+                    put("track_id", ov.trackId)
+                    put("title", ov.title)
+                    put("artist", ov.artist)
+                    put("album", ov.album)
+                    put("year", ov.year)
+                }
+                db.insertWithOnConflict("track_overrides", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            val existingPlaylists = mutableMapOf<String, Long>()
+            db.rawQuery("SELECT id, name FROM playlists", null).use { c ->
+                while (c.moveToNext()) {
+                    existingPlaylists[c.getString(1).lowercase()] = c.getLong(0)
+                }
+            }
+
+            playlists.forEach { pl ->
+                val cleanName = pl.name.trim()
+                if (cleanName.isNotEmpty()) {
+                    val targetId = existingPlaylists[cleanName.lowercase()] ?: run {
+                        val cv = ContentValues().apply {
+                            put("name", cleanName)
+                            put("created_at", pl.createdAt)
+                        }
+                        val inserted = db.insert("playlists", null, cv)
+                        existingPlaylists[cleanName.lowercase()] = inserted
+                        inserted
+                    }
+                    if (targetId > 0L) {
+                        pl.trackIds.forEachIndexed { idx, tid ->
+                            val cv = ContentValues().apply {
+                                put("playlist_id", targetId)
+                                put("track_id", tid)
+                                put("position", idx)
+                            }
+                            db.insertWithOnConflict("playlist_tracks", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+                        }
+                    }
+                }
+            }
+
+            val existingPlayKeys = HashSet<String>()
+            db.rawQuery("SELECT track_id, played_at FROM play_events", null).use { c ->
+                while (c.moveToNext()) {
+                    existingPlayKeys.add("${c.getLong(0)}:${c.getLong(1)}")
+                }
+            }
+            playEvents.forEach { ev ->
+                val key = "${ev.trackId}:${ev.playedAt}"
+                if (existingPlayKeys.add(key)) {
+                    val cv = ContentValues().apply {
+                        put("track_id", ev.trackId)
+                        put("artist", ev.artist)
+                        put("duration_ms", ev.durationMs.coerceAtLeast(0L))
+                        put("played_at", ev.playedAt)
+                    }
+                    db.insert("play_events", null, cv)
+                }
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     companion object {
         private const val DB_NAME = "musicgallery.db"
         private const val DB_VERSION = 2

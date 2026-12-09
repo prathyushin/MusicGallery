@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,8 +107,26 @@ fun PodcastStudioScreen(
     onChangeSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val repository = remember { PodcastFeedRepository() }
     val scope = rememberCoroutineScope()
+    var downloadedIds by remember { mutableStateOf(repository.getDownloadedEpisodeIds(context)) }
+    var downloadingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun toggleDownload(episode: PodcastEpisode) {
+        if (episode.id in downloadingIds) return
+        if (episode.id in downloadedIds) {
+            repository.deleteDownload(context, episode)
+            downloadedIds = repository.getDownloadedEpisodeIds(context)
+        } else {
+            downloadingIds = downloadingIds + episode.id
+            scope.launch {
+                repository.downloadEpisode(context, episode)
+                downloadingIds = downloadingIds - episode.id
+                downloadedIds = repository.getDownloadedEpisodeIds(context)
+            }
+        }
+    }
 
     var feedUrls by remember { mutableStateOf(sessionStore.getSavedPodcastFeeds()) }
     var feeds by remember { mutableStateOf<List<PodcastFeed>>(emptyList()) }
@@ -157,7 +178,7 @@ fun PodcastStudioScreen(
                     if (currentMediaId == "podcast:${episode.id}") {
                         onPlayPause()
                     } else {
-                        onPlayEpisode(episode, showTitle, sessionStore.getEpisodeProgress(episode.id))
+                        onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, sessionStore.getEpisodeProgress(episode.id))
                     }
                 },
                 onSeekTo = onSeekTo,
@@ -170,16 +191,19 @@ fun PodcastStudioScreen(
                 feed = feed,
                 sessionStore = sessionStore,
                 currentMediaId = currentMediaId,
+                downloadedIds = downloadedIds,
+                downloadingIds = downloadingIds,
                 onBack = { selectedFeed = null },
                 onRemoveFeed = {
                     sessionStore.removePodcastFeed(feed.show.feedUrl.orEmpty())
                     feedUrls = sessionStore.getSavedPodcastFeeds()
                     selectedFeed = null
                 },
+                onToggleDownload = ::toggleDownload,
                 onPlayEpisode = { episode ->
                     activeEpisode = episode to feed.show.title
                     val resumeAt = sessionStore.getEpisodeProgress(episode.id)
-                    onPlayEpisode(episode, feed.show.title, resumeAt)
+                    onPlayEpisode(repository.resolvePlayableEpisode(context, episode), feed.show.title, resumeAt)
                     showPodcastPlayer = true
                 }
             )
@@ -398,9 +422,12 @@ fun PodcastStudioScreen(
                                 showTitle = showTitle,
                                 savedPosMs = savedPos,
                                 isPlayingThis = currentMediaId == "podcast:${episode.id}" && playing,
+                                isDownloaded = episode.id in downloadedIds,
+                                isDownloading = episode.id in downloadingIds,
+                                onToggleDownload = { toggleDownload(episode) },
                                 onClick = {
                                     activeEpisode = episode to showTitle
-                                    onPlayEpisode(episode, showTitle, savedPos)
+                                    onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
                                     showPodcastPlayer = true
                                 }
                             )
@@ -559,8 +586,11 @@ private fun PodcastShowDetail(
     feed: PodcastFeed,
     sessionStore: SessionStore,
     currentMediaId: String?,
+    downloadedIds: Set<String>,
+    downloadingIds: Set<String>,
     onBack: () -> Unit,
     onRemoveFeed: () -> Unit,
+    onToggleDownload: (PodcastEpisode) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit
 ) {
     LazyColumn(
@@ -624,6 +654,9 @@ private fun PodcastShowDetail(
                 showTitle = feed.show.title,
                 savedPosMs = savedPos,
                 isPlayingThis = currentMediaId == "podcast:${episode.id}",
+                isDownloaded = episode.id in downloadedIds,
+                isDownloading = episode.id in downloadingIds,
+                onToggleDownload = { onToggleDownload(episode) },
                 onClick = { onPlayEpisode(episode) }
             )
         }
@@ -636,6 +669,9 @@ private fun EpisodeCard(
     showTitle: String,
     savedPosMs: Long,
     isPlayingThis: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    onToggleDownload: () -> Unit,
     onClick: () -> Unit
 ) {
     Surface(
@@ -660,6 +696,7 @@ private fun EpisodeCard(
                 Spacer(Modifier.height(3.dp))
                 val meta = buildString {
                     append(showTitle)
+                    if (isDownloaded) append(" · Offline")
                     if (episode.durationMs > 0L) append(" · ${formatDuration(episode.durationMs)}")
                     if (savedPosMs > 10_000L) append(" · Resume ${formatDuration(savedPosMs)}")
                 }
@@ -671,6 +708,31 @@ private fun EpisodeCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            IconButton(
+                onClick = onToggleDownload,
+                modifier = Modifier.size(36.dp)
+            ) {
+                when {
+                    isDownloading -> CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = StudioLightColors.Navy
+                    )
+                    isDownloaded -> Icon(
+                        imageVector = Icons.Rounded.OfflinePin,
+                        contentDescription = "Downloaded offline (tap to remove)",
+                        tint = StudioLightColors.Navy,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download episode",
+                        tint = StudioLightColors.InkSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .size(38.dp)
