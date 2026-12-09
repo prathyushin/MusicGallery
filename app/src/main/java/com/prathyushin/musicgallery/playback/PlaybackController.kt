@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -12,6 +13,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.Track
@@ -84,6 +86,13 @@ class PlaybackController(
 
     private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
     val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+
+    private val _audioEffects = MutableStateFlow(
+        AudioEffectsState(
+            bands = listOf(60, 230, 910, 3600, 14000).mapIndexed { i, hz -> EqBandState(i, hz, 0) }
+        )
+    )
+    val audioEffects: StateFlow<AudioEffectsState> = _audioEffects.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -403,6 +412,77 @@ class PlaybackController(
                 _sleepTimerRemainingMs.value = remaining
                 delay(1000L)
             }
+        }
+    }
+
+    fun setEqEnabled(enabled: Boolean) {
+        _audioEffects.value = _audioEffects.value.copy(enabled = enabled)
+        sendCommand(MusicPlaybackService.CMD_SET_EQ_ENABLED, Bundle().apply {
+            putBoolean(MusicPlaybackService.ARG_ENABLED, enabled)
+        })
+    }
+
+    fun applyEqPreset(presetIndex: Int) {
+        val curves = mapOf(
+            0 to listOf(0, 0, 0, 0, 0),
+            1 to listOf(650, 450, 100, 0, 100),
+            2 to listOf(-150, 250, 450, 200, -100),
+            3 to listOf(500, 300, -100, 350, 550),
+            4 to listOf(350, 200, -150, 250, 400),
+            5 to listOf(450, 300, -50, 300, 500),
+            6 to listOf(-200, 100, 500, 400, 100)
+        )
+        val curve = curves[presetIndex]
+        val updatedBands = if (curve != null) {
+            _audioEffects.value.bands.mapIndexed { idx, b -> b.copy(levelMb = curve.getOrElse(idx) { 0 }) }
+        } else _audioEffects.value.bands
+        _audioEffects.value = _audioEffects.value.copy(presetIndex = presetIndex, bands = updatedBands)
+        sendCommand(MusicPlaybackService.CMD_SET_EQ_PRESET, Bundle().apply {
+            putInt(MusicPlaybackService.ARG_PRESET_INDEX, presetIndex)
+        })
+    }
+
+    fun setEqBandLevel(bandIndex: Int, levelMb: Int) {
+        val updatedBands = _audioEffects.value.bands.map {
+            if (it.index == bandIndex) it.copy(levelMb = levelMb) else it
+        }
+        _audioEffects.value = _audioEffects.value.copy(
+            bands = updatedBands,
+            presetIndex = _audioEffects.value.presetNames.lastIndex
+        )
+        sendCommand(MusicPlaybackService.CMD_SET_EQ_BAND, Bundle().apply {
+            putInt(MusicPlaybackService.ARG_BAND_INDEX, bandIndex)
+            putInt(MusicPlaybackService.ARG_LEVEL_MB, levelMb)
+        })
+    }
+
+    fun setBassBoost(strength: Int) {
+        val clamped = strength.coerceIn(0, 1000)
+        _audioEffects.value = _audioEffects.value.copy(bassBoostStrength = clamped)
+        sendCommand(MusicPlaybackService.CMD_SET_BASS_BOOST, Bundle().apply {
+            putInt(MusicPlaybackService.ARG_STRENGTH, clamped)
+        })
+    }
+
+    fun setVirtualizer(strength: Int) {
+        val clamped = strength.coerceIn(0, 1000)
+        _audioEffects.value = _audioEffects.value.copy(virtualizerStrength = clamped)
+        sendCommand(MusicPlaybackService.CMD_SET_VIRTUALIZER, Bundle().apply {
+            putInt(MusicPlaybackService.ARG_STRENGTH, clamped)
+        })
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 12)
+        _audioEffects.value = _audioEffects.value.copy(crossfadeSeconds = clamped)
+        sendCommand(MusicPlaybackService.CMD_SET_CROSSFADE, Bundle().apply {
+            putInt(MusicPlaybackService.ARG_SECONDS, clamped)
+        })
+    }
+
+    private fun sendCommand(action: String, args: Bundle) {
+        enqueueOrRun {
+            controller?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
         }
     }
 

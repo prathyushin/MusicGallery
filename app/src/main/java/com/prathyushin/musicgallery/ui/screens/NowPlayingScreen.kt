@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,6 +87,8 @@ import androidx.media3.common.Player
 import com.prathyushin.musicgallery.data.LyricsParser
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.AudioEffectsState
+import com.prathyushin.musicgallery.ui.components.EqualizerSheetContent
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
@@ -97,7 +100,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.sin
 
-private enum class PlayerSheet { NONE, QUEUE, LYRICS }
+private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,6 +116,13 @@ fun NowPlayingScreen(
     sleepTimerRemainingMs: Long?,
     isFavorite: Boolean,
     palette: ArtworkPalette,
+    audioEffects: AudioEffectsState,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onSelectEqPreset: (Int) -> Unit,
+    onEqBandLevelChange: (Int, Int) -> Unit,
+    onBassBoostChange: (Int) -> Unit,
+    onVirtualizerChange: (Int) -> Unit,
+    onCrossfadeChange: (Int) -> Unit,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -430,6 +440,29 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
+                        .clickable { activeSheet = PlayerSheet.EQ },
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.GraphicEq,
+                            null,
+                            tint = if (audioEffects.enabled || audioEffects.crossfadeSeconds > 0) palette.accent else LiquidColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("EQ", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
                         .clickable { activeSheet = PlayerSheet.QUEUE },
                     shape = RoundedCornerShape(22.dp)
                 ) {
@@ -439,7 +472,7 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Rounded.QueueMusic, null, tint = LiquidColors.TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Queue (${queueTracks.size})", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -571,6 +604,25 @@ fun NowPlayingScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (activeSheet == PlayerSheet.EQ) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF141419)
+        ) {
+            EqualizerSheetContent(
+                state = audioEffects,
+                accentColor = palette.accent,
+                onToggleEnabled = onToggleEqEnabled,
+                onSelectPreset = onSelectEqPreset,
+                onBandLevelChange = onEqBandLevelChange,
+                onBassBoostChange = onBassBoostChange,
+                onVirtualizerChange = onVirtualizerChange,
+                onCrossfadeChange = onCrossfadeChange
+            )
         }
     }
 

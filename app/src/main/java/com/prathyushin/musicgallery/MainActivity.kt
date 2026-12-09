@@ -206,6 +206,7 @@ fun MusicGalleryApp(
     val queueMediaIds by controller.queueMediaIds.collectAsState()
     val currentQueueIndex by controller.currentQueueIndex.collectAsState()
     val sleepTimerRemainingMs by controller.sleepTimerRemainingMs.collectAsState()
+    val audioEffects by controller.audioEffects.collectAsState()
 
     val queueTracks = remember(queueMediaIds, tracksById) {
         queueMediaIds.mapNotNull { id -> id.toLongOrNull()?.let { tracksById[it] } }
@@ -520,6 +521,13 @@ fun MusicGalleryApp(
                                     sleepTimerRemainingMs = sleepTimerRemainingMs,
                                     isFavorite = track.id in favorites,
                                     palette = activePalette,
+                                    audioEffects = audioEffects,
+                                    onToggleEqEnabled = controller::setEqEnabled,
+                                    onSelectEqPreset = controller::applyEqPreset,
+                                    onEqBandLevelChange = controller::setEqBandLevel,
+                                    onBassBoostChange = controller::setBassBoost,
+                                    onVirtualizerChange = controller::setVirtualizer,
+                                    onCrossfadeChange = controller::setCrossfadeSeconds,
                                     onClose = { showPlayer = false },
                                     onPlayPause = { if (playing) controller.pause() else controller.resume() },
                                     onNext = controller::next,
