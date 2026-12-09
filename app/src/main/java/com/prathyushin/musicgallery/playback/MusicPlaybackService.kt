@@ -6,21 +6,32 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
+import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -28,10 +39,16 @@ import java.util.concurrent.Executors
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
     private var bitmapExecutor: ListeningExecutorService? = null
+    private lateinit var database: MusicGalleryDatabase
+    private val effectsEngine = AudioEffectsEngine()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var crossfadeRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
+        database = MusicGalleryDatabase(applicationContext)
         val executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
         bitmapExecutor = executor
 
@@ -48,6 +65,22 @@ class MusicPlaybackService : MediaSessionService() {
             pauseAtEndOfMediaItems = false
             playWhenReady = false
         }
+        exoPlayer = player
+
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                effectsEngine.attachToAudioSession(audioSessionId)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                refreshCustomLayout()
+                fadeInIfNeeded(player)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) scheduleCrossfadeMonitor() else stopCrossfadeMonitor()
+            }
+        })
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -68,10 +101,152 @@ class MusicPlaybackService : MediaSessionService() {
             }
         setMediaNotificationProvider(notificationProvider)
 
+        val callback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_EQ_ENABLED, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_EQ_BAND, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_EQ_PRESET, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_BASS_BOOST, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_VIRTUALIZER, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_CROSSFADE, Bundle.EMPTY))
+                    .build()
+
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                when (customCommand.customAction) {
+                    CMD_TOGGLE_FAVORITE -> {
+                        val trackId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
+                        if (trackId != null) {
+                            database.toggleFavorite(trackId)
+                            refreshCustomLayout()
+                        }
+                    }
+                    CMD_CYCLE_REPEAT -> {
+                        val p = session.player
+                        p.repeatMode = when (p.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        refreshCustomLayout()
+                    }
+                    CMD_SET_EQ_ENABLED -> {
+                        effectsEngine.setEnabled(args.getBoolean(ARG_ENABLED, false))
+                    }
+                    CMD_SET_EQ_BAND -> {
+                        effectsEngine.setBandLevel(
+                            args.getInt(ARG_BAND_INDEX, 0),
+                            args.getInt(ARG_LEVEL_MB, 0)
+                        )
+                    }
+                    CMD_SET_EQ_PRESET -> {
+                        effectsEngine.applyPreset(args.getInt(ARG_PRESET_INDEX, 0))
+                    }
+                    CMD_SET_BASS_BOOST -> {
+                        effectsEngine.setBassBoost(args.getInt(ARG_STRENGTH, 0))
+                    }
+                    CMD_SET_VIRTUALIZER -> {
+                        effectsEngine.setVirtualizer(args.getInt(ARG_STRENGTH, 0))
+                    }
+                    CMD_SET_CROSSFADE -> {
+                        effectsEngine.setCrossfadeSeconds(args.getInt(ARG_SECONDS, 0))
+                    }
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
+            .setCallback(callback)
             .setSessionActivity(sessionActivity)
             .setBitmapLoader(ScopedArtworkBitmapLoader(executor))
             .build()
+
+        refreshCustomLayout()
+    }
+
+    private fun refreshCustomLayout() {
+        val session = mediaSession ?: return
+        val currentId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
+        val isFavorite = currentId != null && currentId in database.getFavoriteIds()
+
+        val favButton = CommandButton.Builder()
+            .setDisplayName(if (isFavorite) "Remove favorite" else "Add to favorites")
+            .setIconResId(if (isFavorite) R.drawable.ic_notif_fav_on else R.drawable.ic_notif_fav_off)
+            .setSessionCommand(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+            .build()
+
+        val repeatButton = CommandButton.Builder()
+            .setDisplayName("Repeat")
+            .setIconResId(R.drawable.ic_notif_repeat)
+            .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+            .build()
+
+        session.setCustomLayout(ImmutableList.of(favButton, repeatButton))
+    }
+
+    private fun fadeInIfNeeded(player: ExoPlayer) {
+        val cfMs = effectsEngine.state.crossfadeSeconds * 1000L
+        if (cfMs <= 0L) {
+            player.volume = 1.0f
+            return
+        }
+        player.volume = 0.15f
+        val start = System.currentTimeMillis()
+        val ramp = object : Runnable {
+            override fun run() {
+                val active = exoPlayer ?: return
+                val elapsed = System.currentTimeMillis() - start
+                val frac = (elapsed.toFloat() / cfMs.toFloat()).coerceIn(0f, 1f)
+                active.volume = 0.15f + 0.85f * frac
+                if (frac < 1f) {
+                    mainHandler.postDelayed(this, 60L)
+                }
+            }
+        }
+        mainHandler.post(ramp)
+    }
+
+    private fun scheduleCrossfadeMonitor() {
+        stopCrossfadeMonitor()
+        val monitor = object : Runnable {
+            override fun run() {
+                val player = exoPlayer ?: return
+                val cfMs = effectsEngine.state.crossfadeSeconds * 1000L
+                if (cfMs > 0L && player.isPlaying && player.duration > cfMs) {
+                    val remaining = player.duration - player.currentPosition
+                    if (remaining in 1L..cfMs) {
+                        val frac = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.1f, 1f)
+                        player.volume = frac
+                    }
+                }
+                if (player.isPlaying) {
+                    mainHandler.postDelayed(this, 120L)
+                }
+            }
+        }
+        crossfadeRunnable = monitor
+        mainHandler.post(monitor)
+    }
+
+    private fun stopCrossfadeMonitor() {
+        crossfadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        crossfadeRunnable = null
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -84,11 +259,14 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        stopCrossfadeMonitor()
+        effectsEngine.release()
         mediaSession?.run {
             player.release()
             release()
         }
         mediaSession = null
+        exoPlayer = null
         bitmapExecutor?.shutdownNow()
         bitmapExecutor = null
         super.onDestroy()
@@ -135,5 +313,21 @@ class MusicPlaybackService : MediaSessionService() {
     companion object {
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"
+
+        const val CMD_TOGGLE_FAVORITE = "com.prathyushin.musicgallery.CMD_TOGGLE_FAVORITE"
+        const val CMD_CYCLE_REPEAT = "com.prathyushin.musicgallery.CMD_CYCLE_REPEAT"
+        const val CMD_SET_EQ_ENABLED = "com.prathyushin.musicgallery.CMD_SET_EQ_ENABLED"
+        const val CMD_SET_EQ_BAND = "com.prathyushin.musicgallery.CMD_SET_EQ_BAND"
+        const val CMD_SET_EQ_PRESET = "com.prathyushin.musicgallery.CMD_SET_EQ_PRESET"
+        const val CMD_SET_BASS_BOOST = "com.prathyushin.musicgallery.CMD_SET_BASS_BOOST"
+        const val CMD_SET_VIRTUALIZER = "com.prathyushin.musicgallery.CMD_SET_VIRTUALIZER"
+        const val CMD_SET_CROSSFADE = "com.prathyushin.musicgallery.CMD_SET_CROSSFADE"
+
+        const val ARG_ENABLED = "enabled"
+        const val ARG_BAND_INDEX = "band_index"
+        const val ARG_LEVEL_MB = "level_mb"
+        const val ARG_PRESET_INDEX = "preset_index"
+        const val ARG_STRENGTH = "strength"
+        const val ARG_SECONDS = "seconds"
     }
 }
