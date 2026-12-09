@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
@@ -183,7 +184,13 @@ class PlaybackController(
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                .setArtworkUri(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
+                        Uri.parse(track.contentUri)
+                    } else {
+                        track.artworkUri?.let(Uri::parse)
+                    }
+                )
                 .build()
         )
         .build()
