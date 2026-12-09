@@ -1,0 +1,14 @@
+{
+  "latestVersionCode": 60,
+  "latestVersionName": "6.0.0-alpha01",
+  "minSupportedVersionCode": 60,
+  "forceUpdate": false,
+  "title": "Music Gallery new version is out",
+  "message": "Please update to the latest version for new features, smoother animations, and audio engine improvements.",
+  "releaseNotes": [
+    "Liquid Glass UI & Spatial Glass Carousel player",
+    "Offline Smart-Queue Radio, Moods & Weather Mixes",
+    "Monthly Recap & 7-slide Yearly Wrap-Up"
+  ],
+  "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases/latest"
+}

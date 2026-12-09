@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -70,6 +71,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.AppUpdateChecker
+import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
@@ -90,6 +93,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
 import com.prathyushin.musicgallery.ui.components.TrackInfoAndEditorSheet
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import com.prathyushin.musicgallery.ui.components.SeasonalAtmosphereOverlay
@@ -196,6 +200,7 @@ fun MusicGalleryApp(
     val habitMix by libraryViewModel.habitMix.collectAsState()
     val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
     var showYearlyWrap by remember { mutableStateOf(false) }
+    var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
 
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
@@ -281,6 +286,10 @@ fun MusicGalleryApp(
         if ((activity as? MainActivity)?.hasAudioPermission() == true) {
             libraryViewModel.scanLibrary()
         }
+    }
+
+    LaunchedEffect(Unit) {
+        pendingUpdate = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
     }
 
     LaunchedEffect(tracks.size, activeSeason) {
@@ -715,6 +724,26 @@ fun MusicGalleryApp(
                 season = activeSeason,
                 isLightSurface = isPodcastMode
             )
+
+            AnimatedVisibility(
+                visible = pendingUpdate != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                pendingUpdate?.let { update ->
+                    LiquidUpdateOverlay(
+                        update = update,
+                        accentColor = activePalette.accent,
+                        onUpdateNow = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
+                            runCatching { context.startActivity(intent) }
+                        },
+                        onDismiss = {
+                            if (!update.isMandatory) pendingUpdate = null
+                        }
+                    )
+                }
+            }
         }
     }
 
