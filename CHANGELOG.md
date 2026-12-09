@@ -1,48 +1,24 @@
-# Changelog
+# MusicGallery Changelog
 
-All notable Music Gallery changes are documented here.
+## 6.0.0-alpha01 (`v6.0-liquid-glass`)
+- Introduced the Liquid Glass design system with specular borders, reactive album-art color extraction (`Palette`), and a crisp floating bottom navigation pill.
+- Fixed the blurred navigation bar icons, frozen mini-player progress bar, and Android 10+ scoped-storage album artwork loading.
+- Upgraded `PlaybackController` to expose live position updates, shuffle/repeat (`OFF` / `ALL` / `ONE`) state, queue operations (`playNext`, `addToQueue`, reorder, remove), and a Sleep Timer.
+- Built a new `NowPlayingScreen` with 3D Cover-Flow, interactive waveform scrubber, Up Next queue sheet, and offline `.lrc` synchronized lyrics.
+- Added local SQLite persistence (`MusicGalleryDatabase`) for Liked Songs, custom Playlists, and 7-day listening statistics.
+- Added interactive Album, Artist, Folder, Favorites, and Playlist drill-down screens plus a weekly Listening Stats dashboard (minutes played, ranked Top Artists, On Repeat).
 
-## [5.1.0] — Flow Design System
+## 5.2-engine-foundation
+- Connection-safe `MediaController` command queue in `PlaybackController`.
 
-### Design
-- Unified the V5 visual language around Apple-inspired floating spatial navigation.
-- Kept the deep dark / neon energy associated with modern music interfaces while maintaining MusicGallery's own identity.
-- Formalized glassmorphism as a surface treatment for floating navigation and playback controls.
-- Formalized minimalism for navigation, library management and search.
-- Formalized controlled maximalism for artwork-led experiences and future Wrapped-style storytelling.
-- Reserved selective brutalist typography and composition for experimental moments rather than the entire product.
-- Preserved the ambient aura, immersive artwork treatment and Cover Flow-style Now Playing experience already present in V5.
+## 5.1.0
+- Flow design system with floating navigation and Media3 1.11.0.
 
-### Playback & Platform
-- Updated AndroidX Media3 from 1.9.0 to stable 1.11.0.
-- Kept the existing local-library and playback architecture intact.
-- Kept minimum Android version at API 28 and target SDK at 37.
-- Version code increased to 52.
+## 4.0.0-alpha01
+- Dedicated `MediaSessionService` background playback architecture.
 
-### Release
-- Release name: **5.1.0**.
-- Release branch: `v5.1.0-release`.
-- CI release pipeline is intended to build and publish the installable debug APK for validation.
+## 3.1.0-alpha01
+- First usable Jetpack Compose + Media3 release line.
 
-## [5.0.0-alpha02] — Glassmorphism & Aura Precision
-
-### Added
-- Glassmorphism & Aura UI hardening.
-- Real-library ViewModel integration.
-- Frosted navigation treatment.
-- System inset handling.
-- Live Cover Flow transforms.
-- Ambient artwork blur.
-
-## [3.1.0-alpha01] — The Listening Update
-
-### Added
-- Visible release version badge in the Home experience.
-- Dedicated "What's new" card for each user-visible release direction.
-- Centralized `AppVersion` object for user-facing release identity.
-- Versioning policy for future Music Gallery updates.
-- Refined copy and hierarchy across Home, Library, Podcasts and Search.
-
-## Versioning rule
-
-Every distributable update gets a new version code. User-visible changes should also increment the version name and be recorded in this file.
+## 1.0
+- Original installable offline MusicGallery APK.
