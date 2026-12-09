@@ -13,6 +13,16 @@ android {
         versionCode = 60
         versionName = "6.0.0-alpha01"
     }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
     buildFeatures { compose = true }
 }
 
