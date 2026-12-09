@@ -1,62 +1,253 @@
 package com.prathyushin.musicgallery.library
 
 import android.app.Application
+import android.content.ContentUris
+import android.os.Build
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.model.AlbumGroup
+import com.prathyushin.musicgallery.model.ArtistGroup
+import com.prathyushin.musicgallery.model.FolderGroup
+import com.prathyushin.musicgallery.model.ListeningStats
+import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 class RealLibraryViewModel(application: Application) : AndroidViewModel(application) {
+    private val db = MusicGalleryDatabase(application.applicationContext)
+
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
 
+    private val _albums = MutableStateFlow<List<AlbumGroup>>(emptyList())
+    val albums: StateFlow<List<AlbumGroup>> = _albums.asStateFlow()
+
+    private val _artists = MutableStateFlow<List<ArtistGroup>>(emptyList())
+    val artists: StateFlow<List<ArtistGroup>> = _artists.asStateFlow()
+
+    private val _folders = MutableStateFlow<List<FolderGroup>>(emptyList())
+    val folders: StateFlow<List<FolderGroup>> = _folders.asStateFlow()
+
+    private val _recentlyAdded = MutableStateFlow<List<Track>>(emptyList())
+    val recentlyAdded: StateFlow<List<Track>> = _recentlyAdded.asStateFlow()
+
+    private val _favorites = MutableStateFlow<Set<Long>>(emptySet())
+    val favorites: StateFlow<Set<Long>> = _favorites.asStateFlow()
+
+    private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _weeklyStats = MutableStateFlow(ListeningStats())
+    val weeklyStats: StateFlow<ListeningStats> = _weeklyStats.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
     fun scanLibrary() {
         viewModelScope.launch(Dispatchers.IO) {
-            val resolver = getApplication<Application>().contentResolver
-            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.ALBUM_ID,
-                MediaStore.Audio.Media.IS_MUSIC
-            )
-            val result = mutableListOf<Track>()
-            resolver.query(
-                collection,
-                projection,
-                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-                null,
-                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-            )?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idColumn)
-                    val albumId = cursor.getLong(albumIdColumn)
-                    result += Track(
-                        id = id,
-                        title = cursor.getString(titleColumn).orEmpty().ifBlank { "Unknown title" },
-                        artist = cursor.getString(artistColumn).orEmpty().ifBlank { "Unknown artist" },
-                        album = cursor.getString(albumColumn).orEmpty().ifBlank { "Unknown album" },
-                        durationMs = cursor.getLong(durationColumn),
-                        artworkUri = "content://media/external/audio/albumart/$albumId",
-                        contentUri = collection.buildUpon().appendPath(id.toString()).build().toString()
-                    )
-                }
+            _isScanning.value = true
+            try {
+                val scanned = queryDeviceAudio()
+                _tracks.value = scanned
+                buildGroups(scanned)
+                refreshUserData(scanned)
+            } finally {
+                _isScanning.value = false
             }
-            _tracks.value = result
         }
+    }
+
+    fun toggleFavorite(trackId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.toggleFavorite(trackId)
+            _favorites.value = db.getFavoriteIds()
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.createPlaylist(name)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.deletePlaylist(playlistId)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.addTrackToPlaylist(playlistId, trackId)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.removeTrackFromPlaylist(playlistId, trackId)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun recordTrackPlay(track: Track) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.recordPlay(track)
+            val byId = _tracks.value.associateBy { it.id }
+            _weeklyStats.value = db.getWeeklyStats(byId)
+        }
+    }
+
+    private fun refreshUserData(scanned: List<Track>) {
+        _favorites.value = db.getFavoriteIds()
+        _playlists.value = db.getPlaylists()
+        _weeklyStats.value = db.getWeeklyStats(scanned.associateBy { it.id })
+    }
+
+    private fun buildGroups(scanned: List<Track>) {
+        _recentlyAdded.value = scanned.sortedByDescending { it.dateAdded }.take(15)
+
+        _albums.value = scanned
+            .groupBy { it.albumId to it.album }
+            .values
+            .map { group ->
+                val first = group.first()
+                AlbumGroup(
+                    id = first.albumId,
+                    name = first.album,
+                    artist = first.artist,
+                    artworkUri = first.artworkUri,
+                    tracks = group.sortedBy { it.trackNumber }
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+
+        _artists.value = scanned
+            .groupBy { it.artist }
+            .values
+            .map { group ->
+                val first = group.first()
+                ArtistGroup(
+                    name = first.artist,
+                    artworkUri = first.artworkUri,
+                    albumCount = group.map { it.album }.distinct().size,
+                    tracks = group.sortedBy { it.title.lowercase() }
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+
+        _folders.value = scanned
+            .filter { it.folderPath.isNotBlank() }
+            .groupBy { it.folderPath }
+            .values
+            .map { group ->
+                val first = group.first()
+                FolderGroup(
+                    path = first.folderPath,
+                    name = first.folderName.ifBlank { "Music" },
+                    tracks = group.sortedBy { it.title.lowercase() }
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryDeviceAudio(): List<Track> {
+        val resolver = getApplication<Application>().contentResolver
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val projection = mutableListOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DATA
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection += MediaStore.Audio.Media.RELATIVE_PATH
+        }
+
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 5000"
+        val result = mutableListOf<Track>()
+
+        resolver.query(
+            collection,
+            projection.toTypedArray(),
+            selection,
+            null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val yearCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+            val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+            } else {
+                -1
+            }
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val albumId = cursor.getLong(albumIdCol)
+                val contentUri = ContentUris.withAppendedId(collection, id).toString()
+                val filePath = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else ""
+                val relPath = if (relPathCol >= 0) cursor.getString(relPathCol).orEmpty() else ""
+
+                val folderPath = when {
+                    filePath.isNotBlank() -> File(filePath).parent.orEmpty()
+                    relPath.isNotBlank() -> relPath.trimEnd('/')
+                    else -> "Device"
+                }
+                val folderName = folderPath.substringAfterLast('/').ifBlank { "Device" }
+
+                val rawArtist = cursor.getString(artistCol).orEmpty()
+                val artist = if (rawArtist.isBlank() || rawArtist == "<unknown>") "Unknown artist" else rawArtist
+                val rawAlbum = cursor.getString(albumCol).orEmpty()
+                val album = if (rawAlbum.isBlank() || rawAlbum == "<unknown>") "Unknown album" else rawAlbum
+
+                result += Track(
+                    id = id,
+                    title = cursor.getString(titleCol).orEmpty().ifBlank { "Unknown title" },
+                    artist = artist,
+                    album = album,
+                    durationMs = cursor.getLong(durationCol),
+                    artworkUri = "content://media/external/audio/albumart/$albumId",
+                    contentUri = contentUri,
+                    albumId = albumId,
+                    folderPath = folderPath,
+                    folderName = folderName,
+                    filePath = filePath,
+                    dateAdded = cursor.getLong(dateAddedCol),
+                    trackNumber = cursor.getInt(trackCol),
+                    year = cursor.getInt(yearCol)
+                )
+            }
+        }
+        return result
     }
 }
