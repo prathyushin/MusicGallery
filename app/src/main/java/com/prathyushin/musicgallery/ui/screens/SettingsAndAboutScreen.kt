@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -13,6 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,13 +43,20 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,27 +79,138 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
+import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.CornerStyle
+import com.prathyushin.musicgallery.data.PlayerCoverStyle
+import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
+import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import kotlin.math.cos
 import kotlin.math.sin
+
+private enum class SettingsPage {
+    HOME,
+    APPEARANCE,
+    PLAYBACK,
+    LIBRARY,
+    ATMOSPHERE,
+    UPDATES
+}
 
 @Composable
 fun SettingsScreen(
     userName: String,
     userRegion: UserRegion,
     activeSeason: ActiveSeason,
+    seasonPref: SeasonPreference,
     customization: AppCustomization,
+    audioEffects: AudioEffectsState,
+    trackCount: Int,
+    albumCount: Int,
+    artistCount: Int,
     accentColor: Color,
     updateStatusText: String?,
     onBack: () -> Unit,
-    onOpenCustomize: () -> Unit,
-    onOpenAtmosphere: () -> Unit,
+    onUpdateCustomization: (AppCustomization) -> Unit,
+    onSelectSeasonPref: (SeasonPreference) -> Unit,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onBassBoostChange: (Int) -> Unit,
+    onVirtualizerChange: (Int) -> Unit,
+    onCrossfadeChange: (Int) -> Unit,
+    onRescanLibrary: () -> Unit,
     onOpenProfile: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onPreviewUpdateBubble: () -> Unit,
+    onOpenAbout: () -> Unit
+) {
+    var activePage by remember { mutableStateOf(SettingsPage.HOME) }
+
+    AnimatedContent(
+        targetState = activePage,
+        transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(180))) },
+        label = "settingsCategoryTransition"
+    ) { page ->
+        when (page) {
+            SettingsPage.HOME -> SettingsHomeList(
+                userName = userName,
+                userRegion = userRegion,
+                activeSeason = activeSeason,
+                customization = customization,
+                audioEffects = audioEffects,
+                trackCount = trackCount,
+                accentColor = accentColor,
+                updateStatusText = updateStatusText,
+                onBack = onBack,
+                onNavigate = { activePage = it },
+                onOpenProfile = onOpenProfile,
+                onOpenAbout = onOpenAbout
+            )
+
+            SettingsPage.APPEARANCE -> AppearanceSettingsPage(
+                customization = customization,
+                accentColor = accentColor,
+                onUpdateCustomization = onUpdateCustomization,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.PLAYBACK -> PlaybackSettingsPage(
+                audioEffects = audioEffects,
+                accentColor = accentColor,
+                onToggleEqEnabled = onToggleEqEnabled,
+                onBassBoostChange = onBassBoostChange,
+                onVirtualizerChange = onVirtualizerChange,
+                onCrossfadeChange = onCrossfadeChange,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.LIBRARY -> LibrarySettingsPage(
+                trackCount = trackCount,
+                albumCount = albumCount,
+                artistCount = artistCount,
+                accentColor = accentColor,
+                onRescanLibrary = onRescanLibrary,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.ATMOSPHERE -> AtmosphereSettingsPage(
+                seasonPref = seasonPref,
+                activeSeason = activeSeason,
+                userRegion = userRegion,
+                accentColor = accentColor,
+                onSelectSeasonPref = onSelectSeasonPref,
+                onOpenProfile = onOpenProfile,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.UPDATES -> UpdatesSettingsPage(
+                updateStatusText = updateStatusText,
+                accentColor = accentColor,
+                onCheckUpdates = onCheckUpdates,
+                onPreviewUpdateBubble = onPreviewUpdateBubble,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsHomeList(
+    userName: String,
+    userRegion: UserRegion,
+    activeSeason: ActiveSeason,
+    customization: AppCustomization,
+    audioEffects: AudioEffectsState,
+    trackCount: Int,
+    accentColor: Color,
+    updateStatusText: String?,
+    onBack: () -> Unit,
+    onNavigate: (SettingsPage) -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     LazyColumn(
@@ -100,62 +220,66 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
-                }
-                Spacer(Modifier.width(4.dp))
-                Column {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary
-                    )
-                    Text(
-                        text = "Personalize your Liquid Glass experience",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                }
-            }
-        }
-
-        item {
-            SettingsSectionLabel("APPEARANCE & PLAYER")
-            Spacer(Modifier.height(8.dp))
-            SettingsRowCard(
-                icon = Icons.Rounded.Tune,
-                title = "Customize Look & Player",
-                subtitle = "${customization.accentPreset.label} · ${customization.playerCoverStyle.label}",
-                accentColor = accentColor,
-                onClick = onOpenCustomize
+            SettingsPageTopBar(
+                title = "Settings",
+                subtitle = "Crafted for speed, sound & Liquid Glass",
+                onBack = onBack
             )
         }
 
         item {
-            SettingsRowCard(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Seasonal & Weather Atmosphere",
-                subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge}" else "Ambient effects off",
+            SettingsSectionLabel("DESIGN & PLAYER")
+            Spacer(Modifier.height(6.dp))
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Palette,
+                title = "Appearance & Player",
+                subtitle = "${customization.accentPreset.label} · ${customization.playerCoverStyle.label}",
                 accentColor = accentColor,
-                onClick = onOpenAtmosphere
+                onClick = { onNavigate(SettingsPage.APPEARANCE) }
+            )
+        }
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.GraphicEq,
+                title = "Audio & Playback",
+                subtitle = "EQ ${if (audioEffects.enabled) "On" else "Off"} · Crossfade ${audioEffects.crossfadeSeconds}s",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.PLAYBACK) }
             )
         }
 
         item {
             Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("PROFILE & REGION")
-            Spacer(Modifier.height(8.dp))
-            SettingsRowCard(
+            SettingsSectionLabel("LIBRARY & ATMOSPHERE")
+            Spacer(Modifier.height(6.dp))
+            SettingsCategoryCard(
+                icon = Icons.Rounded.LibraryMusic,
+                title = "Library & Scanning",
+                subtitle = "$trackCount local tracks · Smart-Queue audio indexing",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.LIBRARY) }
+            )
+        }
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Seasonal & Weather Atmosphere",
+                subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge} (${userRegion.label})" else "Ambient effects off",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.ATMOSPHERE) }
+            )
+        }
+
+        item {
+            SettingsCategoryCard(
                 icon = Icons.Rounded.Person,
-                title = if (userName.isNotBlank()) userName else "Set Your Name & Region",
+                title = if (userName.isNotBlank()) "Profile · $userName" else "Profile & Region",
                 subtitle = userRegion.label,
                 accentColor = accentColor,
                 onClick = onOpenProfile
@@ -164,25 +288,341 @@ fun SettingsScreen(
 
         item {
             Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("UPDATES & APP")
-            Spacer(Modifier.height(8.dp))
-            SettingsRowCard(
+            SettingsSectionLabel("SYSTEM & ABOUT")
+            Spacer(Modifier.height(6.dp))
+            SettingsCategoryCard(
                 icon = Icons.Rounded.SystemUpdate,
-                title = "Check for Updates",
-                subtitle = updateStatusText ?: "Current version: v${AppVersion.NAME}",
+                title = "Updates",
+                subtitle = updateStatusText ?: "v${AppVersion.NAME} · Check for new releases",
                 accentColor = accentColor,
-                onClick = onCheckUpdates
+                onClick = { onNavigate(SettingsPage.UPDATES) }
             )
         }
 
         item {
-            SettingsRowCard(
+            SettingsCategoryCard(
                 icon = Icons.Rounded.Info,
                 title = "About Music Gallery",
                 subtitle = "Built by Prathyush & Pranav · v${AppVersion.NAME}",
                 accentColor = accentColor,
                 onClick = onOpenAbout
             )
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsPage(
+    customization: AppCustomization,
+    accentColor: Color,
+    onUpdateCustomization: (AppCustomization) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Appearance & Player", "Theme, Now Playing style & Home layout", onBack)
+        }
+
+        item {
+            SettingsGroupCard("NOW PLAYING STYLE", accentColor) {
+                PlayerCoverStyle.entries.forEach { style ->
+                    RadioRow(
+                        label = style.label,
+                        selected = customization.playerCoverStyle == style,
+                        onClick = { onUpdateCustomization(customization.copy(playerCoverStyle = style)) }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("ACCENT COLOR", accentColor) {
+                AccentPreset.entries.forEach { preset ->
+                    RadioRow(
+                        label = preset.label,
+                        selected = customization.accentPreset == preset,
+                        onClick = { onUpdateCustomization(customization.copy(accentPreset = preset)) }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("CARD CORNERS & SCRUBBER", accentColor) {
+                CornerStyle.entries.forEach { corner ->
+                    RadioRow(
+                        label = "Corners · ${corner.label}",
+                        selected = customization.cornerStyle == corner,
+                        onClick = { onUpdateCustomization(customization.copy(cornerStyle = corner)) }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                ScrubberStyle.entries.forEach { scrub ->
+                    RadioRow(
+                        label = "Scrubber · ${scrub.label}",
+                        selected = customization.scrubberStyle == scrub,
+                        onClick = { onUpdateCustomization(customization.copy(scrubberStyle = scrub)) }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("HOME SCREEN SECTIONS", accentColor) {
+                ToggleRow("Smart Mixes", customization.showSmartMixes) {
+                    onUpdateCustomization(customization.copy(showSmartMixes = it))
+                }
+                ToggleRow("Quick Picks", customization.showQuickPicks) {
+                    onUpdateCustomization(customization.copy(showQuickPicks = it))
+                }
+                ToggleRow("Albums Rail", customization.showAlbumsRail) {
+                    onUpdateCustomization(customization.copy(showAlbumsRail = it))
+                }
+                ToggleRow("Recently Added", customization.showRecentlyAdded) {
+                    onUpdateCustomization(customization.copy(showRecentlyAdded = it))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackSettingsPage(
+    audioEffects: AudioEffectsState,
+    accentColor: Color,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onBassBoostChange: (Int) -> Unit,
+    onVirtualizerChange: (Int) -> Unit,
+    onCrossfadeChange: (Int) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Audio & Playback", "Crossfade, Equalizer & spatial depth", onBack)
+        }
+
+        item {
+            SettingsGroupCard("EQUALIZER & EFFECTS", accentColor) {
+                ToggleRow("Enable Built-in Equalizer", audioEffects.enabled, onToggleEqEnabled)
+                Spacer(Modifier.height(10.dp))
+                SliderRow(
+                    label = "Bass Boost",
+                    valueText = "${audioEffects.bassBoost / 10}%",
+                    value = audioEffects.bassBoost.toFloat(),
+                    range = 0f..1000f,
+                    accentColor = accentColor,
+                    onValueChange = { onBassBoostChange(it.toInt()) }
+                )
+                SliderRow(
+                    label = "3D Virtualizer",
+                    valueText = "${audioEffects.virtualizer / 10}%",
+                    value = audioEffects.virtualizer.toFloat(),
+                    range = 0f..1000f,
+                    accentColor = accentColor,
+                    onValueChange = { onVirtualizerChange(it.toInt()) }
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard("TRANSITIONS", accentColor) {
+                SliderRow(
+                    label = "Audio Crossfade",
+                    valueText = if (audioEffects.crossfadeSeconds == 0) "Off" else "${audioEffects.crossfadeSeconds}s",
+                    value = audioEffects.crossfadeSeconds.toFloat(),
+                    range = 0f..12f,
+                    accentColor = accentColor,
+                    onValueChange = { onCrossfadeChange(it.toInt()) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySettingsPage(
+    trackCount: Int,
+    albumCount: Int,
+    artistCount: Int,
+    accentColor: Color,
+    onRescanLibrary: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Library & Scanning", "Local MediaStore & Smart-Queue index", onBack)
+        }
+
+        item {
+            SettingsGroupCard("OFFLINE LIBRARY OVERVIEW", accentColor) {
+                AboutMetaRow("Local Songs", "$trackCount tracks")
+                AboutMetaRow("Albums", "$albumCount albums")
+                AboutMetaRow("Artists", "$artistCount artists")
+                AboutMetaRow("Smart-Queue Filter", "45s – 20m · Excludes voice notes & ringtones")
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onRescanLibrary),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Refresh, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Rescan Device Audio & Index", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtmosphereSettingsPage(
+    seasonPref: SeasonPreference,
+    activeSeason: ActiveSeason,
+    userRegion: UserRegion,
+    accentColor: Color,
+    onSelectSeasonPref: (SeasonPreference) -> Unit,
+    onOpenProfile: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar(
+                "Seasonal Atmosphere",
+                "Active: ${activeSeason.badge.ifBlank { "Off" }} · ${userRegion.label}",
+                onBack
+            )
+        }
+
+        item {
+            SettingsGroupCard("WEATHER & FESTIVAL EFFECTS", accentColor) {
+                SeasonPreference.entries.forEach { pref ->
+                    RadioRow(
+                        label = pref.label,
+                        selected = seasonPref == pref,
+                        onClick = { onSelectSeasonPref(pref) }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Person,
+                title = "Change Region (Global / India Kerala)",
+                subtitle = "Current: ${userRegion.label}",
+                accentColor = accentColor,
+                onClick = onOpenProfile
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdatesSettingsPage(
+    updateStatusText: String?,
+    accentColor: Color,
+    onCheckUpdates: () -> Unit,
+    onPreviewUpdateBubble: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Updates", "Remote version.json check", onBack)
+        }
+
+        item {
+            SettingsGroupCard("CURRENT BUILD", accentColor) {
+                AboutMetaRow("Version", "v${AppVersion.NAME}")
+                AboutMetaRow("Build Code", "${AppVersion.VERSION_CODE}")
+                AboutMetaRow("Status", updateStatusText ?: "Ready to check")
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onCheckUpdates),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Check for Updates Now", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        item {
+            LiquidGlassContainer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clickable(onClick = onPreviewUpdateBubble),
+                shape = CircleShape
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Preview Liquid Glass Update Popup",
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
         }
     }
 }
@@ -215,23 +655,10 @@ fun AboutScreen(
         contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
-                }
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "About",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = LiquidColors.TextPrimary
-                )
-            }
+            SettingsPageTopBar("About", "Music Gallery · v${AppVersion.NAME}", onBack)
         }
 
-        // Editorial Hero Card inspired by the floating poster glass card
+        // Editorial Hero Card inspired by the floating glass poster
         item {
             Box(
                 modifier = Modifier
@@ -241,7 +668,6 @@ fun AboutScreen(
                     .background(Color(0xFF12141E))
                     .border(1.2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(36.dp))
             ) {
-                // Soft atmospheric luminous sky/aura canvas behind the logo
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -265,7 +691,6 @@ fun AboutScreen(
                     )
                 }
 
-                // Background Music Gallery official logo centered cleanly
                 Image(
                     painter = painterResource(id = R.drawable.music_gallery_logo),
                     contentDescription = "Music Gallery Logo",
@@ -276,7 +701,6 @@ fun AboutScreen(
                         .padding(bottom = 18.dp)
                 )
 
-                // Soft frosted bottom gradient haze so text & pill pop cleanly
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -293,7 +717,6 @@ fun AboutScreen(
                         )
                 )
 
-                // Top header inside the card (title + version badge)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -316,7 +739,6 @@ fun AboutScreen(
                     )
                 }
 
-                // Bottom row: Creators attribution on left + crisp white "+ More Info" pill on right
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -385,7 +807,6 @@ fun AboutScreen(
             }
         }
 
-        // Expandable detailed app description & actions
         item {
             AnimatedVisibility(
                 visible = showMoreInfo,
@@ -490,6 +911,35 @@ fun AboutScreen(
 }
 
 @Composable
+private fun SettingsPageTopBar(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
+        }
+        Spacer(Modifier.width(4.dp))
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
@@ -500,7 +950,7 @@ private fun SettingsSectionLabel(text: String) {
 }
 
 @Composable
-private fun SettingsRowCard(
+private fun SettingsCategoryCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -511,22 +961,22 @@ private fun SettingsRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp)
+        shape = RoundedCornerShape(24.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(accentColor.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, null, tint = accentColor, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = accentColor, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -547,6 +997,84 @@ private fun SettingsRowCard(
                 tint = LiquidColors.TextSecondary
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    title: String,
+    accentColor: Color,
+    content: @Composable () -> Unit
+) {
+    LiquidGlassContainer(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold),
+                color = accentColor
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accentColor: Color,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+            Text(valueText, color = accentColor, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+            )
+        )
     }
 }
 

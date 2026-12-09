@@ -755,12 +755,28 @@ fun MusicGalleryApp(
                     userName = userName,
                     userRegion = userRegion,
                     activeSeason = activeSeason,
+                    seasonPref = seasonPref,
                     customization = customization,
+                    audioEffects = audioEffects,
+                    trackCount = tracks.size,
+                    albumCount = albums.size,
+                    artistCount = artists.size,
                     accentColor = activePalette.accent,
                     updateStatusText = updateStatusText,
                     onBack = { showSettings = false },
-                    onOpenCustomize = { showCustomizeDialog = true },
-                    onOpenAtmosphere = { showSeasonDialog = true },
+                    onUpdateCustomization = { updated ->
+                        customization = updated
+                        sessionStore.saveCustomization(updated)
+                    },
+                    onSelectSeasonPref = { pref ->
+                        seasonPref = pref
+                        sessionStore.saveSeasonPreference(pref.name)
+                    },
+                    onToggleEqEnabled = controller::setEqEnabled,
+                    onBassBoostChange = controller::setBassBoost,
+                    onVirtualizerChange = controller::setVirtualizer,
+                    onCrossfadeChange = controller::setCrossfadeSeconds,
+                    onRescanLibrary = { libraryViewModel.scanLibrary() },
                     onOpenProfile = { showOnboardingDialog = true },
                     onCheckUpdates = {
                         updateStatusText = "Checking for updates…"
@@ -773,6 +789,21 @@ fun MusicGalleryApp(
                                 updateStatusText = "You're up to date (v${AppVersion.NAME})"
                             }
                         }
+                    },
+                    onPreviewUpdateBubble = {
+                        pendingUpdate = UpdatePromptState(
+                            latestVersionCode = AppVersion.VERSION_CODE + 10,
+                            latestVersionName = "7.0.0",
+                            isMandatory = false,
+                            title = "Music Gallery new version is out",
+                            message = "Please update to v7.0.0 now.",
+                            releaseNotes = listOf(
+                                "Liquid Glass Spatial Carousel & Wrap-Up",
+                                "Next-gen offline audio engine",
+                                "Faster library scanning"
+                            ),
+                            downloadUrl = "https://github.com/prathyushin/MusicGallery/releases/latest"
+                        )
                     },
                     onOpenAbout = { showAbout = true }
                 )
