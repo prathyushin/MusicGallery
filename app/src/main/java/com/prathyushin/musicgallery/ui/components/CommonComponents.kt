@@ -113,7 +113,8 @@ fun TrackRow(
     onToggleFavorite: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
-    onAddToPlaylist: (() -> Unit)? = null
+    onAddToPlaylist: (() -> Unit)? = null,
+    onInspectTrack: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -152,7 +153,7 @@ fun TrackRow(
                 )
             }
         }
-        if (onPlayNext != null || onAddToQueue != null || onAddToPlaylist != null) {
+        if (onPlayNext != null || onAddToQueue != null || onAddToPlaylist != null || onInspectTrack != null) {
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                     Icon(
@@ -190,6 +191,15 @@ fun TrackRow(
                             onClick = {
                                 menuExpanded = false
                                 onAddToPlaylist()
+                            }
+                        )
+                    }
+                    if (onInspectTrack != null) {
+                        DropdownMenuItem(
+                            text = { Text("Info & Edit Tags") },
+                            onClick = {
+                                menuExpanded = false
+                                onInspectTrack()
                             }
                         )
                     }

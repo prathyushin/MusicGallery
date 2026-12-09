@@ -38,6 +38,12 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     private val _recentlyAdded = MutableStateFlow<List<Track>>(emptyList())
     val recentlyAdded: StateFlow<List<Track>> = _recentlyAdded.asStateFlow()
 
+    private val _mostPlayed = MutableStateFlow<List<Track>>(emptyList())
+    val mostPlayed: StateFlow<List<Track>> = _mostPlayed.asStateFlow()
+
+    private val _recentlyPlayed = MutableStateFlow<List<Track>>(emptyList())
+    val recentlyPlayed: StateFlow<List<Track>> = _recentlyPlayed.asStateFlow()
+
     private val _favorites = MutableStateFlow<Set<Long>>(emptySet())
     val favorites: StateFlow<Set<Long>> = _favorites.asStateFlow()
 
@@ -54,7 +60,18 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             _isScanning.value = true
             try {
-                val scanned = queryDeviceAudio()
+                val overrides = db.getTrackOverrides()
+                val scanned = queryDeviceAudio().map { track ->
+                    val ov = overrides[track.id]
+                    if (ov != null) {
+                        track.copy(
+                            title = ov.title.ifBlank { track.title },
+                            artist = ov.artist.ifBlank { track.artist },
+                            album = ov.album.ifBlank { track.album },
+                            year = if (ov.year > 0) ov.year else track.year
+                        )
+                    } else track
+                }
                 _tracks.value = scanned
                 buildGroups(scanned)
                 refreshUserData(scanned)
@@ -99,18 +116,39 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun updateTrackMetadata(trackId: Long, title: String, artist: String, album: String, year: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.saveTrackOverride(trackId, title, artist, album, year)
+            val updated = _tracks.value.map { t ->
+                if (t.id == trackId) {
+                    t.copy(
+                        title = title.trim().ifBlank { t.title },
+                        artist = artist.trim().ifBlank { t.artist },
+                        album = album.trim().ifBlank { t.album },
+                        year = if (year > 0) year else t.year
+                    )
+                } else t
+            }
+            _tracks.value = updated
+            buildGroups(updated)
+            refreshUserData(updated)
+        }
+    }
+
     fun recordTrackPlay(track: Track) {
         viewModelScope.launch(Dispatchers.IO) {
             db.recordPlay(track)
-            val byId = _tracks.value.associateBy { it.id }
-            _weeklyStats.value = db.getWeeklyStats(byId)
+            refreshUserData(_tracks.value)
         }
     }
 
     private fun refreshUserData(scanned: List<Track>) {
+        val byId = scanned.associateBy { it.id }
         _favorites.value = db.getFavoriteIds()
         _playlists.value = db.getPlaylists()
-        _weeklyStats.value = db.getWeeklyStats(scanned.associateBy { it.id })
+        _weeklyStats.value = db.getWeeklyStats(byId)
+        _mostPlayed.value = db.getMostPlayedTrackIds().mapNotNull { byId[it] }
+        _recentlyPlayed.value = db.getRecentlyPlayedTrackIds().mapNotNull { byId[it] }
     }
 
     private fun buildGroups(scanned: List<Track>) {

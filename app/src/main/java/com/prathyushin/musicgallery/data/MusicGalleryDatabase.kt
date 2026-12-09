@@ -52,10 +52,92 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_play_events_time ON play_events(played_at)")
+        createOverridesTable(db)
+    }
+
+    private fun createOverridesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS track_overrides (
+                track_id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                year INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial schema version 1
+        if (oldVersion < 2) {
+            createOverridesTable(db)
+        }
+    }
+
+    data class TrackOverride(
+        val trackId: Long,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val year: Int
+    )
+
+    fun saveTrackOverride(trackId: Long, title: String, artist: String, album: String, year: Int) {
+        val values = ContentValues().apply {
+            put("track_id", trackId)
+            put("title", title.trim())
+            put("artist", artist.trim())
+            put("album", album.trim())
+            put("year", year)
+        }
+        writableDatabase.insertWithOnConflict("track_overrides", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getTrackOverrides(): Map<Long, TrackOverride> {
+        val map = mutableMapOf<Long, TrackOverride>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, title, artist, album, year FROM track_overrides",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                map[id] = TrackOverride(
+                    trackId = id,
+                    title = cursor.getString(1),
+                    artist = cursor.getString(2),
+                    album = cursor.getString(3),
+                    year = cursor.getInt(4)
+                )
+            }
+        }
+        return map
+    }
+
+    fun getMostPlayedTrackIds(limit: Int = 25): List<Long> {
+        val ids = mutableListOf<Long>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, COUNT(*) AS cnt FROM play_events GROUP BY track_id ORDER BY cnt DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids += cursor.getLong(0)
+            }
+        }
+        return ids
+    }
+
+    fun getRecentlyPlayedTrackIds(limit: Int = 25): List<Long> {
+        val ids = mutableListOf<Long>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, MAX(played_at) AS last_play FROM play_events GROUP BY track_id ORDER BY last_play DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids += cursor.getLong(0)
+            }
+        }
+        return ids
     }
 
     fun getFavoriteIds(): Set<Long> {
@@ -209,7 +291,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
 
     companion object {
         private const val DB_NAME = "musicgallery.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }
