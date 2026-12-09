@@ -1,0 +1,562 @@
+package com.prathyushin.musicgallery.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.AppVersion
+import com.prathyushin.musicgallery.R
+import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.UserRegion
+import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.components.ActiveSeason
+import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+fun SettingsScreen(
+    userName: String,
+    userRegion: UserRegion,
+    activeSeason: ActiveSeason,
+    customization: AppCustomization,
+    accentColor: Color,
+    updateStatusText: String?,
+    onBack: () -> Unit,
+    onOpenCustomize: () -> Unit,
+    onOpenAtmosphere: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenAbout: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
+                }
+                Spacer(Modifier.width(4.dp))
+                Column {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    Text(
+                        text = "Personalize your Liquid Glass experience",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("APPEARANCE & PLAYER")
+            Spacer(Modifier.height(8.dp))
+            SettingsRowCard(
+                icon = Icons.Rounded.Tune,
+                title = "Customize Look & Player",
+                subtitle = "${customization.accentPreset.label} · ${customization.playerCoverStyle.label}",
+                accentColor = accentColor,
+                onClick = onOpenCustomize
+            )
+        }
+
+        item {
+            SettingsRowCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Seasonal & Weather Atmosphere",
+                subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge}" else "Ambient effects off",
+                accentColor = accentColor,
+                onClick = onOpenAtmosphere
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            SettingsSectionLabel("PROFILE & REGION")
+            Spacer(Modifier.height(8.dp))
+            SettingsRowCard(
+                icon = Icons.Rounded.Person,
+                title = if (userName.isNotBlank()) userName else "Set Your Name & Region",
+                subtitle = userRegion.label,
+                accentColor = accentColor,
+                onClick = onOpenProfile
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            SettingsSectionLabel("UPDATES & APP")
+            Spacer(Modifier.height(8.dp))
+            SettingsRowCard(
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Check for Updates",
+                subtitle = updateStatusText ?: "Current version: v${AppVersion.NAME}",
+                accentColor = accentColor,
+                onClick = onCheckUpdates
+            )
+        }
+
+        item {
+            SettingsRowCard(
+                icon = Icons.Rounded.Info,
+                title = "About Music Gallery",
+                subtitle = "Built by Prathyush & Pranav · v${AppVersion.NAME}",
+                accentColor = accentColor,
+                onClick = onOpenAbout
+            )
+        }
+    }
+}
+
+@Composable
+fun AboutScreen(
+    accentColor: Color,
+    onBack: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    val context = LocalContext.current
+    var showMoreInfo by remember { mutableStateOf(true) }
+
+    val infinite = rememberInfiniteTransition(label = "aboutGlow")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart),
+        label = "aboutOrbit"
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "About",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+            }
+        }
+
+        // Editorial Hero Card inspired by the floating poster glass card
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(440.dp)
+                    .clip(RoundedCornerShape(36.dp))
+                    .background(Color(0xFF12141E))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(36.dp))
+            ) {
+                // Soft atmospheric luminous sky/aura canvas behind the logo
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.42f),
+                                Color(0xFF1F2438),
+                                Color(0xFF12131B)
+                            )
+                        )
+                    )
+                    val cx = size.width * (0.5f + 0.16f * cos(drift))
+                    val cy = size.height * (0.42f + 0.08f * sin(drift))
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.24f), Color.Transparent),
+                            center = Offset(cx, cy),
+                            radius = size.maxDimension * 0.55f
+                        ),
+                        center = Offset(cx, cy),
+                        radius = size.maxDimension * 0.55f
+                    )
+                }
+
+                // Background Music Gallery official logo centered cleanly
+                Image(
+                    painter = painterResource(id = R.drawable.music_gallery_logo),
+                    contentDescription = "Music Gallery Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(0.76f)
+                        .padding(bottom = 18.dp)
+                )
+
+                // Soft frosted bottom gradient haze so text & pill pop cleanly
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(148.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xCC0D0E14),
+                                    Color(0xEE0B0C11)
+                                )
+                            )
+                        )
+                )
+
+                // Top header inside the card (title + version badge)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Music Gallery",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = Color.White
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "v${AppVersion.NAME} · ${AppVersion.RELEASE_TITLE}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.80f)
+                    )
+                }
+
+                // Bottom row: Creators attribution on left + crisp white "+ More Info" pill on right
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.28f))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "P&P",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                color = Color.White
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Built by Prathyush & Pranav",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Offline-first · Crafted with care",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable { showMoreInfo = !showMoreInfo }
+                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (showMoreInfo) "Less Info" else "More Info",
+                            color = Color.Black,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Expandable detailed app description & actions
+        item {
+            AnimatedVisibility(
+                visible = showMoreInfo,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LiquidGlassContainer(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "ABOUT THIS APP",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = accentColor
+                            )
+                            Text(
+                                text = "Music Gallery is an offline-first Android music player and dedicated Podcast Studio crafted by Prathyush and Pranav. Designed around a tactile Liquid Glass interface, it pairs Media3 playback, a 5-band Equalizer, and seasonal atmosphere with an on-device Smart Radio, Mood & Weather mixes, and a full Yearly Wrap-Up—all running locally without ads or cloud lock-in.",
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                color = LiquidColors.TextPrimary.copy(alpha = 0.90f)
+                            )
+                        }
+                    }
+
+                    LiquidGlassContainer(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AboutMetaRow("Creators", "Prathyush & Pranav")
+                            AboutMetaRow("Version", "v${AppVersion.NAME} (Build ${AppVersion.VERSION_CODE})")
+                            AboutMetaRow("Audio Engine", "AndroidX Media3 · ExoPlayer")
+                            AboutMetaRow("Storage", "100% Offline SQLite")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LiquidGlassContainer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clickable {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/prathyushin/MusicGallery")
+                                    )
+                                    runCatching { context.startActivity(intent) }
+                                },
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Code, null, tint = LiquidColors.TextPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("GitHub", color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable(onClick = onCheckUpdates),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Check Update", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Text(
+                        text = "Built by Prathyush & Pranav",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LiquidColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+        color = LiquidColors.TextSecondary,
+        modifier = Modifier.padding(start = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsRowCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    LiquidGlassContainer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = accentColor, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = LiquidColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutMetaRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
+        Text(value, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = LiquidColors.TextPrimary)
+    }
+}

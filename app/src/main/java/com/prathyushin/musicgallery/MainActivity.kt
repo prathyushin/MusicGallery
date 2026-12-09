@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +110,8 @@ import com.prathyushin.musicgallery.ui.screens.NowPlayingScreen
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
+import com.prathyushin.musicgallery.ui.screens.AboutScreen
+import com.prathyushin.musicgallery.ui.screens.SettingsScreen
 import com.prathyushin.musicgallery.ui.screens.YearlyWrapScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
 
@@ -201,6 +206,10 @@ fun MusicGalleryApp(
     val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
     var showYearlyWrap by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    val appScope = rememberCoroutineScope()
 
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
@@ -351,8 +360,10 @@ fun MusicGalleryApp(
         onDispose { controller.release() }
     }
 
-    BackHandler(enabled = showYearlyWrap || showPlayer || activeDetail != null) {
+    BackHandler(enabled = showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
         when {
+            showAbout -> showAbout = false
+            showSettings -> showSettings = false
             showYearlyWrap -> showYearlyWrap = false
             showPlayer -> showPlayer = false
             activeDetail != null -> activeDetail = null
@@ -447,6 +458,21 @@ fun MusicGalleryApp(
                                                     imageVector = seasonIcon,
                                                     contentDescription = "Seasonal atmosphere",
                                                     tint = activePalette.accent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        LiquidGlassContainer(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clickable { showSettings = true },
+                                            shape = CircleShape
+                                        ) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Settings,
+                                                    contentDescription = "Settings",
+                                                    tint = LiquidColors.TextPrimary,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
@@ -716,6 +742,59 @@ fun MusicGalleryApp(
                     onPlayTracks = { list, idx ->
                         showYearlyWrap = false
                         playList(list, idx)
+                    }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showSettings && !showAbout,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                SettingsScreen(
+                    userName = userName,
+                    userRegion = userRegion,
+                    activeSeason = activeSeason,
+                    customization = customization,
+                    accentColor = activePalette.accent,
+                    updateStatusText = updateStatusText,
+                    onBack = { showSettings = false },
+                    onOpenCustomize = { showCustomizeDialog = true },
+                    onOpenAtmosphere = { showSeasonDialog = true },
+                    onOpenProfile = { showOnboardingDialog = true },
+                    onCheckUpdates = {
+                        updateStatusText = "Checking for updates…"
+                        appScope.launch {
+                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+                            if (result != null) {
+                                updateStatusText = "Update available: v${result.latestVersionName}"
+                                pendingUpdate = result
+                            } else {
+                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
+                            }
+                        }
+                    },
+                    onOpenAbout = { showAbout = true }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showAbout,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                AboutScreen(
+                    accentColor = activePalette.accent,
+                    onBack = { showAbout = false },
+                    onCheckUpdates = {
+                        appScope.launch {
+                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+                            if (result != null) {
+                                pendingUpdate = result
+                            } else {
+                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
+                            }
+                        }
                     }
                 )
             }
