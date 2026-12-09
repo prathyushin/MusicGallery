@@ -13,15 +13,24 @@ import com.prathyushin.musicgallery.model.FolderGroup
 import com.prathyushin.musicgallery.model.ListeningStats
 import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.radio.ContentFingerprint
+import com.prathyushin.musicgallery.radio.LibraryIndexWorker
+import com.prathyushin.musicgallery.radio.RadioEventType
+import com.prathyushin.musicgallery.radio.RadioQueueRanker
+import com.prathyushin.musicgallery.radio.SmartQueueDatabase
+import com.prathyushin.musicgallery.radio.TrackFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class RealLibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MusicGalleryDatabase(application.applicationContext)
+    private val smartQueueDb = SmartQueueDatabase(application.applicationContext)
+    private val sessionPenalties = mutableMapOf<Long, Float>()
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
@@ -75,6 +84,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 _tracks.value = scanned
                 buildGroups(scanned)
                 refreshUserData(scanned)
+                syncSmartQueueIndex(scanned)
             } finally {
                 _isScanning.value = false
             }
@@ -139,6 +149,101 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             db.recordPlay(track)
             refreshUserData(_tracks.value)
+        }
+    }
+
+    fun recordRadioEvent(mediaStoreTrackId: Long, eventType: RadioEventType, msPlayed: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val indexed = smartQueueDb.getTrackByMediaStoreId(mediaStoreTrackId) ?: return@launch
+            smartQueueDb.recordPlaybackEvent(indexed.id, eventType, msPlayed)
+            if (eventType == RadioEventType.EARLY_SKIP) {
+                val allIndexed = smartQueueDb.getAllTracks()
+                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                RadioQueueRanker.applyEarlySkipPenalty(
+                    skippedTrack = indexed,
+                    allTracks = allIndexed,
+                    embeddings = embeddings,
+                    currentPenalties = sessionPenalties
+                )
+            }
+        }
+    }
+
+    fun startRadio(seedTrack: Track, limit: Int = 30, onReady: (List<Track>) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val allScanned = _tracks.value
+            val tracksById = allScanned.associateBy { it.id }
+
+            val seedIndexed = smartQueueDb.getTrackByMediaStoreId(seedTrack.id) ?: run {
+                val contentKey = ContentFingerprint.computeContentKey(
+                    resolver = app.contentResolver,
+                    contentUri = seedTrack.contentUri,
+                    filePath = seedTrack.filePath,
+                    fallbackDurationMs = seedTrack.durationMs
+                )
+                val rowId = smartQueueDb.upsertTrackIdentity(
+                    contentKey = contentKey,
+                    mediaStoreId = seedTrack.id,
+                    durationMs = seedTrack.durationMs,
+                    artist = seedTrack.artist,
+                    album = seedTrack.album
+                )
+                smartQueueDb.getAllTracks().firstOrNull { it.id == rowId }
+            }
+
+            val rankedTracks = if (seedIndexed != null) {
+                val allIndexed = smartQueueDb.getAllTracks()
+                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                val events = smartQueueDb.getRecentPlaybackEvents(windowDays = 90)
+                RadioQueueRanker.rankRadioQueue(
+                    seed = seedIndexed,
+                    candidates = allIndexed,
+                    embeddings = embeddings,
+                    events = events,
+                    sessionPenalties = sessionPenalties.toMap(),
+                    nowMs = System.currentTimeMillis(),
+                    limit = limit
+                ).mapNotNull { tracksById[it.mediaStoreId] }
+            } else {
+                emptyList()
+            }
+
+            val queue = if (rankedTracks.isNotEmpty()) {
+                listOf(seedTrack) + rankedTracks
+            } else {
+                listOf(seedTrack) + allScanned.filter { it.id != seedTrack.id }.take(limit)
+            }
+
+            withContext(Dispatchers.Main) {
+                onReady(queue)
+            }
+        }
+    }
+
+    private fun syncSmartQueueIndex(scanned: List<Track>) {
+        val app = getApplication<Application>()
+        val resolver = app.contentResolver
+        var eligibleCount = 0
+        for (track in scanned) {
+            if (!TrackFilter.isEligibleTrack(track.durationMs, track.filePath, track.title)) continue
+            val contentKey = ContentFingerprint.computeContentKey(
+                resolver = resolver,
+                contentUri = track.contentUri,
+                filePath = track.filePath,
+                fallbackDurationMs = track.durationMs
+            )
+            smartQueueDb.upsertTrackIdentity(
+                contentKey = contentKey,
+                mediaStoreId = track.id,
+                durationMs = track.durationMs,
+                artist = track.artist,
+                album = track.album
+            )
+            eligibleCount++
+        }
+        if (eligibleCount > 0) {
+            LibraryIndexWorker.schedule(app)
         }
     }
 

@@ -79,6 +79,7 @@ import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.MusicGalleryTheme
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
@@ -214,9 +215,26 @@ fun MusicGalleryApp(
     var activePalette by remember { mutableStateOf(ArtworkPalette.Default) }
     var sessionRestored by remember { mutableStateOf(false) }
 
+    var lastTrackedId by remember { mutableStateOf<Long?>(null) }
+    var lastTrackedPosMs by remember { mutableStateOf(0L) }
+    var lastTrackedDurMs by remember { mutableStateOf(0L) }
+
     val controller = remember {
         PlaybackController(activity.applicationContext) { startedTrackId ->
-            libraryViewModel.tracks.value.firstOrNull { it.id == startedTrackId }?.let {
+            val prevId = lastTrackedId
+            if (prevId != null && prevId != startedTrackId) {
+                val playedMs = lastTrackedPosMs
+                val durMs = lastTrackedDurMs
+                when {
+                    playedMs in 1L..9_999L -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.EARLY_SKIP, playedMs)
+                    durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
+                }
+            }
+            lastTrackedId = startedTrackId
+            lastTrackedPosMs = 0L
+            val startedTrack = libraryViewModel.tracks.value.firstOrNull { it.id == startedTrackId }
+            lastTrackedDurMs = startedTrack?.durationMs ?: 0L
+            startedTrack?.let {
                 libraryViewModel.recordTrackPlay(it)
             }
         }
@@ -276,6 +294,13 @@ fun MusicGalleryApp(
         }
     }
 
+    LaunchedEffect(currentTrack?.id, positionMs) {
+        if (currentTrack != null && currentTrack.id == lastTrackedId) {
+            lastTrackedPosMs = positionMs
+            if (durationMs > 0L) lastTrackedDurMs = durationMs
+        }
+    }
+
     LaunchedEffect(currentTrack?.id, positionMs / 2000L, shuffleEnabled, repeatMode, queueTracks.size) {
         if (queueTracks.isNotEmpty() && currentTrack != null) {
             sessionStore.saveMusicSession(
@@ -317,6 +342,12 @@ fun MusicGalleryApp(
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         controller.playQueue(list, index)
+    }
+
+    fun startRadioFrom(seed: Track) {
+        libraryViewModel.startRadio(seed) { radioQueue ->
+            playList(radioQueue, 0)
+        }
     }
 
     MusicGalleryTheme {
@@ -452,8 +483,15 @@ fun MusicGalleryApp(
                                     onBack = { activeDetail = null },
                                     onPlayTracks = ::playList,
                                     onToggleFavorite = libraryViewModel::toggleFavorite,
-                                    onPlayNext = controller::playNext,
-                                    onAddToQueue = controller::addToQueue,
+                                    onStartRadio = ::startRadioFrom,
+                                    onPlayNext = { track ->
+                                        controller.playNext(track)
+                                        libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                    },
+                                    onAddToQueue = { track ->
+                                        controller.addToQueue(track)
+                                        libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                    },
                                     onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                     modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
@@ -474,8 +512,15 @@ fun MusicGalleryApp(
                                         customization = customization,
                                         onPlayTracks = ::playList,
                                         onToggleFavorite = libraryViewModel::toggleFavorite,
-                                        onPlayNext = controller::playNext,
-                                        onAddToQueue = controller::addToQueue,
+                                        onStartRadio = ::startRadioFrom,
+                                        onPlayNext = { track ->
+                                            controller.playNext(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
+                                        onAddToQueue = { track ->
+                                            controller.addToQueue(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
@@ -499,8 +544,15 @@ fun MusicGalleryApp(
                                         onSelectTab = { libraryTab = it },
                                         onPlayTracks = ::playList,
                                         onToggleFavorite = libraryViewModel::toggleFavorite,
-                                        onPlayNext = controller::playNext,
-                                        onAddToQueue = controller::addToQueue,
+                                        onStartRadio = ::startRadioFrom,
+                                        onPlayNext = { track ->
+                                            controller.playNext(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
+                                        onAddToQueue = { track ->
+                                            controller.addToQueue(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
@@ -541,8 +593,15 @@ fun MusicGalleryApp(
                                         favorites = favorites,
                                         onPlayTracks = ::playList,
                                         onToggleFavorite = libraryViewModel::toggleFavorite,
-                                        onPlayNext = controller::playNext,
-                                        onAddToQueue = controller::addToQueue,
+                                        onStartRadio = ::startRadioFrom,
+                                        onPlayNext = { track ->
+                                            controller.playNext(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
+                                        onAddToQueue = { track ->
+                                            controller.addToQueue(track)
+                                            libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
+                                        },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                         modifier = screenModifier

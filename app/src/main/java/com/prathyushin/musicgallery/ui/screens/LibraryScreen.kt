@@ -76,6 +76,7 @@ fun LibraryScreen(
     onSelectTab: (LibraryTab) -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
+    onStartRadio: (Track) -> Unit = {},
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
@@ -151,6 +152,7 @@ fun LibraryScreen(
                                     onPlayTracks(tracks, idx)
                                 },
                                 onToggleFavorite = { onToggleFavorite(track.id) },
+                                onStartRadio = { onStartRadio(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },

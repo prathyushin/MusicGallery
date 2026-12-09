@@ -1,0 +1,70 @@
+package com.prathyushin.musicgallery.radio
+
+import android.content.ContentUris
+import android.content.Context
+import android.os.Build
+import android.provider.MediaStore
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class LibraryIndexWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val db = SmartQueueDatabase(applicationContext)
+        val pending = db.getUnindexedTracks(limit = BATCH_SIZE)
+        if (pending.isEmpty()) return@withContext Result.success()
+
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+        for (track in pending) {
+            if (isStopped) break
+            val contentUri = ContentUris.withAppendedId(collection, track.mediaStoreId).toString()
+            val summary = AudioSliceAnalyzer.analyzeMiddleSlices(
+                context = applicationContext,
+                contentUri = contentUri,
+                durationMs = track.durationMs
+            )
+            if (summary != null) {
+                db.updateAcousticFeatures(track.id, summary.rmsDb, summary.energyProxy)
+            } else {
+                db.updateAcousticFeatures(track.id, -24f, 0.35f)
+            }
+        }
+
+        if (db.getUnindexedTracks(limit = 1).isNotEmpty()) {
+            schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        }
+        Result.success()
+    }
+
+    companion object {
+        private const val WORK_NAME = "smart_queue_audio_indexer"
+        private const val BATCH_SIZE = 20
+
+        fun schedule(
+            context: Context,
+            policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP
+        ) {
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .build()
+            val request = OneTimeWorkRequestBuilder<LibraryIndexWorker>()
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+        }
+    }
+}

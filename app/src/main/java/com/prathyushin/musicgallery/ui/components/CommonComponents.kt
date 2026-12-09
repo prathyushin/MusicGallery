@@ -111,6 +111,7 @@ fun TrackRow(
     isFavorite: Boolean = false,
     onClick: () -> Unit,
     onToggleFavorite: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
@@ -153,7 +154,7 @@ fun TrackRow(
                 )
             }
         }
-        if (onPlayNext != null || onAddToQueue != null || onAddToPlaylist != null || onInspectTrack != null) {
+        if (onStartRadio != null || onPlayNext != null || onAddToQueue != null || onAddToPlaylist != null || onInspectTrack != null) {
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                     Icon(
@@ -167,6 +168,15 @@ fun TrackRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    if (onStartRadio != null) {
+                        DropdownMenuItem(
+                            text = { Text("Start radio") },
+                            onClick = {
+                                menuExpanded = false
+                                onStartRadio()
+                            }
+                        )
+                    }
                     if (onPlayNext != null) {
                         DropdownMenuItem(
                             text = { Text("Play next") },
