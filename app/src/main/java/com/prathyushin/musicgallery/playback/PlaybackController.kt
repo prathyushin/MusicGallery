@@ -2,27 +2,36 @@ package com.prathyushin.musicgallery.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
-/**
- * V5.2 connection-safe playback bridge.
- *
- * UI commands are queued until MediaController is connected, so an immediate
- * tap on a song is never silently discarded during service startup.
- */
-class PlaybackController(context: Context) {
+class PlaybackController(
+    context: Context,
+    private val onTrackStarted: (Long) -> Unit = {}
+) {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val appContext = context.applicationContext
 
     private val controllerFuture = MediaController.Builder(
@@ -34,29 +43,70 @@ class PlaybackController(context: Context) {
     @Volatile private var released = false
     private val pendingCommands = ArrayDeque<() -> Unit>()
 
+    private var tickerJob: Job? = null
+    private var sleepTimerJob: Job? = null
+
     private val _connected = MutableStateFlow(false)
-    val connected: StateFlow<Boolean> = _connected
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
-    val isPlaying: StateFlow<Boolean> = _isPlaying
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
     private val _currentMediaId = MutableStateFlow<String?>(null)
-    val currentMediaId: StateFlow<String?> = _currentMediaId
+    val currentMediaId: StateFlow<String?> = _currentMediaId.asStateFlow()
 
     private val _buffering = MutableStateFlow(false)
-    val buffering: StateFlow<Boolean> = _buffering
+    val buffering: StateFlow<Boolean> = _buffering.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
+    val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    private val _queueMediaIds = MutableStateFlow<List<String>>(emptyList())
+    val queueMediaIds: StateFlow<List<String>> = _queueMediaIds.asStateFlow()
+
+    private val _currentQueueIndex = MutableStateFlow(-1)
+    val currentQueueIndex: StateFlow<Int> = _currentQueueIndex.asStateFlow()
+
+    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            if (isPlaying) startPositionTicker() else stopPositionTicker()
+            syncSnapshot()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             _buffering.value = playbackState == Player.STATE_BUFFERING
+            syncSnapshot()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             _currentMediaId.value = mediaItem?.mediaId
+            syncSnapshot()
+            mediaItem?.mediaId?.toLongOrNull()?.let(onTrackStarted)
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _shuffleEnabled.value = shuffleModeEnabled
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _repeatMode.value = repeatMode
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            syncQueue()
         }
     }
 
@@ -66,18 +116,60 @@ class PlaybackController(context: Context) {
             try {
                 val connectedController = controllerFuture.get()
                 controller = connectedController
-                connectedController.addListener(listener)
-                _connected.value = true
-                _isPlaying.value = connectedController.isPlaying
-                _currentMediaId.value = connectedController.currentMediaItem?.mediaId
-                flushPending()
+                mainHandler.post {
+                    if (released) return@post
+                    connectedController.addListener(listener)
+                    _connected.value = true
+                    _isPlaying.value = connectedController.isPlaying
+                    _currentMediaId.value = connectedController.currentMediaItem?.mediaId
+                    _shuffleEnabled.value = connectedController.shuffleModeEnabled
+                    _repeatMode.value = connectedController.repeatMode
+                    syncQueue()
+                    syncSnapshot()
+                    if (connectedController.isPlaying) startPositionTicker()
+                    flushPending()
+                }
             } catch (_: Exception) {
                 _connected.value = false
             }
         }, executor)
     }
 
-    private fun item(track: Track) = MediaItem.Builder()
+    private fun startPositionTicker() {
+        if (tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
+            while (isActive && !released) {
+                syncSnapshot()
+                delay(250L)
+            }
+        }
+    }
+
+    private fun stopPositionTicker() {
+        tickerJob?.cancel()
+        tickerJob = null
+    }
+
+    private fun syncSnapshot() {
+        val active = controller ?: return
+        _positionMs.value = active.currentPosition.coerceAtLeast(0L)
+        val dur = active.duration
+        if (dur > 0L) _durationMs.value = dur
+        _currentQueueIndex.value = active.currentMediaItemIndex
+    }
+
+    private fun syncQueue() {
+        val active = controller ?: return
+        val ids = buildList(active.mediaItemCount) {
+            for (i in 0 until active.mediaItemCount) {
+                add(active.getMediaItemAt(i).mediaId)
+            }
+        }
+        _queueMediaIds.value = ids
+        _currentQueueIndex.value = active.currentMediaItemIndex
+    }
+
+    private fun toMediaItem(track: Track): MediaItem = MediaItem.Builder()
         .setMediaId(track.id.toString())
         .setUri(track.contentUri)
         .setMediaMetadata(
@@ -85,7 +177,7 @@ class PlaybackController(context: Context) {
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUri?.let(android.net.Uri::parse))
+                .setArtworkUri(track.artworkUri?.let(Uri::parse))
                 .build()
         )
         .build()
@@ -117,24 +209,69 @@ class PlaybackController(context: Context) {
         }
     }
 
-    fun play(track: Track) {
-        if (track.contentUri.isNullOrBlank()) return
+    fun playQueue(tracks: List<Track>, index: Int) {
+        if (tracks.isEmpty() || index !in tracks.indices) return
+        val target = tracks[index]
         enqueueOrRun {
             controller?.apply {
-                setMediaItem(item(track))
+                setMediaItems(tracks.map(::toMediaItem), index, 0L)
                 prepare()
                 play()
+                syncQueue()
+                syncSnapshot()
+            }
+            onTrackStarted(target.id)
+        }
+    }
+
+    fun playNext(track: Track) {
+        enqueueOrRun {
+            controller?.apply {
+                val insertIndex = (currentMediaItemIndex + 1).coerceIn(0, mediaItemCount)
+                addMediaItem(insertIndex, toMediaItem(track))
+                syncQueue()
             }
         }
     }
 
-    fun playQueue(tracks: List<Track>, index: Int) {
-        if (tracks.isEmpty() || index !in tracks.indices) return
+    fun addToQueue(track: Track) {
         enqueueOrRun {
             controller?.apply {
-                setMediaItems(tracks.map(::item), index, 0L)
-                prepare()
-                play()
+                addMediaItem(toMediaItem(track))
+                syncQueue()
+            }
+        }
+    }
+
+    fun skipToQueueIndex(index: Int) {
+        enqueueOrRun {
+            controller?.apply {
+                if (index in 0 until mediaItemCount) {
+                    seekTo(index, 0L)
+                    play()
+                }
+            }
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        enqueueOrRun {
+            controller?.apply {
+                if (fromIndex in 0 until mediaItemCount && toIndex in 0 until mediaItemCount) {
+                    moveMediaItem(fromIndex, toIndex)
+                    syncQueue()
+                }
+            }
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        enqueueOrRun {
+            controller?.apply {
+                if (index in 0 until mediaItemCount && mediaItemCount > 1) {
+                    removeMediaItem(index)
+                    syncQueue()
+                }
             }
         }
     }
@@ -143,25 +280,65 @@ class PlaybackController(context: Context) {
     fun resume() = enqueueOrRun { controller?.play() }
     fun next() = enqueueOrRun { controller?.seekToNextMediaItem() }
     fun previous() = enqueueOrRun { controller?.seekToPreviousMediaItem() }
-    fun seekTo(positionMs: Long) = enqueueOrRun { controller?.seekTo(positionMs.coerceAtLeast(0L)) }
 
-    fun toggleShuffle() = enqueueOrRun {
-        controller?.shuffleModeEnabled = !(controller?.shuffleModeEnabled ?: false)
+    fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        _positionMs.value = clamped
+        enqueueOrRun { controller?.seekTo(clamped) }
     }
 
-    fun toggleRepeat() = enqueueOrRun {
-        controller?.repeatMode = when (controller?.repeatMode) {
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_OFF
-            else -> Player.REPEAT_MODE_ALL
+    fun toggleShuffle() = enqueueOrRun {
+        controller?.let { active ->
+            active.shuffleModeEnabled = !active.shuffleModeEnabled
+            _shuffleEnabled.value = active.shuffleModeEnabled
         }
     }
 
-    fun currentPosition(): Long = controller?.currentPosition ?: 0L
-    fun duration(): Long = controller?.duration ?: 0L
+    fun cycleRepeatMode() = enqueueOrRun {
+        controller?.let { active ->
+            val nextMode = when (active.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            active.repeatMode = nextMode
+            _repeatMode.value = nextMode
+        }
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes <= 0) {
+            _sleepTimerRemainingMs.value = null
+            return
+        }
+        val endTime = System.currentTimeMillis() + minutes * 60_000L
+        sleepTimerJob = scope.launch {
+            while (isActive && !released) {
+                val remaining = endTime - System.currentTimeMillis()
+                if (remaining <= 0L) {
+                    _sleepTimerRemainingMs.value = null
+                    pause()
+                    break
+                }
+                _sleepTimerRemainingMs.value = remaining
+                delay(1000L)
+            }
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerRemainingMs.value = null
+    }
 
     fun release() {
         if (released) return
         released = true
+        stopPositionTicker()
+        cancelSleepTimer()
+        scope.cancel()
         synchronized(pendingCommands) { pendingCommands.clear() }
         controller?.removeListener(listener)
         controller?.release()
