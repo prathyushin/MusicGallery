@@ -1,6 +1,8 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
+import com.prathyushin.musicgallery.radio.AlgorithmConfig
+import com.prathyushin.musicgallery.radio.RadioEngineMode
 
 data class RestoredMusicSession(
     val queueIds: List<Long>,
@@ -105,6 +107,30 @@ class SessionStore(context: Context) {
     fun getLastWeatherCode(): Int? =
         if (prefs.contains(KEY_LAST_WEATHER_CODE)) prefs.getInt(KEY_LAST_WEATHER_CODE, -1) else null
 
+
+    fun saveAlgorithmConfig(config: AlgorithmConfig) {
+        prefs.edit()
+            .putString(KEY_ALGO_MODE, config.radioMode.name)
+            .putInt(KEY_ALGO_DIVERSITY, config.artistDiversityWindow.coerceIn(1, 10))
+            .putBoolean(KEY_ALGO_AUTO_QUEUE, config.autoQueueSimilar)
+            .putBoolean(KEY_ALGO_SKIP_LEARN, config.skipLearningEnabled)
+            .putBoolean(KEY_ALGO_SMOOTH_FLOW, config.smoothEnergyTransitions)
+            .apply()
+    }
+
+    fun loadAlgorithmConfig(): AlgorithmConfig {
+        val mode = runCatching {
+            RadioEngineMode.valueOf(prefs.getString(KEY_ALGO_MODE, RadioEngineMode.BALANCED.name)!!)
+        }.getOrDefault(RadioEngineMode.BALANCED)
+        return AlgorithmConfig(
+            radioMode = mode,
+            artistDiversityWindow = prefs.getInt(KEY_ALGO_DIVERSITY, 5).coerceIn(1, 10),
+            autoQueueSimilar = prefs.getBoolean(KEY_ALGO_AUTO_QUEUE, true),
+            skipLearningEnabled = prefs.getBoolean(KEY_ALGO_SKIP_LEARN, true),
+            smoothEnergyTransitions = prefs.getBoolean(KEY_ALGO_SMOOTH_FLOW, true)
+        )
+    }
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -197,5 +223,10 @@ class SessionStore(context: Context) {
         private const val KEY_LAST_WEATHER_SUMMARY = "last_weather_summary"
         private const val KEY_LAST_WEATHER_TEMP = "last_weather_temp"
         private const val KEY_LAST_WEATHER_CODE = "last_weather_code"
+        private const val KEY_ALGO_MODE = "algo_radio_mode"
+        private const val KEY_ALGO_DIVERSITY = "algo_diversity_window"
+        private const val KEY_ALGO_AUTO_QUEUE = "algo_auto_queue"
+        private const val KEY_ALGO_SKIP_LEARN = "algo_skip_learning"
+        private const val KEY_ALGO_SMOOTH_FLOW = "algo_smooth_flow"
     }
 }

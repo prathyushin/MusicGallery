@@ -92,6 +92,7 @@ import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.MusicGalleryTheme
@@ -211,6 +212,13 @@ fun MusicGalleryApp(
     val weatherMix by libraryViewModel.weatherMix.collectAsState()
     val habitMix by libraryViewModel.habitMix.collectAsState()
     val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
+    val deepCutsMix by libraryViewModel.deepCutsMix.collectAsState()
+    val constellationMix by libraryViewModel.constellationMix.collectAsState()
+    val energyFlowMix by libraryViewModel.energyFlowMix.collectAsState()
+    val similarTracks by libraryViewModel.similarTracks.collectAsState()
+    val indexedTrackCount by libraryViewModel.indexedTrackCount.collectAsState()
+    var algorithmConfig by remember { mutableStateOf(sessionStore.loadAlgorithmConfig()) }
+    var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
     var showYearlyWrap by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -413,6 +421,34 @@ fun MusicGalleryApp(
     LaunchedEffect(tracks.size, activeSeason) {
         if (tracks.isNotEmpty()) {
             libraryViewModel.refreshWeatherMix(activeSeason)
+        }
+    }
+
+    LaunchedEffect(currentTrack?.id, tracks.size, algorithmConfig) {
+        libraryViewModel.refreshSimilarTracks(currentTrack)
+    }
+
+    LaunchedEffect(
+        currentTrack?.id,
+        currentQueueIndex,
+        queueTracks.size,
+        similarTracks.size,
+        algorithmConfig.autoQueueSimilar
+    ) {
+        val active = currentTrack ?: return@LaunchedEffect
+        if (
+            algorithmConfig.autoQueueSimilar &&
+            queueTracks.isNotEmpty() &&
+            currentQueueIndex >= queueTracks.lastIndex &&
+            similarTracks.isNotEmpty() &&
+            lastAutoQueuedSeedId != active.id
+        ) {
+            lastAutoQueuedSeedId = active.id
+            val existingIds = queueTracks.map { it.id }.toSet()
+            similarTracks
+                .filter { it.id !in existingIds }
+                .take(8)
+                .forEach { controller.addToQueue(it) }
         }
     }
 
@@ -666,6 +702,18 @@ fun MusicGalleryApp(
                                         weatherMix = weatherMix,
                                         habitMix = habitMix,
                                         rediscoverMix = rediscoverMix,
+                                        deepCutsMix = deepCutsMix,
+                                        constellationMix = constellationMix,
+                                        energyFlowMix = energyFlowMix,
+                                        similarMix = currentTrack?.let { seed ->
+                                            if (similarTracks.isNotEmpty()) {
+                                                CuratedMix(
+                                                    title = "Similar to ${seed.title}",
+                                                    subtitle = "${algorithmConfig.radioMode.label} · Based on what's playing",
+                                                    tracks = similarTracks
+                                                )
+                                            } else null
+                                        },
                                         onSelectMood = { mood ->
                                             libraryViewModel.buildMoodMix(mood) { mix ->
                                                 activeDetail = CollectionDetail(mix.title, mix.subtitle, mix.tracks)
@@ -827,6 +875,12 @@ fun MusicGalleryApp(
                                     onCycleRepeat = controller::cycleRepeatMode,
                                     onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
                                     onPageSelected = controller::skipToQueueIndex,
+                                    similarTracks = similarTracks,
+                                    onStartRadio = ::startRadioFrom,
+                                    onQueueSimilarTrack = { sim ->
+                                        controller.addToQueue(sim)
+                                        libraryViewModel.recordRadioEvent(sim.id, RadioEventType.QUEUE_ADD, 0L)
+                                    },
                                     onMoveQueueItem = controller::moveQueueItem,
                                     onRemoveQueueItem = controller::removeQueueItem,
                                     onSetSleepTimer = controller::setSleepTimer,
@@ -868,8 +922,10 @@ fun MusicGalleryApp(
                     customization = customization,
                     audioEffects = audioEffects,
                     trackCount = tracks.size,
+                    indexedTrackCount = indexedTrackCount,
                     albumCount = albums.size,
                     artistCount = artists.size,
+                    algorithmConfig = algorithmConfig,
                     accentColor = activePalette.accent,
                     liveWeatherEnabled = liveWeatherEnabled,
                     weatherCity = weatherCity,
@@ -898,6 +954,17 @@ fun MusicGalleryApp(
                     onBassBoostChange = controller::setBassBoost,
                     onVirtualizerChange = controller::setVirtualizer,
                     onCrossfadeChange = controller::setCrossfadeSeconds,
+                    onUpdateAlgorithmConfig = { updated ->
+                        algorithmConfig = updated
+                        sessionStore.saveAlgorithmConfig(updated)
+                        libraryViewModel.refreshSimilarTracks(currentTrack)
+                        libraryViewModel.refreshAlgorithmMixes()
+                    },
+                    onRebuildSmartMixes = {
+                        libraryViewModel.refreshSimilarTracks(currentTrack)
+                        libraryViewModel.refreshAlgorithmMixes()
+                        libraryViewModel.refreshWeatherMix(activeSeason)
+                    },
                     onRescanLibrary = { libraryViewModel.scanLibrary() },
                     onExportBackup = {
                         backupExportLauncher.launch("music_gallery_backup_${System.currentTimeMillis()}.json")

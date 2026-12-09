@@ -96,6 +96,21 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     private val _rediscoverMix = MutableStateFlow<CuratedMix?>(null)
     val rediscoverMix: StateFlow<CuratedMix?> = _rediscoverMix.asStateFlow()
 
+    private val _deepCutsMix = MutableStateFlow<CuratedMix?>(null)
+    val deepCutsMix: StateFlow<CuratedMix?> = _deepCutsMix.asStateFlow()
+
+    private val _constellationMix = MutableStateFlow<CuratedMix?>(null)
+    val constellationMix: StateFlow<CuratedMix?> = _constellationMix.asStateFlow()
+
+    private val _energyFlowMix = MutableStateFlow<CuratedMix?>(null)
+    val energyFlowMix: StateFlow<CuratedMix?> = _energyFlowMix.asStateFlow()
+
+    private val _similarTracks = MutableStateFlow<List<Track>>(emptyList())
+    val similarTracks: StateFlow<List<Track>> = _similarTracks.asStateFlow()
+
+    private val _indexedTrackCount = MutableStateFlow(0)
+    val indexedTrackCount: StateFlow<Int> = _indexedTrackCount.asStateFlow()
+
     private val sessionStore = SessionStore(application.applicationContext)
 
     private val _isScanning = MutableStateFlow(false)
@@ -239,7 +254,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     events = events,
                     sessionPenalties = sessionPenalties.toMap(),
                     nowMs = System.currentTimeMillis(),
-                    limit = limit
+                    limit = limit,
+                    config = sessionStore.loadAlgorithmConfig()
                 ).mapNotNull { tracksById[it.mediaStoreId] }
             } else {
                 emptyList()
@@ -253,6 +269,52 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
             withContext(Dispatchers.Main) {
                 onReady(queue)
+            }
+        }
+    }
+
+
+    fun refreshSimilarTracks(seedTrack: Track?, limit: Int = 18) {
+        if (seedTrack == null) {
+            _similarTracks.value = emptyList()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val allScanned = _tracks.value
+            val tracksById = allScanned.associateBy { it.id }
+            val seedIndexed = smartQueueDb.getTrackByMediaStoreId(seedTrack.id)
+            val ranked = if (seedIndexed != null) {
+                val allIndexed = smartQueueDb.getAllTracks()
+                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                val events = smartQueueDb.getRecentPlaybackEvents(windowDays = 90)
+                RadioQueueRanker.rankRadioQueue(
+                    seed = seedIndexed,
+                    candidates = allIndexed,
+                    embeddings = embeddings,
+                    events = events,
+                    sessionPenalties = sessionPenalties.toMap(),
+                    nowMs = System.currentTimeMillis(),
+                    limit = limit,
+                    config = sessionStore.loadAlgorithmConfig()
+                ).mapNotNull { tracksById[it.mediaStoreId] }
+            } else {
+                emptyList()
+            }
+            _similarTracks.value = ranked.ifEmpty {
+                allScanned.filter {
+                    it.id != seedTrack.id &&
+                        (it.artist.equals(seedTrack.artist, ignoreCase = true) ||
+                            it.album.equals(seedTrack.album, ignoreCase = true))
+                }.take(limit)
+            }
+        }
+    }
+
+    fun refreshAlgorithmMixes() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val scanned = _tracks.value
+            if (scanned.isNotEmpty()) {
+                refreshUserData(scanned)
             }
         }
     }
@@ -338,6 +400,32 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             playEvents = yearEvents,
             favoriteIds = favIds,
             nowMs = nowMs
+        ).takeIf { it.tracks.isNotEmpty() }
+
+        val algoConfig = sessionStore.loadAlgorithmConfig()
+        val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+        _indexedTrackCount.value = indexedList.count { it.energyProxy != null }
+
+        _deepCutsMix.value = VibeRecommendationEngine.buildDeepCutsMix(
+            tracks = scanned,
+            playEvents = yearEvents,
+            favoriteIds = favIds,
+            indexedByMediaId = indexedByMediaId,
+            diversityWindow = algoConfig.artistDiversityWindow
+        ).takeIf { it.tracks.isNotEmpty() }
+
+        _constellationMix.value = VibeRecommendationEngine.buildArtistConstellationMix(
+            tracks = scanned,
+            playEvents = yearEvents,
+            indexedByMediaId = indexedByMediaId,
+            embeddings = embeddings,
+            diversityWindow = algoConfig.artistDiversityWindow
+        ).takeIf { it.tracks.isNotEmpty() }
+
+        _energyFlowMix.value = VibeRecommendationEngine.buildEnergyArcFlow(
+            tracks = scanned,
+            indexedByMediaId = indexedByMediaId,
+            diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
     }
 

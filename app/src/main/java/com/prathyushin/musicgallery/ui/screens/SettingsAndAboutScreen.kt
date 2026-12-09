@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
@@ -89,6 +90,8 @@ import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.data.WeatherCity
+import com.prathyushin.musicgallery.radio.AlgorithmConfig
+import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
@@ -102,6 +105,7 @@ private enum class SettingsPage {
     APPEARANCE,
     PLAYBACK,
     LIBRARY,
+    ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
     UPDATES
@@ -115,9 +119,12 @@ fun SettingsScreen(
     seasonPref: SeasonPreference,
     customization: AppCustomization,
     audioEffects: AudioEffectsState,
+    algorithmConfig: AlgorithmConfig,
     trackCount: Int,
+    indexedTrackCount: Int,
     albumCount: Int,
     artistCount: Int,
+    algorithmConfig: AlgorithmConfig,
     accentColor: Color,
     liveWeatherEnabled: Boolean,
     weatherCity: WeatherCity,
@@ -134,6 +141,8 @@ fun SettingsScreen(
     onBassBoostChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
+    onUpdateAlgorithmConfig: (AlgorithmConfig) -> Unit,
+    onRebuildSmartMixes: () -> Unit,
     onRescanLibrary: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -156,6 +165,7 @@ fun SettingsScreen(
                 activeSeason = activeSeason,
                 customization = customization,
                 audioEffects = audioEffects,
+                algorithmConfig = algorithmConfig,
                 trackCount = trackCount,
                 accentColor = accentColor,
                 updateStatusText = updateStatusText,
@@ -188,6 +198,16 @@ fun SettingsScreen(
                 artistCount = artistCount,
                 accentColor = accentColor,
                 onRescanLibrary = onRescanLibrary,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.ALGORITHMS -> AlgorithmsSettingsPage(
+                config = algorithmConfig,
+                trackCount = trackCount,
+                indexedTrackCount = indexedTrackCount,
+                accentColor = accentColor,
+                onUpdateConfig = onUpdateAlgorithmConfig,
+                onRebuildMixes = onRebuildSmartMixes,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -291,6 +311,16 @@ private fun SettingsHomeList(
                 subtitle = "$trackCount local tracks · Smart-Queue audio indexing",
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.LIBRARY) }
+            )
+        }
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Hub,
+                title = "Smart Algorithms & Radio",
+                subtitle = "${algorithmConfig.radioMode.label} · ${if (algorithmConfig.autoQueueSimilar) "Auto-queue on" else "Manual queue"}",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.ALGORITHMS) }
             )
         }
 
@@ -541,6 +571,122 @@ private fun LibrarySettingsPage(
                 Icon(Icons.Rounded.Refresh, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Rescan Device Audio & Index", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AlgorithmsSettingsPage(
+    config: AlgorithmConfig,
+    trackCount: Int,
+    indexedTrackCount: Int,
+    accentColor: Color,
+    onUpdateConfig: (AlgorithmConfig) -> Unit,
+    onRebuildMixes: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar(
+                "Smart Algorithms",
+                "Similar music ranking, auto-queue & discovery",
+                onBack
+            )
+        }
+
+        item {
+            SettingsGroupCard("SIMILAR MUSIC & RADIO ENGINE", accentColor) {
+                RadioEngineMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onUpdateConfig(config.copy(radioMode = mode)) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = config.radioMode == mode,
+                            onClick = { onUpdateConfig(config.copy(radioMode = mode)) }
+                        )
+                        Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                            Text(
+                                text = mode.label,
+                                color = LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = mode.subtitle,
+                                color = LiquidColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("DIVERSITY & QUEUE BEHAVIOR", accentColor) {
+                SliderRow(
+                    label = "Artist Spacing Window",
+                    valueText = "${config.artistDiversityWindow} tracks",
+                    value = config.artistDiversityWindow.toFloat(),
+                    range = 2f..8f,
+                    accentColor = accentColor,
+                    onValueChange = { onUpdateConfig(config.copy(artistDiversityWindow = it.toInt())) }
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    label = "Auto-Queue Similar Tracks",
+                    checked = config.autoQueueSimilar,
+                    onCheckedChange = { onUpdateConfig(config.copy(autoQueueSimilar = it)) }
+                )
+                ToggleRow(
+                    label = "Adaptive Skip Learning",
+                    checked = config.skipLearningEnabled,
+                    onCheckedChange = { onUpdateConfig(config.copy(skipLearningEnabled = it)) }
+                )
+                ToggleRow(
+                    label = "Smooth Energy Transitions",
+                    checked = config.smoothEnergyTransitions,
+                    onCheckedChange = { onUpdateConfig(config.copy(smoothEnergyTransitions = it)) }
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard("ACOUSTIC INDEX & MIXES", accentColor) {
+                AboutMetaRow("Fingerprinted Tracks", "$indexedTrackCount / $trackCount")
+                AboutMetaRow("Active Engines", "Sonic Twin · Deep Cuts · Constellation · Energy Arc")
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onRebuildMixes),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Refresh, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Rebuild Smart Mixes Now", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }

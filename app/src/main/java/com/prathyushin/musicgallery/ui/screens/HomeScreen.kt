@@ -52,6 +52,10 @@ fun HomeScreen(
     weatherMix: CuratedMix? = null,
     habitMix: CuratedMix? = null,
     rediscoverMix: CuratedMix? = null,
+    deepCutsMix: CuratedMix? = null,
+    constellationMix: CuratedMix? = null,
+    energyFlowMix: CuratedMix? = null,
+    similarMix: CuratedMix? = null,
     onSelectMood: (MusicMood) -> Unit = {},
     albums: List<AlbumGroup>,
     currentTrackId: Long?,
@@ -139,7 +143,8 @@ fun HomeScreen(
             }
 
             val hasMixes = mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty() ||
-                weatherMix != null || habitMix != null || rediscoverMix != null
+                weatherMix != null || habitMix != null || rediscoverMix != null ||
+                deepCutsMix != null || constellationMix != null || energyFlowMix != null || similarMix != null
             if (customization.showSmartMixes && hasMixes) {
                 item {
                     SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
@@ -176,6 +181,50 @@ fun HomeScreen(
                                     sampleTrack = rediscoverMix.tracks.first(),
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(rediscoverMix.title, rediscoverMix.subtitle, rediscoverMix.tracks) }
+                                )
+                            }
+                        }
+                        if (similarMix != null && similarMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = similarMix.title,
+                                    subtitle = similarMix.subtitle,
+                                    sampleTrack = similarMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(similarMix.title, similarMix.subtitle, similarMix.tracks) }
+                                )
+                            }
+                        }
+                        if (constellationMix != null && constellationMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = constellationMix.title,
+                                    subtitle = constellationMix.subtitle,
+                                    sampleTrack = constellationMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(constellationMix.title, constellationMix.subtitle, constellationMix.tracks) }
+                                )
+                            }
+                        }
+                        if (deepCutsMix != null && deepCutsMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = deepCutsMix.title,
+                                    subtitle = deepCutsMix.subtitle,
+                                    sampleTrack = deepCutsMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(deepCutsMix.title, deepCutsMix.subtitle, deepCutsMix.tracks) }
+                                )
+                            }
+                        }
+                        if (energyFlowMix != null && energyFlowMix.tracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = energyFlowMix.title,
+                                    subtitle = energyFlowMix.subtitle,
+                                    sampleTrack = energyFlowMix.tracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix(energyFlowMix.title, energyFlowMix.subtitle, energyFlowMix.tracks) }
                                 )
                             }
                         }

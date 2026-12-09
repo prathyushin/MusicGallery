@@ -32,7 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -140,6 +142,9 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPageSelected: (Int) -> Unit,
+    similarTracks: List<Track> = emptyList(),
+    onStartRadio: (Track) -> Unit = {},
+    onQueueSimilarTrack: (Track) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
@@ -581,6 +586,67 @@ fun NowPlayingScreen(
                             if (queueTracks.size > 1) {
                                 IconButton(onClick = { onRemoveQueueItem(index) }, modifier = Modifier.size(32.dp)) {
                                     Icon(Icons.Rounded.Close, "Remove", tint = LiquidColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    val queueIdSet = queueTracks.map { it.id }.toSet()
+                    val filteredSimilar = similarTracks.filter { it.id !in queueIdSet }.take(8)
+                    if (filteredSimilar.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Similar to this track",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.accent
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(palette.accent.copy(alpha = 0.18f))
+                                        .clickable { onStartRadio(track) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Radio, null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Start Radio", color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        itemsIndexed(filteredSimilar, key = { _, item -> "sim-${item.id}" }) { _, sim ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onQueueSimilarTrack(sim) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TrackArtwork(track = sim, size = 44.dp, cornerRadius = 12.dp)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(
+                                        text = sim.title,
+                                        color = LiquidColors.TextPrimary,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = sim.artist,
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { onQueueSimilarTrack(sim) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Add, "Add to queue", tint = palette.accent, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }

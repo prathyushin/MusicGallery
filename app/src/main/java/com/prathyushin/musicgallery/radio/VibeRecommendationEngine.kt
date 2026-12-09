@@ -287,6 +287,162 @@ object VibeRecommendationEngine {
         return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit))
     }
 
+
+    fun buildDeepCutsMix(
+        tracks: List<Track>,
+        playEvents: List<MusicGalleryDatabase.PlayEventRow>,
+        favoriteIds: Set<Long>,
+        indexedByMediaId: Map<Long, IndexedTrack>,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE,
+        limit: Int = 25
+    ): CuratedMix {
+        val title = "Deep Cuts & Unheard"
+        val subtitle = "Unplayed & rare album tracks from artists you love"
+        if (tracks.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val playCounts = mutableMapOf<Long, Int>()
+        val artistAffinity = mutableMapOf<String, Float>()
+        for (e in playEvents) {
+            playCounts[e.trackId] = (playCounts[e.trackId] ?: 0) + 1
+            val norm = e.artist.trim().lowercase()
+            if (norm.isNotBlank() && norm != "unknown artist") {
+                artistAffinity[norm] = (artistAffinity[norm] ?: 0f) + 1f
+            }
+        }
+        val tracksById = tracks.associateBy { it.id }
+        for (favId in favoriteIds) {
+            val norm = tracksById[favId]?.artist?.trim()?.lowercase().orEmpty()
+            if (norm.isNotBlank() && norm != "unknown artist") {
+                artistAffinity[norm] = (artistAffinity[norm] ?: 0f) + 3f
+            }
+        }
+        if (artistAffinity.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val scored = tracks.mapNotNull { track ->
+            val plays = playCounts[track.id] ?: 0
+            if (plays > 1) return@mapNotNull null
+            val artistScore = artistAffinity[track.artist.trim().lowercase()] ?: 0f
+            if (artistScore <= 0f) return@mapNotNull null
+            val unplayedBonus = if (plays == 0) 2.5f else 0.8f
+            val acousticBonus = if (indexedByMediaId[track.id]?.energyProxy != null) 0.4f else 0f
+            track to (artistScore + unplayedBonus + acousticBonus)
+        }.sortedByDescending { it.second }
+
+        return CuratedMix(
+            title = title,
+            subtitle = subtitle,
+            tracks = enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow)
+        )
+    }
+
+    fun buildArtistConstellationMix(
+        tracks: List<Track>,
+        playEvents: List<MusicGalleryDatabase.PlayEventRow>,
+        indexedByMediaId: Map<Long, IndexedTrack>,
+        embeddings: Map<Long, FloatArray>,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE,
+        limit: Int = 25
+    ): CuratedMix {
+        val title = "Soundalike Constellation"
+        val subtitle = "Cross-artist tracks matching your signature sound"
+        if (tracks.isEmpty() || playEvents.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val artistCounts = mutableMapOf<String, Int>()
+        for (e in playEvents) {
+            val norm = e.artist.trim().lowercase()
+            if (norm.isNotBlank() && norm != "unknown artist") {
+                artistCounts[norm] = (artistCounts[norm] ?: 0) + 1
+            }
+        }
+        val topArtists = artistCounts.entries.sortedByDescending { it.value }.take(4).map { it.key }.toSet()
+        if (topArtists.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val anchorTracks = tracks.filter { it.artist.trim().lowercase() in topArtists }
+        val anchorVectors = anchorTracks.mapNotNull { t ->
+            indexedByMediaId[t.id]?.let { idx -> embeddings[idx.id] }
+        }
+        val avgEnergy = anchorTracks.mapNotNull { indexedByMediaId[it.id]?.energyProxy }.average()
+            .takeIf { !it.isNaN() }?.toFloat() ?: 0.5f
+        val avgRms = anchorTracks.mapNotNull { indexedByMediaId[it.id]?.rmsDb }.average()
+            .takeIf { !it.isNaN() }?.toFloat() ?: -13f
+
+        val centroid: FloatArray? = if (anchorVectors.isNotEmpty()) {
+            val dim = anchorVectors.first().size
+            FloatArray(dim) { d -> anchorVectors.sumOf { it[d].toDouble() }.toFloat() / anchorVectors.size }
+        } else null
+
+        // Score tracks from OTHER artists that match the acoustic centroid & energy signature
+        val scored = tracks.mapNotNull { track ->
+            val norm = track.artist.trim().lowercase()
+            if (norm in topArtists) return@mapNotNull null
+            val idx = indexedByMediaId[track.id]
+            val energyFit = 1f - abs((idx?.energyProxy ?: 0.5f) - avgEnergy).coerceIn(0f, 1f)
+            val rmsFit = 1f - (abs((idx?.rmsDb ?: -13f) - avgRms) / 24f).coerceIn(0f, 1f)
+            val vec = idx?.let { embeddings[it.id] }
+            val score = if (centroid != null && vec != null && vec.size == centroid.size) {
+                val cos = (RadioQueueRanker.cosineSimilarity(centroid, vec).coerceIn(-1f, 1f) + 1f) / 2f
+                0.65f * cos + 0.25f * energyFit + 0.10f * rmsFit
+            } else {
+                0.70f * energyFit + 0.30f * rmsFit
+            }
+            track to score
+        }.sortedByDescending { it.second }
+
+        return CuratedMix(
+            title = title,
+            subtitle = subtitle,
+            tracks = enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow)
+        )
+    }
+
+    fun buildEnergyArcFlow(
+        tracks: List<Track>,
+        indexedByMediaId: Map<Long, IndexedTrack>,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE,
+        limit: Int = 25
+    ): CuratedMix {
+        val title = "Smooth Energy Flow"
+        val subtitle = "DJ-ordered energy arc from warm-up to peak & cool-down"
+        if (tracks.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val pool = tracks.filter { indexedByMediaId[it.id]?.energyProxy != null }
+            .ifEmpty { tracks }
+            .toMutableList()
+        if (pool.isEmpty()) return CuratedMix(title, subtitle, emptyList())
+
+        val count = minOf(limit, pool.size)
+        val result = mutableListOf<Track>()
+        val recentArtists = ArrayDeque<String>()
+
+        for (step in 0 until count) {
+            val t = if (count <= 1) 0.5f else step.toFloat() / (count - 1).toFloat()
+            // Smooth bell-shaped energy curve: 0.32 -> 0.84 -> 0.42
+            val targetEnergy = if (t <= 0.65f) {
+                0.32f + (t / 0.65f) * 0.52f
+            } else {
+                0.84f - ((t - 0.65f) / 0.35f) * 0.42f
+            }
+
+            val best = pool.minByOrNull { cand ->
+                val e = indexedByMediaId[cand.id]?.energyProxy ?: 0.5f
+                val artistNorm = cand.artist.trim().lowercase()
+                val repeatPenalty = if (artistNorm.isNotBlank() && artistNorm in recentArtists) 0.45f else 0f
+                abs(e - targetEnergy) + repeatPenalty
+            } ?: break
+
+            pool.remove(best)
+            result += best
+            val artistNorm = best.artist.trim().lowercase()
+            if (artistNorm.isNotBlank()) {
+                recentArtists.addLast(artistNorm)
+                while (recentArtists.size >= diversityWindow.coerceIn(1, 10)) {
+                    recentArtists.removeFirst()
+                }
+            }
+        }
+        return CuratedMix(title, subtitle, result)
+    }
+
     private fun computeRadioEngagement(events: List<PlaybackEventRecord>, nowMs: Long): Map<Long, Float> {
         val map = mutableMapOf<Long, Float>()
         for (e in events) {
@@ -303,7 +459,7 @@ object VibeRecommendationEngine {
         return map
     }
 
-    private fun enforceArtistDiversity(ordered: List<Track>, limit: Int): List<Track> {
+    private fun enforceArtistDiversity(ordered: List<Track>, limit: Int, windowSize: Int = ARTIST_WINDOW_SIZE): List<Track> {
         val remaining = ordered.toMutableList()
         val result = mutableListOf<Track>()
         val window = ArrayDeque<String>()
@@ -318,7 +474,7 @@ object VibeRecommendationEngine {
             val norm = chosen.artist.trim().lowercase()
             if (norm.isNotBlank()) {
                 window.addLast(norm)
-                while (window.size >= ARTIST_WINDOW_SIZE) {
+                while (window.size >= windowSize.coerceIn(1, 10)) {
                     window.removeFirst()
                 }
             }

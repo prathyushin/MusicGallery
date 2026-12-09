@@ -5,7 +5,6 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 object RadioQueueRanker {
-    private const val ARTIST_WINDOW_SIZE = 5
     private const val DECAY_HALF_LIFE_DAYS = 14.0
     private const val MS_PER_DAY = 86_400_000.0
 
@@ -16,31 +15,60 @@ object RadioQueueRanker {
         events: List<PlaybackEventRecord>,
         sessionPenalties: Map<Long, Float>,
         nowMs: Long,
-        limit: Int = 30
+        limit: Int = 30,
+        config: AlgorithmConfig = AlgorithmConfig()
     ): List<IndexedTrack> {
         val pool = candidates.filter { it.id != seed.id && it.contentKey != seed.contentKey }
         if (pool.isEmpty() || limit <= 0) return emptyList()
 
         val seedVec = embeddings[seed.id]
-        val eventBoostByTrack = computeTimeDecayedEngagement(events, nowMs)
+        val eventBoostByTrack = computeTimeDecayedEngagement(
+            events = events,
+            nowMs = nowMs,
+            includeSkips = config.skipLearningEnabled
+        )
+        val playCounts = events.groupingBy { it.trackId }.eachCount()
 
+        val mode = config.radioMode
         val scored = pool.map { candidate ->
             val candVec = embeddings[candidate.id]
             val simScore = if (seedVec != null && candVec != null && seedVec.size == candVec.size) {
                 val cosine = cosineSimilarity(seedVec, candVec).coerceIn(-1f, 1f)
                 val normalizedCosine = (cosine + 1f) / 2f
-                0.55f * normalizedCosine + 0.45f * fallbackSimilarity(seed, candidate)
+                mode.acousticWeight * normalizedCosine + mode.metadataWeight * fallbackSimilarity(seed, candidate)
             } else {
                 fallbackSimilarity(seed, candidate)
             }
 
             val historyBoost = (eventBoostByTrack[candidate.id] ?: 0f).coerceIn(-0.4f, 0.35f)
-            val sessionPenalty = (sessionPenalties[candidate.id] ?: 0f).coerceIn(0f, 1f)
-            val totalScore = simScore + historyBoost - sessionPenalty
+            val plays = playCounts[candidate.id] ?: 0
+            val discoveryBonus = when {
+                mode.discoveryBoost <= 0f -> 0f
+                plays == 0 -> mode.discoveryBoost
+                plays == 1 -> mode.discoveryBoost * 0.5f
+                plays >= 6 -> -mode.discoveryBoost * 0.35f
+                else -> 0f
+            }
+            val sessionPenalty = if (config.skipLearningEnabled) {
+                (sessionPenalties[candidate.id] ?: 0f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val totalScore = simScore + historyBoost + discoveryBonus - sessionPenalty
             candidate to totalScore
         }.sortedByDescending { it.second }
 
-        return enforceArtistDiversity(seed, scored, limit)
+        val diverse = enforceArtistDiversity(
+            seed = seed,
+            ranked = scored,
+            limit = limit,
+            windowSize = config.artistDiversityWindow.coerceIn(1, 10)
+        )
+        return if (config.smoothEnergyTransitions && diverse.size > 4) {
+            smoothEnergyTransitions(seed, diverse)
+        } else {
+            diverse
+        }
     }
 
     fun applyEarlySkipPenalty(
@@ -66,6 +94,40 @@ object RadioQueueRanker {
                 currentPenalties[other.id] = ((currentPenalties[other.id] ?: 0f) + 0.35f).coerceAtMost(0.85f)
             }
         }
+    }
+
+    private fun smoothEnergyTransitions(
+        seed: IndexedTrack,
+        queue: List<IndexedTrack>
+    ): List<IndexedTrack> {
+        // Keep the top 2 strongest matches anchored first, then chain remaining tracks by nearest energy/loudness
+        val anchorCount = 2.coerceAtMost(queue.size)
+        val result = queue.take(anchorCount).toMutableList()
+        val remaining = queue.drop(anchorCount).toMutableList()
+        var current = result.lastOrNull() ?: seed
+
+        while (remaining.isNotEmpty()) {
+            val curEnergy = current.energyProxy ?: 0.5f
+            val curRms = current.rmsDb ?: -13f
+            var bestIdx = 0
+            var bestDist = Float.MAX_VALUE
+            // Look ahead within the next 6 candidates so overall rank relevance stays high
+            val lookahead = remaining.size.coerceAtMost(6)
+            for (i in 0 until lookahead) {
+                val cand = remaining[i]
+                val eDiff = abs((cand.energyProxy ?: 0.5f) - curEnergy)
+                val rDiff = abs((cand.rmsDb ?: -13f) - curRms) / 30f
+                val dist = eDiff * 0.7f + rDiff * 0.3f + (i * 0.03f)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestIdx = i
+                }
+            }
+            val next = remaining.removeAt(bestIdx)
+            result += next
+            current = next
+        }
+        return result
     }
 
     private fun fallbackSimilarity(seed: IndexedTrack, candidate: IndexedTrack): Float {
@@ -98,10 +160,12 @@ object RadioQueueRanker {
 
     private fun computeTimeDecayedEngagement(
         events: List<PlaybackEventRecord>,
-        nowMs: Long
+        nowMs: Long,
+        includeSkips: Boolean
     ): Map<Long, Float> {
         val scores = mutableMapOf<Long, Float>()
         for (event in events) {
+            if (!includeSkips && event.eventType == RadioEventType.EARLY_SKIP) continue
             val ageDays = ((nowMs - event.ts).coerceAtLeast(0L) / MS_PER_DAY)
             val decay = exp(-ageDays / DECAY_HALF_LIFE_DAYS).toFloat()
             val baseWeight = when (event.eventType) {
@@ -118,7 +182,8 @@ object RadioQueueRanker {
     private fun enforceArtistDiversity(
         seed: IndexedTrack,
         ranked: List<Pair<IndexedTrack, Float>>,
-        limit: Int
+        limit: Int,
+        windowSize: Int
     ): List<IndexedTrack> {
         val remaining = ranked.map { it.first }.toMutableList()
         val result = mutableListOf<IndexedTrack>()
@@ -135,7 +200,7 @@ object RadioQueueRanker {
             result += chosen
             if (chosen.artistNorm.isNotBlank()) {
                 recentArtists.addLast(chosen.artistNorm)
-                while (recentArtists.size >= ARTIST_WINDOW_SIZE) {
+                while (recentArtists.size >= windowSize) {
                     recentArtists.removeFirst()
                 }
             }
@@ -143,7 +208,7 @@ object RadioQueueRanker {
         return result
     }
 
-    private fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
+    internal fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
         var dot = 0.0
         var normA = 0.0
         var normB = 0.0
