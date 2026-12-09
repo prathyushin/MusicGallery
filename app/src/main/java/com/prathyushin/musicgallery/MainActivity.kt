@@ -6,6 +6,7 @@ import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -79,6 +80,7 @@ import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.BackupManager
+import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.LiveWeatherService
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.WeatherCity
@@ -92,6 +94,7 @@ import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.playback.ShakeDetector
 import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -217,11 +220,15 @@ fun MusicGalleryApp(
     val energyFlowMix by libraryViewModel.energyFlowMix.collectAsState()
     val similarTracks by libraryViewModel.similarTracks.collectAsState()
     val indexedTrackCount by libraryViewModel.indexedTrackCount.collectAsState()
+    val streaksAndBadges by libraryViewModel.streaksAndBadges.collectAsState()
+    val duplicateGroups by libraryViewModel.duplicateGroups.collectAsState()
     val allDiscoveredFolders by libraryViewModel.allDiscoveredFolders.collectAsState()
     val excludedFolders by libraryViewModel.excludedFolders.collectAsState()
     var algorithmConfig by remember { mutableStateOf(sessionStore.loadAlgorithmConfig()) }
     var volumeNormalizationEnabled by remember { mutableStateOf(sessionStore.isVolumeNormalizationEnabled()) }
     var headsetAutoResumeEnabled by remember { mutableStateOf(sessionStore.isHeadsetAutoResumeEnabled()) }
+    var skipSilenceEnabled by remember { mutableStateOf(sessionStore.isSkipSilenceEnabled()) }
+    var shakeToSkipEnabled by remember { mutableStateOf(sessionStore.isShakeToSkipEnabled()) }
     var pinnedMixTitles by remember { mutableStateOf(sessionStore.getPinnedMixTitles()) }
     var tagCleanupStatus by remember { mutableStateOf<String?>(null) }
     var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
@@ -351,6 +358,47 @@ fun MusicGalleryApp(
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryTab by remember { mutableStateOf(LibraryTab.SONGS) }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
+
+    val m3u8ExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val detailSnapshot = activeDetail
+        if (uri != null && detailSnapshot != null) {
+            appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    LibraryHygiene.exportM3u8ToUri(
+                        context = context.applicationContext,
+                        uri = uri,
+                        playlistName = detailSnapshot.title,
+                        tracks = detailSnapshot.tracks
+                    )
+                }
+                val msg = res.fold(
+                    onSuccess = { count -> "Exported $count tracks to M3U8" },
+                    onFailure = { err -> "M3U8 export failed: ${err.message ?: "Error"}" }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    LaunchedEffect(skipSilenceEnabled) {
+        controller.setSkipSilenceEnabled(skipSilenceEnabled)
+    }
+
+    DisposableEffect(shakeToSkipEnabled) {
+        if (!shakeToSkipEnabled) {
+            onDispose { }
+        } else {
+            val detector = ShakeDetector(context) {
+                controller.next()
+            }
+            detector.start()
+            onDispose {
+                detector.stop()
+            }
+        }
+    }
     var showPlayer by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
@@ -685,6 +733,10 @@ fun MusicGalleryApp(
                                     accentColor = activePalette.accent,
                                     isPinned = detail.title in pinnedMixTitles,
                                     onTogglePin = { pinnedMixTitles = sessionStore.togglePinnedMixTitle(detail.title) },
+                                    onExportM3u8 = {
+                                        val safeName = detail.title.replace(Regex("[^A-Za-z0-9_ -]"), "_").ifBlank { "playlist" }
+                                        m3u8ExportLauncher.launch("${safeName}.m3u8")
+                                    },
                                     onBack = { activeDetail = null },
                                     onPlayTracks = ::playList,
                                     onToggleFavorite = libraryViewModel::toggleFavorite,
@@ -816,6 +868,7 @@ fun MusicGalleryApp(
                                         selectedMonth = selectedRecapMonth,
                                         onSelectMonth = libraryViewModel::selectRecapMonth,
                                         yearlyWrap = yearlyWrap,
+                                        streaksAndBadges = streaksAndBadges,
                                         onOpenYearlyWrap = { showYearlyWrap = true },
                                         allTracks = tracks,
                                         accentColor = activePalette.accent,
@@ -949,8 +1002,11 @@ fun MusicGalleryApp(
                     algorithmConfig = algorithmConfig,
                     volumeNormalizationEnabled = volumeNormalizationEnabled,
                     headsetAutoResumeEnabled = headsetAutoResumeEnabled,
+                    skipSilenceEnabled = skipSilenceEnabled,
+                    shakeToSkipEnabled = shakeToSkipEnabled,
                     allFolders = allDiscoveredFolders,
                     excludedFolders = excludedFolders,
+                    duplicateGroups = duplicateGroups,
                     tagCleanupStatus = tagCleanupStatus,
                     accentColor = activePalette.accent,
                     liveWeatherEnabled = liveWeatherEnabled,
@@ -987,6 +1043,15 @@ fun MusicGalleryApp(
                     onToggleHeadsetAutoResume = { enabled ->
                         headsetAutoResumeEnabled = enabled
                         sessionStore.setHeadsetAutoResumeEnabled(enabled)
+                    },
+                    onToggleSkipSilence = { enabled ->
+                        skipSilenceEnabled = enabled
+                        sessionStore.setSkipSilenceEnabled(enabled)
+                        controller.setSkipSilenceEnabled(enabled)
+                    },
+                    onToggleShakeToSkip = { enabled ->
+                        shakeToSkipEnabled = enabled
+                        sessionStore.setShakeToSkipEnabled(enabled)
                     },
                     onToggleFolderExcluded = libraryViewModel::toggleFolderExcluded,
                     onCleanUnknownMetadata = {

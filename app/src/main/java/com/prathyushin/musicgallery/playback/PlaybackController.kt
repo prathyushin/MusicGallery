@@ -516,6 +516,12 @@ class PlaybackController(
         })
     }
 
+    fun setSkipSilenceEnabled(enabled: Boolean) {
+        sendCommand(MusicPlaybackService.CMD_SET_SKIP_SILENCE, Bundle().apply {
+            putBoolean(MusicPlaybackService.ARG_ENABLED, enabled)
+        })
+    }
+
     fun setCrossfadeSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 12)
         _audioEffects.value = _audioEffects.value.copy(crossfadeSeconds = clamped)

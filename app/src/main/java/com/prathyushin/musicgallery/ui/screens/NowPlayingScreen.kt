@@ -84,6 +84,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -348,29 +350,51 @@ fun NowPlayingScreen(
                 val alpha = lerp(0.45f, 1f, 1f - absOffset)
                 val rotationY = if (customization.playerCoverStyle == PlayerCoverStyle.COVER_FLOW) (pageOffset * 22f).coerceIn(-22f, 22f) else 0f
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            this.alpha = alpha
-                            this.rotationY = rotationY
-                            cameraDistance = 16f * density
-                        }
-                        .clip(RoundedCornerShape(30.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
-                ) {
-                    TrackArtwork(
+                if (customization.playerCoverStyle == PlayerCoverStyle.VINYL_DISC) {
+                    VinylSpinCover(
                         track = pageTrack,
-                        size = 330.dp,
-                        cornerRadius = 30.dp,
-                        modifier = Modifier.fillMaxSize()
+                        playing = playing && pageTrack.id == track.id,
+                        accentColor = palette.accent,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                this.alpha = alpha
+                            }
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                this.alpha = alpha
+                                this.rotationY = rotationY
+                                cameraDistance = 16f * density
+                            }
+                            .clip(RoundedCornerShape(30.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
+                    ) {
+                        TrackArtwork(
+                            track = pageTrack,
+                            size = 330.dp,
+                            cornerRadius = 30.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
+            LiveBeatVisualizerStrip(
+                trackId = track.id,
+                playing = playing,
+                accentColor = palette.accent,
+                modifier = Modifier.fillMaxWidth().height(18.dp)
+            )
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -1399,6 +1423,138 @@ private fun CarWorkoutOverlay(
                     )
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun VinylSpinCover(
+    track: Track,
+    playing: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "vinylSpin")
+    val spinAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Restart),
+        label = "vinylAngle"
+    )
+    val armAngle by animateFloatAsState(
+        targetValue = if (playing) 22f else 0f,
+        animationSpec = tween(420),
+        label = "tonearm"
+    )
+    val effectiveSpin = if (playing) spinAngle else 0f
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(292.dp)
+                .graphicsLayer { rotationZ = effectiveSpin },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFF23232D), Color(0xFF0E0E13), Color(0xFF1A1A22))
+                    ),
+                    radius = r
+                )
+                for (ring in 1..6) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = r * (0.48f + ring * 0.075f),
+                        style = Stroke(width = 1.2f)
+                    )
+                }
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.25f),
+                    radius = r * 0.99f,
+                    style = Stroke(width = 2.5f)
+                )
+            }
+            TrackArtwork(
+                track = track,
+                size = 132.dp,
+                cornerRadius = 66.dp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .border(2.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0B0B10))
+                    .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+            )
+        }
+
+        // Sleek tonearm indicator on top-right
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 18.dp)
+                .size(90.dp)
+                .graphicsLayer {
+                    rotationZ = armAngle
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.78f, 0.16f)
+                }
+        ) {
+            val pivot = Offset(size.width * 0.78f, size.height * 0.16f)
+            val tip = Offset(size.width * 0.22f, size.height * 0.85f)
+            drawCircle(color = Color.White.copy(alpha = 0.75f), radius = 8.dp.toPx(), center = pivot)
+            drawLine(
+                color = Color.White.copy(alpha = 0.85f),
+                start = pivot,
+                end = tip,
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = accentColor, radius = 5.dp.toPx(), center = tip)
+        }
+    }
+}
+
+@Composable
+private fun LiveBeatVisualizerStrip(
+    trackId: Long,
+    playing: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "beatViz")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "beatPhase"
+    )
+    Canvas(modifier = modifier) {
+        val barCount = 28
+        val gap = size.width / barCount
+        val barWidth = (gap * 0.52f).coerceAtLeast(2.dp.toPx())
+        for (i in 0 until barCount) {
+            val seed = ((trackId * 17 + i * 31) % 100) / 100f
+            val wave = if (playing) {
+                0.28f + 0.72f * kotlin.math.abs(kotlin.math.sin(phase + i * 0.48f + seed * 3f))
+            } else {
+                0.18f + 0.14f * seed
+            }
+            val barH = size.height * wave
+            val x = i * gap + (gap - barWidth) / 2f
+            val y = (size.height - barH) / 2f
+            drawLine(
+                color = accentColor.copy(alpha = if (playing) 0.78f else 0.30f),
+                start = Offset(x, y),
+                end = Offset(x, y + barH),
+                strokeWidth = barWidth,
+                cap = StrokeCap.Round
+            )
         }
     }
 }

@@ -76,6 +76,7 @@ class MusicPlaybackService : MediaSessionService() {
             )
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
+            skipSilenceEnabled = sessionStore.isSkipSilenceEnabled()
             pauseAtEndOfMediaItems = false
             playWhenReady = false
         }
@@ -132,6 +133,7 @@ class MusicPlaybackService : MediaSessionService() {
                     .add(SessionCommand(CMD_SET_BASS_BOOST, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_VIRTUALIZER, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_CROSSFADE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
                     .build()
 
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -182,6 +184,9 @@ class MusicPlaybackService : MediaSessionService() {
                     }
                     CMD_SET_CROSSFADE -> {
                         effectsEngine.setCrossfadeSeconds(args.getInt(ARG_SECONDS, 0))
+                    }
+                    CMD_SET_SKIP_SILENCE -> {
+                        exoPlayer?.skipSilenceEnabled = args.getBoolean(ARG_ENABLED, false)
                     }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -413,6 +418,7 @@ class MusicPlaybackService : MediaSessionService() {
         const val CMD_SET_BASS_BOOST = "com.prathyushin.musicgallery.CMD_SET_BASS_BOOST"
         const val CMD_SET_VIRTUALIZER = "com.prathyushin.musicgallery.CMD_SET_VIRTUALIZER"
         const val CMD_SET_CROSSFADE = "com.prathyushin.musicgallery.CMD_SET_CROSSFADE"
+        const val CMD_SET_SKIP_SILENCE = "com.prathyushin.musicgallery.CMD_SET_SKIP_SILENCE"
 
         const val ARG_ENABLED = "enabled"
         const val ARG_BAND_INDEX = "band_index"

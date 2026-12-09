@@ -22,6 +22,7 @@ enum class CornerStyle(val label: String, val cardRadius: Dp) {
 enum class PlayerCoverStyle(val label: String) {
     COVER_FLOW("3D Cover-Flow"),
     SPATIAL_GLASS("Spatial Glass Carousel"),
+    VINYL_DISC("Vinyl Spin"),
     CLASSIC("Classic Flat")
 }
 

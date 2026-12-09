@@ -8,7 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.prathyushin.musicgallery.data.MonthlyRecap
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.data.DuplicateGroup
+import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.RecapEngine
+import com.prathyushin.musicgallery.data.StreaksAndBadges
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.YearlyWrapData
 import java.util.Calendar
@@ -86,6 +89,12 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _yearlyWrap = MutableStateFlow(YearlyWrapData(year = currentYear))
     val yearlyWrap: StateFlow<YearlyWrapData> = _yearlyWrap.asStateFlow()
+
+    private val _streaksAndBadges = MutableStateFlow(StreaksAndBadges())
+    val streaksAndBadges: StateFlow<StreaksAndBadges> = _streaksAndBadges.asStateFlow()
+
+    private val _duplicateGroups = MutableStateFlow<List<DuplicateGroup>>(emptyList())
+    val duplicateGroups: StateFlow<List<DuplicateGroup>> = _duplicateGroups.asStateFlow()
 
     private val _weatherMix = MutableStateFlow<CuratedMix?>(null)
     val weatherMix: StateFlow<CuratedMix?> = _weatherMix.asStateFlow()
@@ -458,6 +467,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         val indexedList = smartQueueDb.getAllTracks()
         val indexedByMediaId = indexedList.associateBy { it.mediaStoreId }
         val favIds = _favorites.value
+
+        _streaksAndBadges.value = RecapEngine.computeStreaksAndBadges(db.getAllPlayEvents(), System.currentTimeMillis())
+        _duplicateGroups.value = LibraryHygiene.findDuplicateTracks(scanned)
 
         _yearlyWrap.value = RecapEngine.buildYearlyWrap(
             year = currentYear,

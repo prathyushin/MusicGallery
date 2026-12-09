@@ -161,6 +161,19 @@ class SessionStore(context: Context) {
         return current
     }
 
+
+    fun setSkipSilenceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SKIP_SILENCE, enabled).apply()
+    }
+
+    fun isSkipSilenceEnabled(): Boolean = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+
+    fun setShakeToSkipEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHAKE_SKIP, enabled).apply()
+    }
+
+    fun isShakeToSkipEnabled(): Boolean = prefs.getBoolean(KEY_SHAKE_SKIP, false)
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -262,5 +275,7 @@ class SessionStore(context: Context) {
         private const val KEY_HEADSET_AUTO_RESUME = "audio_headset_resume"
         private const val KEY_EXCLUDED_FOLDERS = "library_excluded_folders"
         private const val KEY_PINNED_MIXES = "home_pinned_mixes"
+        private const val KEY_SKIP_SILENCE = "audio_skip_silence"
+        private const val KEY_SHAKE_SKIP = "gesture_shake_skip"
     }
 }

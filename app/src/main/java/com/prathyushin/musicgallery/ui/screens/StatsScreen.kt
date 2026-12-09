@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import com.prathyushin.musicgallery.data.MonthlyRecap
+import com.prathyushin.musicgallery.data.StreaksAndBadges
 import com.prathyushin.musicgallery.data.YearlyWrapData
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -57,6 +60,7 @@ fun StatsScreen(
     selectedMonth: Pair<Int, Int> = 2026 to 12,
     onSelectMonth: (Int, Int) -> Unit = { _, _ -> },
     yearlyWrap: YearlyWrapData = YearlyWrapData(),
+    streaksAndBadges: StreaksAndBadges = StreaksAndBadges(),
     onOpenYearlyWrap: () -> Unit = {},
     allTracks: List<Track>,
     accentColor: Color,
@@ -73,6 +77,13 @@ fun StatsScreen(
                 wrap = yearlyWrap,
                 accentColor = accentColor,
                 onClick = onOpenYearlyWrap
+            )
+        }
+
+        item {
+            StreaksAndBadgesCard(
+                data = streaksAndBadges,
+                accentColor = accentColor
             )
         }
 
@@ -460,6 +471,80 @@ private fun MonthlyRecapSection(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("${i + 1}. ${artist.artist}", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Text("${artist.playCount}x", color = accentColor, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun StreaksAndBadgesCard(
+    data: StreaksAndBadges,
+    accentColor: Color
+) {
+    LiquidGlassContainer(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.LocalFireDepartment, null, tint = accentColor, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "STREAKS & BADGES",
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+                        color = accentColor
+                    )
+                }
+                Text(
+                    text = "${data.currentStreakDays}d streak · Best ${data.longestStreakDays}d",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+
+            if (data.badges.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(data.badges) { _, badge ->
+                        val bg = if (badge.unlocked) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)
+                        val borderCol = if (badge.unlocked) accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f)
+                        Column(
+                            modifier = Modifier
+                                .width(138.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(bg)
+                                .border(1.dp, borderCol, RoundedCornerShape(18.dp))
+                                .padding(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = if (badge.unlocked) accentColor else LiquidColors.TextSecondary.copy(alpha = 0.4f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = badge.title,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (badge.unlocked) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = badge.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

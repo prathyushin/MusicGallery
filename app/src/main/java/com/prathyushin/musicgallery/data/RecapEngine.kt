@@ -51,6 +51,22 @@ data class YearlyWrapData(
     val monthlyMinutes: List<Pair<String, Long>> = emptyList()
 )
 
+
+data class ListeningBadge(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val unlocked: Boolean
+)
+
+data class StreaksAndBadges(
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val totalPlays: Int = 0,
+    val totalMinutes: Long = 0L,
+    val badges: List<ListeningBadge> = emptyList()
+)
+
 object RecapEngine {
 
     fun monthRangeMs(year: Int, month: Int): Pair<Long, Long> {
@@ -335,6 +351,90 @@ object RecapEngine {
     private fun formatHourWindow(hour24: Int): String {
         val next = (hour24 + 1) % 24
         return "${formatHour(hour24)} – ${formatHour(next)}"
+    }
+
+
+    fun computeStreaksAndBadges(
+        events: List<MusicGalleryDatabase.PlayEventRow>,
+        nowMs: Long = System.currentTimeMillis()
+    ): StreaksAndBadges {
+        if (events.isEmpty()) {
+            return StreaksAndBadges(
+                badges = listOf(
+                    ListeningBadge("first_play", "First Spin", "Play your first track", false),
+                    ListeningBadge("streak_3", "3-Day Rhythm", "Listen 3 days in a row", false),
+                    ListeningBadge("century", "100 Plays Club", "Reach 100 total plays", false),
+                    ListeningBadge("night_owl", "Night Owl", "Play 10+ tracks after 10 PM", false),
+                    ListeningBadge("explorer", "Sound Explorer", "Listen to 15+ unique artists", false),
+                    ListeningBadge("thousand_min", "1,000 Min Club", "Log 1,000 minutes of music", false)
+                )
+            )
+        }
+
+        val cal = Calendar.getInstance()
+        val activeDays = sortedSetOf<Long>()
+        var nightPlays = 0
+        val artists = HashSet<String>()
+        var totalMs = 0L
+
+        for (e in events) {
+            totalMs += e.durationMs.coerceAtLeast(0L)
+            if (e.artist.isNotBlank() && !e.artist.equals("Unknown artist", ignoreCase = true)) {
+                artists.add(e.artist.trim().lowercase())
+            }
+            cal.timeInMillis = e.playedAt
+            val h = cal.get(Calendar.HOUR_OF_DAY)
+            if (h >= 22 || h <= 4) nightPlays++
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            activeDays.add(cal.timeInMillis / 86_400_000L)
+        }
+
+        val dayList = activeDays.toList()
+        var longest = 1
+        var run = 1
+        for (i in 1 until dayList.size) {
+            if (dayList[i] == dayList[i - 1] + 1L) {
+                run++
+                if (run > longest) longest = run
+            } else {
+                run = 1
+            }
+        }
+
+        cal.timeInMillis = nowMs
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val todayIdx = cal.timeInMillis / 86_400_000L
+
+        var currentStreak = 0
+        var checkDay = if (todayIdx in activeDays) todayIdx else todayIdx - 1L
+        while (checkDay in activeDays) {
+            currentStreak++
+            checkDay--
+        }
+
+        val totalMinutes = totalMs / 60_000L
+        val badges = listOf(
+            ListeningBadge("first_play", "First Spin", "Play your first track", events.isNotEmpty()),
+            ListeningBadge("streak_3", "3-Day Rhythm", "Listen 3 days in a row", longest >= 3),
+            ListeningBadge("century", "100 Plays Club", "Reach 100 total plays", events.size >= 100),
+            ListeningBadge("night_owl", "Night Owl", "Play 10+ tracks after 10 PM", nightPlays >= 10),
+            ListeningBadge("explorer", "Sound Explorer", "Listen to 15+ unique artists", artists.size >= 15),
+            ListeningBadge("thousand_min", "1,000 Min Club", "Log 1,000 minutes of music", totalMinutes >= 1000L)
+        )
+
+        return StreaksAndBadges(
+            currentStreakDays = currentStreak,
+            longestStreakDays = longest,
+            totalPlays = events.size,
+            totalMinutes = totalMinutes,
+            badges = badges
+        )
     }
 
     private fun formatHour(hour24: Int): String {

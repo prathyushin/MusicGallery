@@ -86,6 +86,7 @@ import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.CornerStyle
+import com.prathyushin.musicgallery.data.DuplicateGroup
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
@@ -119,7 +120,6 @@ fun SettingsScreen(
     seasonPref: SeasonPreference,
     customization: AppCustomization,
     audioEffects: AudioEffectsState,
-    algorithmConfig: AlgorithmConfig,
     trackCount: Int,
     indexedTrackCount: Int,
     albumCount: Int,
@@ -127,8 +127,11 @@ fun SettingsScreen(
     algorithmConfig: AlgorithmConfig,
     volumeNormalizationEnabled: Boolean,
     headsetAutoResumeEnabled: Boolean,
+    skipSilenceEnabled: Boolean,
+    shakeToSkipEnabled: Boolean,
     allFolders: List<String>,
     excludedFolders: Set<String>,
+    duplicateGroups: List<DuplicateGroup>,
     tagCleanupStatus: String?,
     accentColor: Color,
     liveWeatherEnabled: Boolean,
@@ -148,6 +151,8 @@ fun SettingsScreen(
     onCrossfadeChange: (Int) -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
+    onToggleSkipSilence: (Boolean) -> Unit,
+    onToggleShakeToSkip: (Boolean) -> Unit,
     onToggleFolderExcluded: (String) -> Unit,
     onCleanUnknownMetadata: () -> Unit,
     onUpdateAlgorithmConfig: (AlgorithmConfig) -> Unit,
@@ -195,6 +200,8 @@ fun SettingsScreen(
                 audioEffects = audioEffects,
                 volumeNormalizationEnabled = volumeNormalizationEnabled,
                 headsetAutoResumeEnabled = headsetAutoResumeEnabled,
+                skipSilenceEnabled = skipSilenceEnabled,
+                shakeToSkipEnabled = shakeToSkipEnabled,
                 accentColor = accentColor,
                 onToggleEqEnabled = onToggleEqEnabled,
                 onBassBoostChange = onBassBoostChange,
@@ -202,6 +209,8 @@ fun SettingsScreen(
                 onCrossfadeChange = onCrossfadeChange,
                 onToggleVolumeNormalization = onToggleVolumeNormalization,
                 onToggleHeadsetAutoResume = onToggleHeadsetAutoResume,
+                onToggleSkipSilence = onToggleSkipSilence,
+                onToggleShakeToSkip = onToggleShakeToSkip,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -211,6 +220,7 @@ fun SettingsScreen(
                 artistCount = artistCount,
                 allFolders = allFolders,
                 excludedFolders = excludedFolders,
+                duplicateGroups = duplicateGroups,
                 tagCleanupStatus = tagCleanupStatus,
                 accentColor = accentColor,
                 onToggleFolderExcluded = onToggleFolderExcluded,
@@ -486,6 +496,8 @@ private fun PlaybackSettingsPage(
     audioEffects: AudioEffectsState,
     volumeNormalizationEnabled: Boolean,
     headsetAutoResumeEnabled: Boolean,
+    skipSilenceEnabled: Boolean,
+    shakeToSkipEnabled: Boolean,
     accentColor: Color,
     onToggleEqEnabled: (Boolean) -> Unit,
     onBassBoostChange: (Int) -> Unit,
@@ -493,6 +505,8 @@ private fun PlaybackSettingsPage(
     onCrossfadeChange: (Int) -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
+    onToggleSkipSilence: (Boolean) -> Unit,
+    onToggleShakeToSkip: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     LazyColumn(
@@ -553,6 +567,16 @@ private fun PlaybackSettingsPage(
                     checked = headsetAutoResumeEnabled,
                     onCheckedChange = onToggleHeadsetAutoResume
                 )
+                ToggleRow(
+                    label = "Skip Silence (Podcasts & Talks)",
+                    checked = skipSilenceEnabled,
+                    onCheckedChange = onToggleSkipSilence
+                )
+                ToggleRow(
+                    label = "Shake Phone to Skip Track",
+                    checked = shakeToSkipEnabled,
+                    onCheckedChange = onToggleShakeToSkip
+                )
                 AboutMetaRow("Sleep Timer Fade", "Smooth 15s fade-out enabled")
             }
         }
@@ -566,6 +590,7 @@ private fun LibrarySettingsPage(
     artistCount: Int,
     allFolders: List<String>,
     excludedFolders: Set<String>,
+    duplicateGroups: List<DuplicateGroup>,
     tagCleanupStatus: String?,
     accentColor: Color,
     onToggleFolderExcluded: (String) -> Unit,
@@ -631,6 +656,27 @@ private fun LibrarySettingsPage(
                             text = "Clean Missing Artist Tags",
                             color = accentColor,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("DUPLICATE TRACK FINDER", accentColor) {
+                if (duplicateGroups.isEmpty()) {
+                    AboutMetaRow("Library Hygiene", "No duplicate tracks detected")
+                } else {
+                    val totalReclaimMb = duplicateGroups.sumOf { it.reclaimableBytes } / (1024.0 * 1024.0)
+                    AboutMetaRow(
+                        "Potential Duplicates",
+                        "${duplicateGroups.size} groups · %.1f MB reclaimable".format(totalReclaimMb)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    duplicateGroups.take(5).forEach { grp ->
+                        AboutMetaRow(
+                            "${grp.title} (${grp.tracks.size} copies)",
+                            grp.artist
                         )
                     }
                 }

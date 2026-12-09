@@ -14,6 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.prathyushin.musicgallery.playback.AmbientSoundMode
+import com.prathyushin.musicgallery.playback.AmbientSoundscapeEngine
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -166,6 +170,42 @@ fun EqualizerSheetContent(
                 steps = 11,
                 colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
             )
+        }
+
+
+        val ambientMode by AmbientSoundscapeEngine.mode.collectAsState()
+        val ambientVolume by AmbientSoundscapeEngine.volume.collectAsState()
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "AMBIENT SOUNDSCAPE MIXER",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp),
+                color = accentColor
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AmbientSoundMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = ambientMode == mode,
+                        onClick = { AmbientSoundscapeEngine.setMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+            if (ambientMode != AmbientSoundMode.OFF) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(ambientMode.subtitle, color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                    Text("${(ambientVolume * 100).toInt()}%", color = accentColor, style = MaterialTheme.typography.labelMedium)
+                }
+                Slider(
+                    value = ambientVolume,
+                    onValueChange = { AmbientSoundscapeEngine.setVolume(it) },
+                    valueRange = 0.05f..1.0f,
+                    colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))

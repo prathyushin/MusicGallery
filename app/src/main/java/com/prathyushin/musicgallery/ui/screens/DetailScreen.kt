@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ fun CollectionDetailScreen(
     accentColor: Color,
     isPinned: Boolean = false,
     onTogglePin: () -> Unit = {},
+    onExportM3u8: (() -> Unit)? = null,
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -86,6 +88,15 @@ fun CollectionDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (onExportM3u8 != null && detail.tracks.isNotEmpty()) {
+                    IconButton(onClick = onExportM3u8) {
+                        Icon(
+                            imageVector = Icons.Rounded.IosShare,
+                            contentDescription = "Export M3U8 Playlist",
+                            tint = LiquidColors.TextSecondary
+                        )
+                    }
+                }
                 IconButton(onClick = onTogglePin) {
                     Icon(
                         imageVector = Icons.Rounded.PushPin,
