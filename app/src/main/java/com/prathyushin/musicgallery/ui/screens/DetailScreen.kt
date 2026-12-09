@@ -57,6 +57,7 @@ fun CollectionDetailScreen(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onInspectTrack: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -167,7 +168,8 @@ fun CollectionDetailScreen(
                     onToggleFavorite = { onToggleFavorite(track.id) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onInspectTrack = { onInspectTrack(track) }
                 )
             }
         }

@@ -36,8 +36,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +68,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
+import com.prathyushin.musicgallery.data.AccentPreset
+import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.CornerStyle
+import com.prathyushin.musicgallery.data.PlayerCoverStyle
+import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.library.RealLibraryViewModel
@@ -79,6 +89,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.components.TrackInfoAndEditorSheet
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import com.prathyushin.musicgallery.ui.components.SeasonalAtmosphereOverlay
 import com.prathyushin.musicgallery.ui.components.resolveActiveSeason
@@ -153,6 +164,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicGalleryApp(
     activity: ComponentActivity,
@@ -169,6 +181,8 @@ fun MusicGalleryApp(
     val artists by libraryViewModel.artists.collectAsState()
     val folders by libraryViewModel.folders.collectAsState()
     val recentlyAdded by libraryViewModel.recentlyAdded.collectAsState()
+    val mostPlayed by libraryViewModel.mostPlayed.collectAsState()
+    val recentlyPlayed by libraryViewModel.recentlyPlayed.collectAsState()
     val favorites by libraryViewModel.favorites.collectAsState()
     val playlists by libraryViewModel.playlists.collectAsState()
     val weeklyStats by libraryViewModel.weeklyStats.collectAsState()
@@ -187,6 +201,9 @@ fun MusicGalleryApp(
     }
     val activeSeason = remember(seasonPref, userRegion) { resolveActiveSeason(seasonPref, userRegion) }
     var showSeasonDialog by remember { mutableStateOf(false) }
+    var customization by remember { mutableStateOf(sessionStore.loadCustomization()) }
+    var showCustomizeDialog by remember { mutableStateOf(false) }
+    var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryTab by remember { mutableStateOf(LibraryTab.SONGS) }
@@ -271,12 +288,14 @@ fun MusicGalleryApp(
         }
     }
 
-    LaunchedEffect(currentTrack?.id) {
-        activePalette = if (currentTrack != null) {
+    LaunchedEffect(currentTrack?.id, customization.accentPreset) {
+        val extracted = if (currentTrack != null) {
             ArtworkRepository.extractPalette(context, currentTrack)
         } else {
             ArtworkPalette.Default
         }
+        val overrideColor = customization.accentPreset.color
+        activePalette = if (overrideColor != null) extracted.copy(accent = overrideColor) else extracted
     }
 
     DisposableEffect(Unit) {
@@ -340,6 +359,22 @@ fun MusicGalleryApp(
                                             onSelectMusic = {},
                                             onSelectPodcast = { switchMode(true) }
                                         )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LiquidGlassContainer(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clickable { showCustomizeDialog = true },
+                                                shape = CircleShape
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Tune,
+                                                        contentDescription = "Customize app",
+                                                        tint = LiquidColors.TextPrimary,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
                                         LiquidGlassContainer(
                                             modifier = Modifier
                                                 .size(40.dp)
@@ -359,6 +394,7 @@ fun MusicGalleryApp(
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -419,6 +455,7 @@ fun MusicGalleryApp(
                                     onPlayNext = controller::playNext,
                                     onAddToQueue = controller::addToQueue,
                                     onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onInspectTrack = { inspectedTrack = it },
                                     modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
                                 )
                             } else {
@@ -426,19 +463,26 @@ fun MusicGalleryApp(
                                     AppDestination.HOME -> HomeScreen(
                                         tracks = tracks,
                                         recentlyAdded = recentlyAdded,
+                                        mostPlayed = mostPlayed,
+                                        recentlyPlayed = recentlyPlayed,
                                         albums = albums,
                                         currentTrackId = currentTrack?.id,
                                         favorites = favorites,
                                         accentColor = activePalette.accent,
                                         activeSeason = activeSeason,
                                         userName = userName,
+                                        customization = customization,
                                         onPlayTracks = ::playList,
                                         onToggleFavorite = libraryViewModel::toggleFavorite,
                                         onPlayNext = controller::playNext,
                                         onAddToQueue = controller::addToQueue,
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                        },
+                                        onOpenMix = { title, subtitle, mixTracks ->
+                                            activeDetail = CollectionDetail(title, subtitle, mixTracks)
                                         },
                                         modifier = screenModifier
                                     )
@@ -458,6 +502,7 @@ fun MusicGalleryApp(
                                         onPlayNext = controller::playNext,
                                         onAddToQueue = controller::addToQueue,
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
                                         },
@@ -499,6 +544,7 @@ fun MusicGalleryApp(
                                         onPlayNext = controller::playNext,
                                         onAddToQueue = controller::addToQueue,
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onInspectTrack = { inspectedTrack = it },
                                         modifier = screenModifier
                                     )
                                 }
@@ -531,6 +577,7 @@ fun MusicGalleryApp(
                                     sleepTimerRemainingMs = sleepTimerRemainingMs,
                                     isFavorite = track.id in favorites,
                                     palette = activePalette,
+                                    customization = customization,
                                     audioEffects = audioEffects,
                                     onToggleEqEnabled = controller::setEqEnabled,
                                     onSelectEqPreset = controller::applyEqPreset,
@@ -620,6 +667,149 @@ fun MusicGalleryApp(
                         showOnboardingDialog = false
                     }
                 ) { Text("Continue") }
+            }
+        )
+    }
+
+    inspectedTrack?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { inspectedTrack = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF141419)
+        ) {
+            TrackInfoAndEditorSheet(
+                track = target,
+                accentColor = activePalette.accent,
+                onSaveMetadata = { title, artist, album, year ->
+                    libraryViewModel.updateTrackMetadata(target.id, title, artist, album, year)
+                },
+                onDismiss = { inspectedTrack = null }
+            )
+        }
+    }
+
+    if (showCustomizeDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomizeDialog = false },
+            title = { Text("Customize Music Gallery") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Accent Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    AccentPreset.entries.forEach { preset ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                customization = customization.copy(accentPreset = preset)
+                                sessionStore.saveCustomization(customization)
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = customization.accentPreset == preset,
+                                onClick = {
+                                    customization = customization.copy(accentPreset = preset)
+                                    sessionStore.saveCustomization(customization)
+                                }
+                            )
+                            Text(preset.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+
+                    Text("Card Corners", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    CornerStyle.entries.forEach { style ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                customization = customization.copy(cornerStyle = style)
+                                sessionStore.saveCustomization(customization)
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = customization.cornerStyle == style,
+                                onClick = {
+                                    customization = customization.copy(cornerStyle = style)
+                                    sessionStore.saveCustomization(customization)
+                                }
+                            )
+                            Text(style.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+
+                    Text("Now Playing Artwork", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    PlayerCoverStyle.entries.forEach { cover ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                customization = customization.copy(playerCoverStyle = cover)
+                                sessionStore.saveCustomization(customization)
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = customization.playerCoverStyle == cover,
+                                onClick = {
+                                    customization = customization.copy(playerCoverStyle = cover)
+                                    sessionStore.saveCustomization(customization)
+                                }
+                            )
+                            Text(cover.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+
+                    Text("Scrubber Style", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    ScrubberStyle.entries.forEach { scrub ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                customization = customization.copy(scrubberStyle = scrub)
+                                sessionStore.saveCustomization(customization)
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = customization.scrubberStyle == scrub,
+                                onClick = {
+                                    customization = customization.copy(scrubberStyle = scrub)
+                                    sessionStore.saveCustomization(customization)
+                                }
+                            )
+                            Text(scrub.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+
+                    Text("Home Sections", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Smart Mixes", color = LiquidColors.TextPrimary)
+                        Switch(checked = customization.showSmartMixes, onCheckedChange = {
+                            customization = customization.copy(showSmartMixes = it)
+                            sessionStore.saveCustomization(customization)
+                        })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Quick Picks", color = LiquidColors.TextPrimary)
+                        Switch(checked = customization.showQuickPicks, onCheckedChange = {
+                            customization = customization.copy(showQuickPicks = it)
+                            sessionStore.saveCustomization(customization)
+                        })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Albums Rail", color = LiquidColors.TextPrimary)
+                        Switch(checked = customization.showAlbumsRail, onCheckedChange = {
+                            customization = customization.copy(showAlbumsRail = it)
+                            sessionStore.saveCustomization(customization)
+                        })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recently Added", color = LiquidColors.TextPrimary)
+                        Switch(checked = customization.showRecentlyAdded, onCheckedChange = {
+                            customization = customization.copy(showRecentlyAdded = it)
+                            sessionStore.saveCustomization(customization)
+                        })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCustomizeDialog = false }) { Text("Done") }
             }
         )
     }

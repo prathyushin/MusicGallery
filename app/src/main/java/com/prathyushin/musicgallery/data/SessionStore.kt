@@ -42,6 +42,40 @@ class SessionStore(context: Context) {
 
     fun getSeasonPreference(): String = prefs.getString(KEY_SEASON_PREF, "AUTO") ?: "AUTO"
 
+    fun saveCustomization(c: AppCustomization) {
+        prefs.edit()
+            .putString(KEY_ACCENT_PRESET, c.accentPreset.name)
+            .putString(KEY_CORNER_STYLE, c.cornerStyle.name)
+            .putString(KEY_COVER_STYLE, c.playerCoverStyle.name)
+            .putString(KEY_SCRUBBER_STYLE, c.scrubberStyle.name)
+            .putBoolean(KEY_SHOW_QUICK_PICKS, c.showQuickPicks)
+            .putBoolean(KEY_SHOW_SMART_MIXES, c.showSmartMixes)
+            .putBoolean(KEY_SHOW_ALBUMS, c.showAlbumsRail)
+            .putBoolean(KEY_SHOW_RECENT, c.showRecentlyAdded)
+            .apply()
+    }
+
+    fun loadCustomization(): AppCustomization {
+        return AppCustomization(
+            accentPreset = runCatching {
+                AccentPreset.valueOf(prefs.getString(KEY_ACCENT_PRESET, AccentPreset.DYNAMIC.name)!!)
+            }.getOrDefault(AccentPreset.DYNAMIC),
+            cornerStyle = runCatching {
+                CornerStyle.valueOf(prefs.getString(KEY_CORNER_STYLE, CornerStyle.BALANCED.name)!!)
+            }.getOrDefault(CornerStyle.BALANCED),
+            playerCoverStyle = runCatching {
+                PlayerCoverStyle.valueOf(prefs.getString(KEY_COVER_STYLE, PlayerCoverStyle.COVER_FLOW.name)!!)
+            }.getOrDefault(PlayerCoverStyle.COVER_FLOW),
+            scrubberStyle = runCatching {
+                ScrubberStyle.valueOf(prefs.getString(KEY_SCRUBBER_STYLE, ScrubberStyle.WAVEFORM.name)!!)
+            }.getOrDefault(ScrubberStyle.WAVEFORM),
+            showQuickPicks = prefs.getBoolean(KEY_SHOW_QUICK_PICKS, true),
+            showSmartMixes = prefs.getBoolean(KEY_SHOW_SMART_MIXES, true),
+            showAlbumsRail = prefs.getBoolean(KEY_SHOW_ALBUMS, true),
+            showRecentlyAdded = prefs.getBoolean(KEY_SHOW_RECENT, true)
+        )
+    }
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -121,5 +155,13 @@ class SessionStore(context: Context) {
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_REGION = "user_region"
         private const val KEY_ONBOARDING_DONE = "onboarding_completed"
+        private const val KEY_ACCENT_PRESET = "cust_accent"
+        private const val KEY_CORNER_STYLE = "cust_corner"
+        private const val KEY_COVER_STYLE = "cust_cover"
+        private const val KEY_SCRUBBER_STYLE = "cust_scrubber"
+        private const val KEY_SHOW_QUICK_PICKS = "cust_quick_picks"
+        private const val KEY_SHOW_SMART_MIXES = "cust_smart_mixes"
+        private const val KEY_SHOW_ALBUMS = "cust_albums"
+        private const val KEY_SHOW_RECENT = "cust_recent"
     }
 }

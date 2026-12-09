@@ -79,6 +79,7 @@ fun LibraryScreen(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onInspectTrack: (Track) -> Unit = {},
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenArtist: (ArtistGroup) -> Unit,
     onOpenFolder: (FolderGroup) -> Unit,
@@ -152,7 +153,8 @@ fun LibraryScreen(
                                 onToggleFavorite = { onToggleFavorite(track.id) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onInspectTrack = { onInspectTrack(track) }
                             )
                         }
                     }

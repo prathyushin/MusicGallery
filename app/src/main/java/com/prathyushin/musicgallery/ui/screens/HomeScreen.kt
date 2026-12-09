@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -44,18 +45,23 @@ import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
 fun HomeScreen(
     tracks: List<Track>,
     recentlyAdded: List<Track>,
+    mostPlayed: List<Track> = emptyList(),
+    recentlyPlayed: List<Track> = emptyList(),
     albums: List<AlbumGroup>,
     currentTrackId: Long?,
     favorites: Set<Long>,
     accentColor: Color,
     activeSeason: ActiveSeason = ActiveSeason.NONE,
     userName: String = "",
+    customization: AppCustomization = AppCustomization(),
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onInspectTrack: (Track) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
+    onOpenMix: (String, String, List<Track>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
@@ -98,6 +104,50 @@ fun HomeScreen(
         if (tracks.isEmpty()) {
             item { EmptyLibraryState() }
         } else {
+            if (customization.showSmartMixes && (mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty())) {
+                item {
+                    SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (mostPlayed.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = "Most Played",
+                                    subtitle = "${mostPlayed.size} tracks",
+                                    sampleTrack = mostPlayed.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix("Most Played", "Your top offline repeats", mostPlayed) }
+                                )
+                            }
+                        }
+                        if (recentlyPlayed.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = "Recently Played",
+                                    subtitle = "${recentlyPlayed.size} tracks",
+                                    sampleTrack = recentlyPlayed.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix("Recently Played", "Pick up where you left off", recentlyPlayed) }
+                                )
+                            }
+                        }
+                        if (favoriteTracks.isNotEmpty()) {
+                            item {
+                                SmartMixCard(
+                                    title = "Liked Songs",
+                                    subtitle = "${favoriteTracks.size} favorites",
+                                    sampleTrack = favoriteTracks.first(),
+                                    radius = customization.cornerStyle.cardRadius,
+                                    onClick = { onOpenMix("Liked Songs", "Your favorite tracks", favoriteTracks) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (customization.showQuickPicks) {
             item {
                 SectionHeader("Quick Picks", "Jump straight back into your library")
             }
@@ -149,7 +199,8 @@ fun HomeScreen(
                 }
             }
 
-            if (albums.isNotEmpty()) {
+            }
+            if (customization.showAlbumsRail && albums.isNotEmpty()) {
                 item {
                     SectionHeader("Albums", "Tap any album to explore its tracks")
                 }
@@ -187,7 +238,7 @@ fun HomeScreen(
                 }
             }
 
-            if (recentlyAdded.isNotEmpty()) {
+            if (customization.showRecentlyAdded && recentlyAdded.isNotEmpty()) {
                 item {
                     SectionHeader("Recently Added", "Newest audio files on this device")
                 }
@@ -242,9 +293,45 @@ fun HomeScreen(
                     onToggleFavorite = { onToggleFavorite(track.id) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onInspectTrack = { onInspectTrack(track) }
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SmartMixCard(
+    title: String,
+    subtitle: String,
+    sampleTrack: Track,
+    radius: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit
+) {
+    LiquidGlassContainer(
+        modifier = Modifier
+            .width(156.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(radius)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            TrackArtwork(track = sampleTrack, size = 132.dp, cornerRadius = (radius - 6.dp).coerceAtLeast(10.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                color = LiquidColors.TextPrimary,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = LiquidColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
         }
     }
 }

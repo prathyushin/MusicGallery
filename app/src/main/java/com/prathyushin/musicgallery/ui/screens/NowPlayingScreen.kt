@@ -54,6 +54,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -84,7 +86,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
+import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.LyricsParser
+import com.prathyushin.musicgallery.data.PlayerCoverStyle
+import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.AudioEffectsState
@@ -116,6 +121,7 @@ fun NowPlayingScreen(
     sleepTimerRemainingMs: Long?,
     isFavorite: Boolean,
     palette: ArtworkPalette,
+    customization: AppCustomization = AppCustomization(),
     audioEffects: AudioEffectsState,
     onToggleEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (Int) -> Unit,
@@ -264,7 +270,7 @@ fun NowPlayingScreen(
                 val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1f)
                 val scale = lerp(0.84f, 1f, 1f - absOffset)
                 val alpha = lerp(0.45f, 1f, 1f - absOffset)
-                val rotationY = (pageOffset * 22f).coerceIn(-22f, 22f)
+                val rotationY = if (customization.playerCoverStyle == PlayerCoverStyle.COVER_FLOW) (pageOffset * 22f).coerceIn(-22f, 22f) else 0f
 
                 Box(
                     modifier = Modifier
@@ -323,17 +329,30 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            WaveformScrubber(
-                trackId = track.id,
-                progress = progress,
-                activeColor = palette.accent,
-                onSeekFraction = { fraction ->
-                    onSeekTo((fraction * effectiveDuration).toLong())
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-            )
+            if (customization.scrubberStyle == ScrubberStyle.WAVEFORM) {
+                WaveformScrubber(
+                    trackId = track.id,
+                    progress = progress,
+                    activeColor = palette.accent,
+                    onSeekFraction = { fraction ->
+                        onSeekTo((fraction * effectiveDuration).toLong())
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                )
+            } else {
+                Slider(
+                    value = progress,
+                    onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.accent,
+                        activeTrackColor = palette.accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
