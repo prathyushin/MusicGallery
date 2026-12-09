@@ -4,7 +4,7 @@
 
 MusicGallery is being rebuilt from its original offline music-player release into a modern, Android-native listening experience with music and podcasts in one app.
 
-> **Built by Pratyush**
+> **Built by Prathyush**
 
 ## Current version
 
