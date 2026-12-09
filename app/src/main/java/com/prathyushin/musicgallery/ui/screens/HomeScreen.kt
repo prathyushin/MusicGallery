@@ -36,8 +36,9 @@ import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
+import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.TrackRow
-import java.util.Calendar
+import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
 
 @Composable
 fun HomeScreen(
@@ -47,6 +48,7 @@ fun HomeScreen(
     currentTrackId: Long?,
     favorites: Set<Long>,
     accentColor: Color,
+    activeSeason: ActiveSeason = ActiveSeason.NONE,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onPlayNext: (Track) -> Unit,
@@ -55,14 +57,7 @@ fun HomeScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "GOOD MORNING"
-            in 12..16 -> "GOOD AFTERNOON"
-            in 17..21 -> "GOOD EVENING"
-            else -> "LATE NIGHT"
-        }
-    }
+    val greeting = remember(activeSeason) { buildSeasonalGreeting(activeSeason) }
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }

@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,8 +30,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,14 +61,21 @@ import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.MusicGalleryTheme
+import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
+import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.components.SeasonPreference
+import com.prathyushin.musicgallery.ui.components.SeasonalAtmosphereOverlay
+import com.prathyushin.musicgallery.ui.components.resolveActiveSeason
 import com.prathyushin.musicgallery.ui.screens.CollectionDetail
 import com.prathyushin.musicgallery.ui.screens.CollectionDetailScreen
 import com.prathyushin.musicgallery.ui.screens.HomeScreen
@@ -70,40 +88,71 @@ import com.prathyushin.musicgallery.ui.screens.StatsScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
 
 class MainActivity : ComponentActivity() {
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) recreate()
+    private var openPlayerFromIntent by mutableStateOf(false)
+
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val audioPerm = audioPermission()
+        if (results[audioPerm] == true) {
+            recreate()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (!hasAudioPermission()) requestAudioPermission()
-        setContent { MusicGalleryApp(this) }
+        openPlayerFromIntent = intent?.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true
+        requestNeededPermissions()
+        setContent {
+            MusicGalleryApp(
+                activity = this,
+                openPlayerSignal = openPlayerFromIntent,
+                onConsumeOpenPlayerSignal = { openPlayerFromIntent = false }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false)) {
+            openPlayerFromIntent = true
+        }
     }
 
     fun hasAudioPermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        return ContextCompat.checkSelfPermission(this, audioPermission()) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun requestAudioPermission() {
-        val permission = if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun audioPermission(): String = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    private fun requestNeededPermissions() {
+        val needed = mutableListOf<String>()
+        if (!hasAudioPermission()) {
+            needed += audioPermission()
         }
-        permissionLauncher.launch(permission)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (needed.isNotEmpty()) {
+            permissionsLauncher.launch(needed.toTypedArray())
+        }
     }
 }
 
 @Composable
-fun MusicGalleryApp(activity: ComponentActivity) {
+fun MusicGalleryApp(
+    activity: ComponentActivity,
+    openPlayerSignal: Boolean = false,
+    onConsumeOpenPlayerSignal: () -> Unit = {}
+) {
     val context = LocalContext.current
     val sessionStore = remember(activity) { SessionStore(activity.applicationContext) }
     val libraryViewModel = remember(activity) {
@@ -121,6 +170,15 @@ fun MusicGalleryApp(activity: ComponentActivity) {
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
+    var seasonPref by remember {
+        mutableStateOf(
+            runCatching { SeasonPreference.valueOf(sessionStore.getSeasonPreference()) }
+                .getOrDefault(SeasonPreference.AUTO)
+        )
+    }
+    val activeSeason = remember(seasonPref) { resolveActiveSeason(seasonPref) }
+    var showSeasonDialog by remember { mutableStateOf(false) }
+
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryTab by remember { mutableStateOf(LibraryTab.SONGS) }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
@@ -155,6 +213,14 @@ fun MusicGalleryApp(activity: ComponentActivity) {
     val currentTrack = remember(currentMediaId, tracksById, queueTracks, currentQueueIndex) {
         currentMediaId?.toLongOrNull()?.let { tracksById[it] }
             ?: queueTracks.getOrNull(currentQueueIndex)
+    }
+
+    LaunchedEffect(openPlayerSignal, currentTrack) {
+        if (openPlayerSignal && currentTrack != null) {
+            isPodcastMode = false
+            showPlayer = true
+            onConsumeOpenPlayerSignal()
+        }
     }
 
     LaunchedEffect(activity) {
@@ -225,231 +291,297 @@ fun MusicGalleryApp(activity: ComponentActivity) {
     }
 
     MusicGalleryTheme {
-        Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
-            if (podcastMode) {
-                PodcastStudioScreen(
-                    sessionStore = sessionStore,
-                    playing = playing,
-                    currentMediaId = currentMediaId,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    playbackSpeed = playbackSpeed,
-                    onSwitchToMusic = { switchMode(false) },
-                    onPlayEpisode = controller::playPodcastEpisode,
-                    onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                    onSeekTo = controller::seekTo,
-                    onSeekBy = controller::seekBy,
-                    onChangeSpeed = controller::setPlaybackSpeed
-                )
-            } else {
-                Box(Modifier.fillMaxSize()) {
-                    LiquidAuraBackground(palette = activePalette)
+        Box(Modifier.fillMaxSize()) {
+            Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
+                if (podcastMode) {
+                    PodcastStudioScreen(
+                        sessionStore = sessionStore,
+                        playing = playing,
+                        currentMediaId = currentMediaId,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        playbackSpeed = playbackSpeed,
+                        onSwitchToMusic = { switchMode(false) },
+                        onPlayEpisode = controller::playPodcastEpisode,
+                        onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                        onSeekTo = controller::seekTo,
+                        onSeekBy = controller::seekBy,
+                        onChangeSpeed = controller::setPlaybackSpeed
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize()) {
+                        LiquidAuraBackground(palette = activePalette)
 
-                    Scaffold(
-                        containerColor = Color.Transparent,
-                        contentWindowInsets = WindowInsets(0),
-                        topBar = {
-                            if (!showPlayer && activeDetail == null) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    StudioModeToggle(
-                                        isPodcastMode = false,
-                                        onSelectMusic = {},
-                                        onSelectPodcast = { switchMode(true) }
-                                    )
-                                }
-                            }
-                        },
-                        bottomBar = {
-                            if (!showPlayer) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    AnimatedVisibility(
-                                        visible = currentTrack != null,
-                                        enter = fadeIn() + slideInVertically { it / 2 },
-                                        exit = fadeOut() + slideOutVertically { it / 2 }
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(0),
+                            topBar = {
+                                if (!showPlayer && activeDetail == null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        currentTrack?.let { track ->
-                                            val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
-                                            LiquidMiniPlayer(
-                                                track = track,
-                                                playing = playing,
-                                                progress = positionMs.toFloat() / effectiveDur.toFloat(),
-                                                isFavorite = track.id in favorites,
-                                                accentColor = activePalette.accent,
-                                                onOpen = { showPlayer = true },
-                                                onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
-                                                onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                                onNext = controller::next
-                                            )
+                                        StudioModeToggle(
+                                            isPodcastMode = false,
+                                            onSelectMusic = {},
+                                            onSelectPodcast = { switchMode(true) }
+                                        )
+                                        LiquidGlassContainer(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clickable { showSeasonDialog = true },
+                                            shape = CircleShape
+                                        ) {
+                                            val seasonIcon = when (activeSeason) {
+                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
+                                                ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
+                                                else -> Icons.Rounded.AutoAwesome
+                                            }
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = seasonIcon,
+                                                    contentDescription = "Seasonal atmosphere",
+                                                    tint = activePalette.accent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    LiquidBottomNav(
-                                        destination = destination,
-                                        accentColor = activePalette.accent,
-                                        onDestination = { next ->
-                                            activeDetail = null
-                                            destination = next
+                                }
+                            },
+                            bottomBar = {
+                                if (!showPlayer) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = currentTrack != null,
+                                            enter = fadeIn() + slideInVertically { it / 2 },
+                                            exit = fadeOut() + slideOutVertically { it / 2 }
+                                        ) {
+                                            currentTrack?.let { track ->
+                                                val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
+                                                LiquidMiniPlayer(
+                                                    track = track,
+                                                    playing = playing,
+                                                    progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                    isFavorite = track.id in favorites,
+                                                    accentColor = activePalette.accent,
+                                                    onOpen = { showPlayer = true },
+                                                    onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                                    onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                                                    onNext = controller::next
+                                                )
+                                            }
                                         }
+                                        Spacer(Modifier.height(8.dp))
+                                        LiquidBottomNav(
+                                            destination = destination,
+                                            accentColor = activePalette.accent,
+                                            onDestination = { next ->
+                                                activeDetail = null
+                                                destination = next
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        ) { padding ->
+                            val screenModifier = Modifier.padding(padding)
+                            val detail = activeDetail
+
+                            if (detail != null) {
+                                CollectionDetailScreen(
+                                    detail = detail,
+                                    currentTrackId = currentTrack?.id,
+                                    favorites = favorites,
+                                    accentColor = activePalette.accent,
+                                    onBack = { activeDetail = null },
+                                    onPlayTracks = ::playList,
+                                    onToggleFavorite = libraryViewModel::toggleFavorite,
+                                    onPlayNext = controller::playNext,
+                                    onAddToQueue = controller::addToQueue,
+                                    onAddToPlaylist = { trackForPlaylistDialog = it },
+                                    modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
+                                )
+                            } else {
+                                when (destination) {
+                                    AppDestination.HOME -> HomeScreen(
+                                        tracks = tracks,
+                                        recentlyAdded = recentlyAdded,
+                                        albums = albums,
+                                        currentTrackId = currentTrack?.id,
+                                        favorites = favorites,
+                                        accentColor = activePalette.accent,
+                                        activeSeason = activeSeason,
+                                        onPlayTracks = ::playList,
+                                        onToggleFavorite = libraryViewModel::toggleFavorite,
+                                        onPlayNext = controller::playNext,
+                                        onAddToQueue = controller::addToQueue,
+                                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onOpenAlbum = { album ->
+                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                        },
+                                        modifier = screenModifier
+                                    )
+
+                                    AppDestination.LIBRARY -> LibraryScreen(
+                                        tracks = tracks,
+                                        albums = albums,
+                                        artists = artists,
+                                        folders = folders,
+                                        playlists = playlists,
+                                        favorites = favorites,
+                                        currentTrackId = currentTrack?.id,
+                                        selectedTab = libraryTab,
+                                        onSelectTab = { libraryTab = it },
+                                        onPlayTracks = ::playList,
+                                        onToggleFavorite = libraryViewModel::toggleFavorite,
+                                        onPlayNext = controller::playNext,
+                                        onAddToQueue = controller::addToQueue,
+                                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        onOpenAlbum = { album ->
+                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                        },
+                                        onOpenArtist = { artist ->
+                                            activeDetail = CollectionDetail(artist.name, "${artist.albumCount} albums", artist.tracks)
+                                        },
+                                        onOpenFolder = { folder ->
+                                            activeDetail = CollectionDetail(folder.name, folder.path, folder.tracks)
+                                        },
+                                        onOpenFavorites = {
+                                            val favTracks = tracks.filter { it.id in favorites }
+                                            activeDetail = CollectionDetail("Liked Songs", "Your favorites", favTracks)
+                                        },
+                                        onOpenPlaylist = { playlist ->
+                                            val plTracks = playlist.trackIds.mapNotNull { tracksById[it] }
+                                            activeDetail = CollectionDetail(playlist.name, "Playlist", plTracks)
+                                        },
+                                        onCreatePlaylist = libraryViewModel::createPlaylist,
+                                        onDeletePlaylist = libraryViewModel::deletePlaylist,
+                                        modifier = screenModifier
+                                    )
+
+                                    AppDestination.STATS -> StatsScreen(
+                                        stats = weeklyStats,
+                                        allTracks = tracks,
+                                        accentColor = activePalette.accent,
+                                        onPlayTracks = ::playList,
+                                        modifier = screenModifier
+                                    )
+
+                                    AppDestination.SEARCH -> SearchScreen(
+                                        query = searchQuery,
+                                        onQueryChange = { searchQuery = it },
+                                        tracks = tracks,
+                                        currentTrackId = currentTrack?.id,
+                                        favorites = favorites,
+                                        onPlayTracks = ::playList,
+                                        onToggleFavorite = libraryViewModel::toggleFavorite,
+                                        onPlayNext = controller::playNext,
+                                        onAddToQueue = controller::addToQueue,
+                                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                                        modifier = screenModifier
                                     )
                                 }
                             }
                         }
-                    ) { padding ->
-                        val screenModifier = Modifier.padding(padding)
-                        val detail = activeDetail
 
-                        if (detail != null) {
-                            CollectionDetailScreen(
-                                detail = detail,
-                                currentTrackId = currentTrack?.id,
-                                favorites = favorites,
-                                accentColor = activePalette.accent,
-                                onBack = { activeDetail = null },
-                                onPlayTracks = ::playList,
-                                onToggleFavorite = libraryViewModel::toggleFavorite,
-                                onPlayNext = controller::playNext,
-                                onAddToQueue = controller::addToQueue,
-                                onAddToPlaylist = { trackForPlaylistDialog = it },
-                                modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
+                        AnimatedVisibility(
+                            visible = showPlayer && currentTrack != null,
+                            enter = fadeIn() + slideInVertically(
+                                initialOffsetY = { it },
+                                animationSpec = spring(stiffness = Spring.StiffnessLow)
+                            ),
+                            exit = fadeOut() + slideOutVertically(
+                                targetOffsetY = { it },
+                                animationSpec = spring(stiffness = Spring.StiffnessLow)
                             )
-                        } else {
-                            when (destination) {
-                                AppDestination.HOME -> HomeScreen(
-                                    tracks = tracks,
-                                    recentlyAdded = recentlyAdded,
-                                    albums = albums,
-                                    currentTrackId = currentTrack?.id,
-                                    favorites = favorites,
-                                    accentColor = activePalette.accent,
-                                    onPlayTracks = ::playList,
-                                    onToggleFavorite = libraryViewModel::toggleFavorite,
-                                    onPlayNext = controller::playNext,
-                                    onAddToQueue = controller::addToQueue,
-                                    onAddToPlaylist = { trackForPlaylistDialog = it },
-                                    onOpenAlbum = { album ->
-                                        activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
-                                    },
-                                    modifier = screenModifier
-                                )
-
-                                AppDestination.LIBRARY -> LibraryScreen(
-                                    tracks = tracks,
-                                    albums = albums,
-                                    artists = artists,
-                                    folders = folders,
-                                    playlists = playlists,
-                                    favorites = favorites,
-                                    currentTrackId = currentTrack?.id,
-                                    selectedTab = libraryTab,
-                                    onSelectTab = { libraryTab = it },
-                                    onPlayTracks = ::playList,
-                                    onToggleFavorite = libraryViewModel::toggleFavorite,
-                                    onPlayNext = controller::playNext,
-                                    onAddToQueue = controller::addToQueue,
-                                    onAddToPlaylist = { trackForPlaylistDialog = it },
-                                    onOpenAlbum = { album ->
-                                        activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
-                                    },
-                                    onOpenArtist = { artist ->
-                                        activeDetail = CollectionDetail(artist.name, "${artist.albumCount} albums", artist.tracks)
-                                    },
-                                    onOpenFolder = { folder ->
-                                        activeDetail = CollectionDetail(folder.name, folder.path, folder.tracks)
-                                    },
-                                    onOpenFavorites = {
-                                        val favTracks = tracks.filter { it.id in favorites }
-                                        activeDetail = CollectionDetail("Liked Songs", "Your favorites", favTracks)
-                                    },
-                                    onOpenPlaylist = { playlist ->
-                                        val plTracks = playlist.trackIds.mapNotNull { tracksById[it] }
-                                        activeDetail = CollectionDetail(playlist.name, "Playlist", plTracks)
-                                    },
-                                    onCreatePlaylist = libraryViewModel::createPlaylist,
-                                    onDeletePlaylist = libraryViewModel::deletePlaylist,
-                                    modifier = screenModifier
-                                )
-
-                                AppDestination.STATS -> StatsScreen(
-                                    stats = weeklyStats,
-                                    allTracks = tracks,
-                                    accentColor = activePalette.accent,
-                                    onPlayTracks = ::playList,
-                                    modifier = screenModifier
-                                )
-
-                                AppDestination.SEARCH -> SearchScreen(
-                                    query = searchQuery,
-                                    onQueryChange = { searchQuery = it },
-                                    tracks = tracks,
-                                    currentTrackId = currentTrack?.id,
-                                    favorites = favorites,
-                                    onPlayTracks = ::playList,
-                                    onToggleFavorite = libraryViewModel::toggleFavorite,
-                                    onPlayNext = controller::playNext,
-                                    onAddToQueue = controller::addToQueue,
-                                    onAddToPlaylist = { trackForPlaylistDialog = it },
-                                    modifier = screenModifier
+                        ) {
+                            currentTrack?.let { track ->
+                                val effectiveQueue = if (queueTracks.isNotEmpty()) queueTracks else listOf(track)
+                                val effectiveIdx = effectiveQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                NowPlayingScreen(
+                                    queueTracks = effectiveQueue,
+                                    currentIndex = effectiveIdx,
+                                    track = track,
+                                    playing = playing,
+                                    positionMs = positionMs,
+                                    durationMs = durationMs,
+                                    shuffleEnabled = shuffleEnabled,
+                                    repeatMode = repeatMode,
+                                    sleepTimerRemainingMs = sleepTimerRemainingMs,
+                                    isFavorite = track.id in favorites,
+                                    palette = activePalette,
+                                    onClose = { showPlayer = false },
+                                    onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                                    onNext = controller::next,
+                                    onPrevious = controller::previous,
+                                    onSeekTo = controller::seekTo,
+                                    onToggleShuffle = controller::toggleShuffle,
+                                    onCycleRepeat = controller::cycleRepeatMode,
+                                    onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                    onPageSelected = controller::skipToQueueIndex,
+                                    onMoveQueueItem = controller::moveQueueItem,
+                                    onRemoveQueueItem = controller::removeQueueItem,
+                                    onSetSleepTimer = controller::setSleepTimer,
+                                    onCancelSleepTimer = controller::cancelSleepTimer
                                 )
                             }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = showPlayer && currentTrack != null,
-                        enter = fadeIn() + slideInVertically(
-                            initialOffsetY = { it },
-                            animationSpec = spring(stiffness = Spring.StiffnessLow)
-                        ),
-                        exit = fadeOut() + slideOutVertically(
-                            targetOffsetY = { it },
-                            animationSpec = spring(stiffness = Spring.StiffnessLow)
-                        )
-                    ) {
-                        currentTrack?.let { track ->
-                            val effectiveQueue = if (queueTracks.isNotEmpty()) queueTracks else listOf(track)
-                            val effectiveIdx = effectiveQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                            NowPlayingScreen(
-                                queueTracks = effectiveQueue,
-                                currentIndex = effectiveIdx,
-                                track = track,
-                                playing = playing,
-                                positionMs = positionMs,
-                                durationMs = durationMs,
-                                shuffleEnabled = shuffleEnabled,
-                                repeatMode = repeatMode,
-                                sleepTimerRemainingMs = sleepTimerRemainingMs,
-                                isFavorite = track.id in favorites,
-                                palette = activePalette,
-                                onClose = { showPlayer = false },
-                                onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                onNext = controller::next,
-                                onPrevious = controller::previous,
-                                onSeekTo = controller::seekTo,
-                                onToggleShuffle = controller::toggleShuffle,
-                                onCycleRepeat = controller::cycleRepeatMode,
-                                onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
-                                onPageSelected = controller::skipToQueueIndex,
-                                onMoveQueueItem = controller::moveQueueItem,
-                                onRemoveQueueItem = controller::removeQueueItem,
-                                onSetSleepTimer = controller::setSleepTimer,
-                                onCancelSleepTimer = controller::cancelSleepTimer
-                            )
                         }
                     }
                 }
             }
+
+            SeasonalAtmosphereOverlay(
+                season = activeSeason,
+                isLightSurface = isPodcastMode
+            )
         }
+    }
+
+    if (showSeasonDialog) {
+        AlertDialog(
+            onDismissRequest = { showSeasonDialog = false },
+            title = { Text("Seasonal Atmosphere") },
+            text = {
+                Column {
+                    SeasonPreference.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    seasonPref = option
+                                    sessionStore.saveSeasonPreference(option.name)
+                                    showSeasonDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = seasonPref == option,
+                                onClick = {
+                                    seasonPref = option
+                                    sessionStore.saveSeasonPreference(option.name)
+                                    showSeasonDialog = false
+                                }
+                            )
+                            Text(option.label, color = LiquidColors.TextPrimary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSeasonDialog = false }) { Text("Close") }
+            }
+        )
     }
 
     trackForPlaylistDialog?.let { targetTrack ->

@@ -13,6 +13,12 @@ data class RestoredMusicSession(
 class SessionStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    fun saveSeasonPreference(prefName: String) {
+        prefs.edit().putString(KEY_SEASON_PREF, prefName).apply()
+    }
+
+    fun getSeasonPreference(): String = prefs.getString(KEY_SEASON_PREF, "AUTO") ?: "AUTO"
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -88,5 +94,6 @@ class SessionStore(context: Context) {
         private const val KEY_SHUFFLE = "music_shuffle"
         private const val KEY_REPEAT = "music_repeat"
         private const val KEY_PODCAST_FEEDS = "podcast_feeds"
+        private const val KEY_SEASON_PREF = "season_preference"
     }
 }
