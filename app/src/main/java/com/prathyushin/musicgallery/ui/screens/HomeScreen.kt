@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,7 +18,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +80,9 @@ fun HomeScreen(
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
+    pinnedMixTitles: Set<String> = emptySet(),
+    onTogglePinMix: (String) -> Unit = {},
+    onSurpriseMe: () -> Unit = {},
     onOpenMix: (String, String, List<Track>) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -115,6 +126,64 @@ fun HomeScreen(
         if (tracks.isEmpty()) {
             item { EmptyLibraryState() }
         } else {
+            item {
+                val allAvailableMixes = buildList {
+                    similarMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    weatherMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    habitMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    constellationMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    deepCutsMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    energyFlowMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    rediscoverMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
+                    if (favoriteTracks.isNotEmpty()) add(CuratedMix("Liked Songs", "Your favorite tracks", favoriteTracks))
+                    if (mostPlayed.isNotEmpty()) add(CuratedMix("Most Played", "Your top offline repeats", mostPlayed))
+                }
+                val pinned = allAvailableMixes.filter { it.title in pinnedMixTitles }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable(onClick = onSurpriseMe)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Surprise Me",
+                                color = Color.Black,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                    items(pinned, key = { "pin-${it.title}" }) { mix ->
+                        LiquidGlassContainer(
+                            modifier = Modifier.clickable { onOpenMix(mix.title, mix.subtitle, mix.tracks) },
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PushPin, null, tint = accentColor, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = mix.title,
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 SectionHeader("Moods & Vibes", "Tailored offline mixes from your acoustic library")
             }

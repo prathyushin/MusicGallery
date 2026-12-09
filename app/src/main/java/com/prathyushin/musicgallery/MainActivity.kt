@@ -217,7 +217,13 @@ fun MusicGalleryApp(
     val energyFlowMix by libraryViewModel.energyFlowMix.collectAsState()
     val similarTracks by libraryViewModel.similarTracks.collectAsState()
     val indexedTrackCount by libraryViewModel.indexedTrackCount.collectAsState()
+    val allDiscoveredFolders by libraryViewModel.allDiscoveredFolders.collectAsState()
+    val excludedFolders by libraryViewModel.excludedFolders.collectAsState()
     var algorithmConfig by remember { mutableStateOf(sessionStore.loadAlgorithmConfig()) }
+    var volumeNormalizationEnabled by remember { mutableStateOf(sessionStore.isVolumeNormalizationEnabled()) }
+    var headsetAutoResumeEnabled by remember { mutableStateOf(sessionStore.isHeadsetAutoResumeEnabled()) }
+    var pinnedMixTitles by remember { mutableStateOf(sessionStore.getPinnedMixTitles()) }
+    var tagCleanupStatus by remember { mutableStateOf<String?>(null) }
     var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
     var showYearlyWrap by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
@@ -381,6 +387,7 @@ fun MusicGalleryApp(
     val positionMs by controller.positionMs.collectAsState()
     val durationMs by controller.durationMs.collectAsState()
     val playbackSpeed by controller.playbackSpeed.collectAsState()
+    val abLoop by controller.abLoop.collectAsState()
     val shuffleEnabled by controller.shuffleEnabled.collectAsState()
     val repeatMode by controller.repeatMode.collectAsState()
     val queueMediaIds by controller.queueMediaIds.collectAsState()
@@ -676,6 +683,8 @@ fun MusicGalleryApp(
                                     currentTrackId = currentTrack?.id,
                                     favorites = favorites,
                                     accentColor = activePalette.accent,
+                                    isPinned = detail.title in pinnedMixTitles,
+                                    onTogglePin = { pinnedMixTitles = sessionStore.togglePinnedMixTitle(detail.title) },
                                     onBack = { activeDetail = null },
                                     onPlayTracks = ::playList,
                                     onToggleFavorite = libraryViewModel::toggleFavorite,
@@ -741,6 +750,13 @@ fun MusicGalleryApp(
                                         onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                        },
+                                        pinnedMixTitles = pinnedMixTitles,
+                                        onTogglePinMix = { title -> pinnedMixTitles = sessionStore.togglePinnedMixTitle(title) },
+                                        onSurpriseMe = {
+                                            libraryViewModel.surpriseMeRadio { radioQueue ->
+                                                playList(radioQueue, 0)
+                                            }
                                         },
                                         onOpenMix = { title, subtitle, mixTracks ->
                                             activeDetail = CollectionDetail(title, subtitle, mixTracks)
@@ -853,6 +869,8 @@ fun MusicGalleryApp(
                                     playing = playing,
                                     positionMs = positionMs,
                                     durationMs = durationMs,
+                                    playbackSpeed = playbackSpeed,
+                                    abLoop = abLoop,
                                     shuffleEnabled = shuffleEnabled,
                                     repeatMode = repeatMode,
                                     sleepTimerRemainingMs = sleepTimerRemainingMs,
@@ -883,6 +901,9 @@ fun MusicGalleryApp(
                                     },
                                     onMoveQueueItem = controller::moveQueueItem,
                                     onRemoveQueueItem = controller::removeQueueItem,
+                                    onChangeSpeedPitch = controller::setPlaybackSpeedAndPitch,
+                                    onToggleAbLoop = controller::toggleAbLoopPoint,
+                                    onClearAbLoop = controller::clearAbLoop,
                                     onSetSleepTimer = controller::setSleepTimer,
                                     onCancelSleepTimer = controller::cancelSleepTimer
                                 )
@@ -926,6 +947,11 @@ fun MusicGalleryApp(
                     albumCount = albums.size,
                     artistCount = artists.size,
                     algorithmConfig = algorithmConfig,
+                    volumeNormalizationEnabled = volumeNormalizationEnabled,
+                    headsetAutoResumeEnabled = headsetAutoResumeEnabled,
+                    allFolders = allDiscoveredFolders,
+                    excludedFolders = excludedFolders,
+                    tagCleanupStatus = tagCleanupStatus,
                     accentColor = activePalette.accent,
                     liveWeatherEnabled = liveWeatherEnabled,
                     weatherCity = weatherCity,
@@ -954,6 +980,21 @@ fun MusicGalleryApp(
                     onBassBoostChange = controller::setBassBoost,
                     onVirtualizerChange = controller::setVirtualizer,
                     onCrossfadeChange = controller::setCrossfadeSeconds,
+                    onToggleVolumeNormalization = { enabled ->
+                        volumeNormalizationEnabled = enabled
+                        sessionStore.setVolumeNormalizationEnabled(enabled)
+                    },
+                    onToggleHeadsetAutoResume = { enabled ->
+                        headsetAutoResumeEnabled = enabled
+                        sessionStore.setHeadsetAutoResumeEnabled(enabled)
+                    },
+                    onToggleFolderExcluded = libraryViewModel::toggleFolderExcluded,
+                    onCleanUnknownMetadata = {
+                        tagCleanupStatus = "Scanning unknown tracks…"
+                        libraryViewModel.cleanUnknownMetadata { count ->
+                            tagCleanupStatus = if (count > 0) "Cleaned $count track(s)" else "All track tags look clean"
+                        }
+                    },
                     onUpdateAlgorithmConfig = { updated ->
                         algorithmConfig = updated
                         sessionStore.saveAlgorithmConfig(updated)

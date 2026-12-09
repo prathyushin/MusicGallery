@@ -125,6 +125,11 @@ fun SettingsScreen(
     albumCount: Int,
     artistCount: Int,
     algorithmConfig: AlgorithmConfig,
+    volumeNormalizationEnabled: Boolean,
+    headsetAutoResumeEnabled: Boolean,
+    allFolders: List<String>,
+    excludedFolders: Set<String>,
+    tagCleanupStatus: String?,
     accentColor: Color,
     liveWeatherEnabled: Boolean,
     weatherCity: WeatherCity,
@@ -141,6 +146,10 @@ fun SettingsScreen(
     onBassBoostChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
+    onToggleVolumeNormalization: (Boolean) -> Unit,
+    onToggleHeadsetAutoResume: (Boolean) -> Unit,
+    onToggleFolderExcluded: (String) -> Unit,
+    onCleanUnknownMetadata: () -> Unit,
     onUpdateAlgorithmConfig: (AlgorithmConfig) -> Unit,
     onRebuildSmartMixes: () -> Unit,
     onRescanLibrary: () -> Unit,
@@ -184,11 +193,15 @@ fun SettingsScreen(
 
             SettingsPage.PLAYBACK -> PlaybackSettingsPage(
                 audioEffects = audioEffects,
+                volumeNormalizationEnabled = volumeNormalizationEnabled,
+                headsetAutoResumeEnabled = headsetAutoResumeEnabled,
                 accentColor = accentColor,
                 onToggleEqEnabled = onToggleEqEnabled,
                 onBassBoostChange = onBassBoostChange,
                 onVirtualizerChange = onVirtualizerChange,
                 onCrossfadeChange = onCrossfadeChange,
+                onToggleVolumeNormalization = onToggleVolumeNormalization,
+                onToggleHeadsetAutoResume = onToggleHeadsetAutoResume,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -196,7 +209,12 @@ fun SettingsScreen(
                 trackCount = trackCount,
                 albumCount = albumCount,
                 artistCount = artistCount,
+                allFolders = allFolders,
+                excludedFolders = excludedFolders,
+                tagCleanupStatus = tagCleanupStatus,
                 accentColor = accentColor,
+                onToggleFolderExcluded = onToggleFolderExcluded,
+                onCleanUnknownMetadata = onCleanUnknownMetadata,
                 onRescanLibrary = onRescanLibrary,
                 onBack = { activePage = SettingsPage.HOME }
             )
@@ -466,11 +484,15 @@ private fun AppearanceSettingsPage(
 @Composable
 private fun PlaybackSettingsPage(
     audioEffects: AudioEffectsState,
+    volumeNormalizationEnabled: Boolean,
+    headsetAutoResumeEnabled: Boolean,
     accentColor: Color,
     onToggleEqEnabled: (Boolean) -> Unit,
     onBassBoostChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
+    onToggleVolumeNormalization: (Boolean) -> Unit,
+    onToggleHeadsetAutoResume: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     LazyColumn(
@@ -511,7 +533,7 @@ private fun PlaybackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("TRANSITIONS", accentColor) {
+            SettingsGroupCard("TRANSITIONS & COMFORT", accentColor) {
                 SliderRow(
                     label = "Audio Crossfade",
                     valueText = if (audioEffects.crossfadeSeconds == 0) "Off" else "${audioEffects.crossfadeSeconds}s",
@@ -520,6 +542,18 @@ private fun PlaybackSettingsPage(
                     accentColor = accentColor,
                     onValueChange = { onCrossfadeChange(it.toInt()) }
                 )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    label = "Auto Volume Leveling (RMS)",
+                    checked = volumeNormalizationEnabled,
+                    onCheckedChange = onToggleVolumeNormalization
+                )
+                ToggleRow(
+                    label = "Bluetooth / Headset Auto-Resume",
+                    checked = headsetAutoResumeEnabled,
+                    onCheckedChange = onToggleHeadsetAutoResume
+                )
+                AboutMetaRow("Sleep Timer Fade", "Smooth 15s fade-out enabled")
             }
         }
     }
@@ -530,7 +564,12 @@ private fun LibrarySettingsPage(
     trackCount: Int,
     albumCount: Int,
     artistCount: Int,
+    allFolders: List<String>,
+    excludedFolders: Set<String>,
+    tagCleanupStatus: String?,
     accentColor: Color,
+    onToggleFolderExcluded: (String) -> Unit,
+    onCleanUnknownMetadata: () -> Unit,
     onRescanLibrary: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -554,6 +593,47 @@ private fun LibrarySettingsPage(
                 AboutMetaRow("Albums", "$albumCount albums")
                 AboutMetaRow("Artists", "$artistCount artists")
                 AboutMetaRow("Smart-Queue Filter", "45s – 20m · Excludes voice notes & ringtones")
+            }
+        }
+
+        if (allFolders.isNotEmpty()) {
+            item {
+                SettingsGroupCard("INCLUDED FOLDERS (UNCHECK TO HIDE)", accentColor) {
+                    allFolders.take(25).forEach { folder ->
+                        val shortName = folder.trimEnd('/').substringAfterLast('/').ifBlank { folder }
+                        val isIncluded = folder !in excludedFolders
+                        ToggleRow(
+                            label = shortName,
+                            checked = isIncluded,
+                            onCheckedChange = { onToggleFolderExcluded(folder) }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("METADATA HYGIENE", accentColor) {
+                AboutMetaRow(
+                    "Auto-Fix Unknown Artists",
+                    tagCleanupStatus ?: "Parses 'Artist - Title' filenames"
+                )
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clickable(onClick = onCleanUnknownMetadata),
+                    shape = CircleShape
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Clean Missing Artist Tags",
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
             }
         }
 

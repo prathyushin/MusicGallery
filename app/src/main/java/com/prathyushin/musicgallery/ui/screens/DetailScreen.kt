@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,8 @@ fun CollectionDetailScreen(
     currentTrackId: Long?,
     favorites: Set<Long>,
     accentColor: Color,
+    isPinned: Boolean = false,
+    onTogglePin: () -> Unit = {},
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -80,8 +83,16 @@ fun CollectionDetailScreen(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = onTogglePin) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = if (isPinned) "Unpin from Home" else "Pin to Home",
+                        tint = if (isPinned) accentColor else LiquidColors.TextSecondary
+                    )
+                }
             }
         }
 

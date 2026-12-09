@@ -111,6 +111,12 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     private val _indexedTrackCount = MutableStateFlow(0)
     val indexedTrackCount: StateFlow<Int> = _indexedTrackCount.asStateFlow()
 
+    private val _allDiscoveredFolders = MutableStateFlow<List<String>>(emptyList())
+    val allDiscoveredFolders: StateFlow<List<String>> = _allDiscoveredFolders.asStateFlow()
+
+    private val _excludedFolders = MutableStateFlow<Set<String>>(emptySet())
+    val excludedFolders: StateFlow<Set<String>> = _excludedFolders.asStateFlow()
+
     private val sessionStore = SessionStore(application.applicationContext)
 
     private val _isScanning = MutableStateFlow(false)
@@ -121,17 +127,28 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             _isScanning.value = true
             try {
                 val overrides = db.getTrackOverrides()
-                val scanned = queryDeviceAudio().map { track ->
-                    val ov = overrides[track.id]
-                    if (ov != null) {
-                        track.copy(
-                            title = ov.title.ifBlank { track.title },
-                            artist = ov.artist.ifBlank { track.artist },
-                            album = ov.album.ifBlank { track.album },
-                            year = if (ov.year > 0) ov.year else track.year
-                        )
-                    } else track
-                }
+                val excluded = sessionStore.getExcludedFolders()
+                _excludedFolders.value = excluded
+                val rawAudio = queryDeviceAudio()
+                _allDiscoveredFolders.value = rawAudio
+                    .map { it.folderPath }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+
+                val scanned = rawAudio
+                    .filter { it.folderPath !in excluded }
+                    .map { track ->
+                        val ov = overrides[track.id]
+                        if (ov != null) {
+                            track.copy(
+                                title = ov.title.ifBlank { track.title },
+                                artist = ov.artist.ifBlank { track.artist },
+                                album = ov.album.ifBlank { track.album },
+                                year = if (ov.year > 0) ov.year else track.year
+                            )
+                        } else track
+                    }
                 _tracks.value = scanned
                 buildGroups(scanned)
                 refreshUserData(scanned)
@@ -307,6 +324,70 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                             it.album.equals(seedTrack.album, ignoreCase = true))
                 }.take(limit)
             }
+        }
+    }
+
+
+    fun toggleFolderExcluded(folderPath: String) {
+        val updated = _excludedFolders.value.toMutableSet()
+        if (!updated.add(folderPath)) updated.remove(folderPath)
+        sessionStore.setExcludedFolders(updated)
+        _excludedFolders.value = updated
+        scanLibrary()
+    }
+
+    fun cleanUnknownMetadata(onDone: (Int) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            var fixed = 0
+            val current = _tracks.value
+            for (t in current) {
+                val unknownArtist = t.artist.isBlank() ||
+                    t.artist.equals("Unknown artist", ignoreCase = true) ||
+                    t.artist.equals("<unknown>", ignoreCase = true)
+                if (!unknownArtist) continue
+                val baseName = File(t.filePath).nameWithoutExtension
+                    .replace('_', ' ')
+                    .replace(Regex("\s+"), " ")
+                    .trim()
+                val sepIdx = baseName.indexOf(" - ")
+                if (sepIdx > 1 && sepIdx < baseName.length - 3) {
+                    val parsedArtist = baseName.substring(0, sepIdx).trim()
+                    val parsedTitle = baseName.substring(sepIdx + 3).trim()
+                    if (parsedArtist.isNotBlank() && parsedTitle.isNotBlank()) {
+                        db.saveTrackOverride(t.id, parsedTitle, parsedArtist, t.album, t.year)
+                        fixed++
+                    }
+                }
+            }
+            if (fixed > 0) {
+                scanLibrary()
+            }
+            withContext(Dispatchers.Main) {
+                onDone(fixed)
+            }
+        }
+    }
+
+    fun surpriseMeRadio(onReady: (List<Track>) -> Unit) {
+        val current = _tracks.value
+        if (current.isEmpty()) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val targetEnergy = when (hour) {
+            in 5..11 -> 0.65f
+            in 12..16 -> 0.55f
+            in 17..21 -> 0.48f
+            else -> 0.30f
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val indexedByMediaId = smartQueueDb.getAllTracks().associateBy { it.mediaStoreId }
+            val candidates = current
+                .sortedBy { t ->
+                    val e = indexedByMediaId[t.id]?.energyProxy ?: 0.5f
+                    kotlin.math.abs(e - targetEnergy)
+                }
+                .take(12)
+            val seed = candidates.randomOrNull() ?: current.random()
+            startRadio(seed, limit = 30, onReady = onReady)
         }
     }
 

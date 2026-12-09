@@ -131,6 +131,36 @@ class SessionStore(context: Context) {
         )
     }
 
+
+    fun setVolumeNormalizationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VOLUME_NORM, enabled).apply()
+    }
+
+    fun isVolumeNormalizationEnabled(): Boolean = prefs.getBoolean(KEY_VOLUME_NORM, true)
+
+    fun setHeadsetAutoResumeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HEADSET_AUTO_RESUME, enabled).apply()
+    }
+
+    fun isHeadsetAutoResumeEnabled(): Boolean = prefs.getBoolean(KEY_HEADSET_AUTO_RESUME, false)
+
+    fun getExcludedFolders(): Set<String> =
+        prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet()).orEmpty().toSet()
+
+    fun setExcludedFolders(folders: Set<String>) {
+        prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, folders.toSet()).apply()
+    }
+
+    fun getPinnedMixTitles(): Set<String> =
+        prefs.getStringSet(KEY_PINNED_MIXES, emptySet()).orEmpty().toSet()
+
+    fun togglePinnedMixTitle(title: String): Set<String> {
+        val current = getPinnedMixTitles().toMutableSet()
+        if (!current.add(title)) current.remove(title)
+        prefs.edit().putStringSet(KEY_PINNED_MIXES, current).apply()
+        return current
+    }
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }
@@ -228,5 +258,9 @@ class SessionStore(context: Context) {
         private const val KEY_ALGO_AUTO_QUEUE = "algo_auto_queue"
         private const val KEY_ALGO_SKIP_LEARN = "algo_skip_learning"
         private const val KEY_ALGO_SMOOTH_FLOW = "algo_smooth_flow"
+        private const val KEY_VOLUME_NORM = "audio_volume_norm"
+        private const val KEY_HEADSET_AUTO_RESUME = "audio_headset_resume"
+        private const val KEY_EXCLUDED_FOLDERS = "library_excluded_folders"
+        private const val KEY_PINNED_MIXES = "home_pinned_mixes"
     }
 }

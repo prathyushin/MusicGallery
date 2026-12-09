@@ -78,6 +78,12 @@ class PlaybackController(
     private val _playbackSpeed = MutableStateFlow(1.0f)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
+    private val _playbackPitch = MutableStateFlow(1.0f)
+    val playbackPitch: StateFlow<Float> = _playbackPitch.asStateFlow()
+
+    private val _abLoop = MutableStateFlow<Pair<Long?, Long?>>(null to null)
+    val abLoop: StateFlow<Pair<Long?, Long?>> = _abLoop.asStateFlow()
+
     private val _queueMediaIds = MutableStateFlow<List<String>>(emptyList())
     val queueMediaIds: StateFlow<List<String>> = _queueMediaIds.asStateFlow()
 
@@ -108,6 +114,7 @@ class PlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             _currentMediaId.value = mediaItem?.mediaId
+            _abLoop.value = null to null
             syncSnapshot()
             mediaItem?.mediaId?.toLongOrNull()?.let(onTrackStarted)
         }
@@ -168,7 +175,13 @@ class PlaybackController(
 
     private fun syncSnapshot() {
         val active = controller ?: return
-        _positionMs.value = active.currentPosition.coerceAtLeast(0L)
+        val pos = active.currentPosition.coerceAtLeast(0L)
+        _positionMs.value = pos
+        val (loopA, loopB) = _abLoop.value
+        if (loopA != null && loopB != null && loopB > loopA && pos >= loopB && active.isPlaying) {
+            active.seekTo(loopA)
+            _positionMs.value = loopA
+        }
         val dur = active.duration
         if (dur > 0L) _durationMs.value = dur
         _currentQueueIndex.value = active.currentMediaItemIndex
@@ -295,11 +308,33 @@ class PlaybackController(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.5f)
-        _playbackSpeed.value = clamped
+        setPlaybackSpeedAndPitch(speed, 1.0f)
+    }
+
+    fun setPlaybackSpeedAndPitch(speed: Float, pitch: Float) {
+        val clampedSpeed = speed.coerceIn(0.5f, 2.5f)
+        val clampedPitch = pitch.coerceIn(0.6f, 1.5f)
+        _playbackSpeed.value = clampedSpeed
+        _playbackPitch.value = clampedPitch
         enqueueOrRun {
-            controller?.setPlaybackParameters(PlaybackParameters(clamped))
+            controller?.setPlaybackParameters(PlaybackParameters(clampedSpeed, clampedPitch))
         }
+    }
+
+    fun toggleAbLoopPoint() {
+        val currentPos = _positionMs.value
+        val (a, b) = _abLoop.value
+        _abLoop.value = when {
+            a == null -> currentPos to null
+            b == null -> {
+                if (currentPos > a + 1_000L) a to currentPos else null to null
+            }
+            else -> null to null
+        }
+    }
+
+    fun clearAbLoop() {
+        _abLoop.value = null to null
     }
 
     fun seekBy(deltaMs: Long) {
@@ -398,19 +433,28 @@ class PlaybackController(
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
             _sleepTimerRemainingMs.value = null
+            enqueueOrRun { controller?.volume = 1.0f }
             return
         }
         val endTime = System.currentTimeMillis() + minutes * 60_000L
+        val fadeWindowMs = 15_000L
         sleepTimerJob = scope.launch {
             while (isActive && !released) {
                 val remaining = endTime - System.currentTimeMillis()
                 if (remaining <= 0L) {
                     _sleepTimerRemainingMs.value = null
-                    pause()
+                    enqueueOrRun {
+                        controller?.pause()
+                        controller?.volume = 1.0f
+                    }
                     break
                 }
+                if (remaining <= fadeWindowMs) {
+                    val frac = (remaining.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.05f, 1.0f)
+                    enqueueOrRun { controller?.volume = frac }
+                }
                 _sleepTimerRemainingMs.value = remaining
-                delay(1000L)
+                delay(500L)
             }
         }
     }
@@ -490,6 +534,7 @@ class PlaybackController(
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _sleepTimerRemainingMs.value = null
+        enqueueOrRun { controller?.volume = 1.0f }
     }
 
     fun release() {

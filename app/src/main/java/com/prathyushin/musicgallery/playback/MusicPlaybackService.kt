@@ -1,7 +1,11 @@
 package com.prathyushin.musicgallery.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -32,6 +36,8 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.radio.SmartQueueDatabase
 import com.prathyushin.musicgallery.widget.WidgetUpdater
 import java.net.HttpURLConnection
 import java.net.URL
@@ -43,6 +49,11 @@ class MusicPlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private var bitmapExecutor: ListeningExecutorService? = null
     private lateinit var database: MusicGalleryDatabase
+    private lateinit var smartQueueDb: SmartQueueDatabase
+    private lateinit var sessionStore: SessionStore
+    private var audioManager: AudioManager? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var targetTrackVolume: Float = 1.0f
     private val effectsEngine = AudioEffectsEngine()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var crossfadeRunnable: Runnable? = null
@@ -50,6 +61,8 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         database = MusicGalleryDatabase(applicationContext)
+        smartQueueDb = SmartQueueDatabase(applicationContext)
+        sessionStore = SessionStore(applicationContext)
         val executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
         bitmapExecutor = executor
 
@@ -75,6 +88,7 @@ class MusicPlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 refreshCustomLayout()
+                targetTrackVolume = computeNormalizedVolume(mediaItem?.mediaId?.toLongOrNull())
                 fadeInIfNeeded(player)
                 updateHomeWidgets()
             }
@@ -181,6 +195,32 @@ class MusicPlaybackService : MediaSessionService() {
             .build()
 
         refreshCustomLayout()
+
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audioManager = am
+        val deviceCb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (!sessionStore.isHeadsetAutoResumeEnabled()) return
+                val isHeadsetOrBt = addedDevices.any { dev ->
+                    dev.isSink && (
+                        dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                            dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        )
+                }
+                if (isHeadsetOrBt) {
+                    val p = exoPlayer ?: return
+                    if (!p.isPlaying && p.mediaItemCount > 0) {
+                        p.play()
+                    }
+                }
+            }
+        }
+        audioDeviceCallback = deviceCb
+        am?.registerAudioDeviceCallback(deviceCb, mainHandler)
     }
 
     private fun refreshCustomLayout() {
@@ -203,20 +243,27 @@ class MusicPlaybackService : MediaSessionService() {
         session.setCustomLayout(ImmutableList.of(favButton, repeatButton))
     }
 
+    private fun computeNormalizedVolume(trackId: Long?): Float {
+        if (trackId == null || !sessionStore.isVolumeNormalizationEnabled()) return 1.0f
+        val rms = runCatching { smartQueueDb.getTrackByMediaStoreId(trackId)?.rmsDb }.getOrNull()
+        return VolumeNormalizer.computeGainForRmsDb(rms)
+    }
+
     private fun fadeInIfNeeded(player: ExoPlayer) {
+        val target = targetTrackVolume.coerceIn(0.45f, 1.0f)
         val cfMs = effectsEngine.state.crossfadeSeconds * 1000L
         if (cfMs <= 0L) {
-            player.volume = 1.0f
+            player.volume = target
             return
         }
-        player.volume = 0.15f
+        player.volume = (0.15f * target)
         val start = System.currentTimeMillis()
         val ramp = object : Runnable {
             override fun run() {
                 val active = exoPlayer ?: return
                 val elapsed = System.currentTimeMillis() - start
                 val frac = (elapsed.toFloat() / cfMs.toFloat()).coerceIn(0f, 1f)
-                active.volume = 0.15f + 0.85f * frac
+                active.volume = (0.15f + 0.85f * frac) * target
                 if (frac < 1f) {
                     mainHandler.postDelayed(this, 60L)
                 }
@@ -227,6 +274,8 @@ class MusicPlaybackService : MediaSessionService() {
 
     private fun scheduleCrossfadeMonitor() {
         stopCrossfadeMonitor()
+        audioDeviceCallback?.let { cb -> audioManager?.unregisterAudioDeviceCallback(cb) }
+        audioDeviceCallback = null
         val monitor = object : Runnable {
             override fun run() {
                 val player = exoPlayer ?: return
@@ -235,7 +284,7 @@ class MusicPlaybackService : MediaSessionService() {
                     val remaining = player.duration - player.currentPosition
                     if (remaining in 1L..cfMs) {
                         val frac = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.1f, 1f)
-                        player.volume = frac
+                        player.volume = frac * targetTrackVolume.coerceIn(0.45f, 1.0f)
                     }
                 }
                 if (player.isPlaying) {

@@ -34,7 +34,12 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -67,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +84,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,7 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import com.prathyushin.musicgallery.data.AppCustomization
-import com.prathyushin.musicgallery.data.LyricsParser
+import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.model.LyricLine
@@ -105,6 +112,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.sin
@@ -120,6 +128,8 @@ fun NowPlayingScreen(
     playing: Boolean,
     positionMs: Long,
     durationMs: Long,
+    playbackSpeed: Float = 1.0f,
+    abLoop: Pair<Long?, Long?> = null to null,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     sleepTimerRemainingMs: Long?,
@@ -147,6 +157,9 @@ fun NowPlayingScreen(
     onQueueSimilarTrack: (Track) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
+    onChangeSpeedPitch: (Float, Float) -> Unit = { _, _ -> },
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
     onSetSleepTimer: (Int) -> Unit,
     onCancelSleepTimer: () -> Unit
 ) {
@@ -159,13 +172,22 @@ fun NowPlayingScreen(
     var showTimerDialog by remember { mutableStateOf(false) }
     var backdropBitmap by remember(track.id) { mutableStateOf<Bitmap?>(null) }
     var lyrics by remember(track.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var lyricsSource by remember(track.id) { mutableStateOf("None") }
+    var lyricsLoading by remember(track.id) { mutableStateOf(false) }
+    var lyricOffsetMs by remember(track.id) { mutableStateOf(0L) }
+    var carMode by remember { mutableStateOf(false) }
+    val uiScope = rememberCoroutineScope()
 
     val effectiveDuration = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
 
     LaunchedEffect(track.id) {
         backdropBitmap = ArtworkRepository.loadBitmap(context, track, 300)
-        lyrics = withContext(Dispatchers.IO) { LyricsParser.loadLocalLrc(track.filePath) }
+        lyricsLoading = true
+        val res = LyricsRepository.loadLyrics(context, track, allowOnline = true)
+        lyrics = res.lines
+        lyricsSource = res.source
+        lyricsLoading = false
     }
 
     LaunchedEffect(pagerState.settledPage) {
@@ -253,12 +275,38 @@ fun NowPlayingScreen(
                         )
                     }
                 }
-                IconButton(onClick = { showTimerDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "Sleep timer",
-                        tint = if (sleepTimerRemainingMs != null) palette.accent else LiquidColors.TextPrimary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { carMode = !carMode }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsCar,
+                            contentDescription = "Car / Workout Mode",
+                            tint = if (carMode) palette.accent else LiquidColors.TextPrimary
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            uiScope.launch {
+                                TrackCardRenderer.shareTrackOrLyricCard(
+                                    context = context,
+                                    track = track,
+                                    accentColorArgb = palette.accent.toArgb()
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Share Story Card",
+                            tint = LiquidColors.TextPrimary
+                        )
+                    }
+                    IconButton(onClick = { showTimerDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = "Sleep timer",
+                            tint = if (sleepTimerRemainingMs != null) palette.accent else LiquidColors.TextPrimary
+                        )
+                    }
                 }
             }
 
@@ -457,7 +505,65 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val speedPresets = listOf(
+                    Triple("0.85x Slowed", 0.85f, 0.90f),
+                    Triple("1.0x", 1.0f, 1.0f),
+                    Triple("1.15x", 1.15f, 1.04f)
+                )
+                speedPresets.forEach { (label, spd, pitch) ->
+                    val selected = kotlin.math.abs(playbackSpeed - spd) < 0.03f
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) palette.accent else Color.White.copy(alpha = 0.08f))
+                            .clickable { onChangeSpeedPitch(spd, pitch) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) Color.Black else LiquidColors.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                val (loopA, loopB) = abLoop
+                val loopLabel = when {
+                    loopA != null && loopB != null -> "A-B On"
+                    loopA != null -> "Set B"
+                    else -> "A-B Loop"
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (loopA != null) palette.accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                        .clickable { onToggleAbLoop() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Loop,
+                        contentDescription = "A-B Loop",
+                        tint = if (loopA != null) palette.accent else LiquidColors.TextSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = loopLabel,
+                        color = if (loopA != null) palette.accent else LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
@@ -525,6 +631,20 @@ fun NowPlayingScreen(
                 }
             }
             }
+        }
+
+        if (carMode) {
+            CarWorkoutOverlay(
+                track = track,
+                playing = playing,
+                isFavorite = isFavorite,
+                accentColor = palette.accent,
+                onExit = { carMode = false },
+                onPrevious = onPrevious,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onToggleFavorite = onToggleFavorite
+            )
         }
     }
 
@@ -658,8 +778,9 @@ fun NowPlayingScreen(
 
     if (activeSheet == PlayerSheet.LYRICS) {
         val listState = rememberLazyListState()
-        val activeLineIndex = remember(lyrics, positionMs) {
-            lyrics.indexOfLast { it.timestampMs <= positionMs }
+        val adjustedPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
+        val activeLineIndex = remember(lyrics, adjustedPos) {
+            lyrics.indexOfLast { it.timestampMs <= adjustedPos }
         }
         LaunchedEffect(activeLineIndex) {
             if (activeLineIndex >= 0) {
@@ -673,16 +794,72 @@ fun NowPlayingScreen(
             containerColor = Color(0xFF141419)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
-                Text(
-                    text = "Lyrics",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = LiquidColors.TextPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Lyrics",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = if (lyricsLoading) "Searching LRCLIB…" else lyricsSource,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .clickable { lyricOffsetMs -= 500L }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("-0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(
+                            text = "${if (lyricOffsetMs >= 0) "+" else ""}${lyricOffsetMs / 1000f}s",
+                            color = palette.accent,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .clickable { lyricOffsetMs += 500L }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("+0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(
+                            onClick = {
+                                uiScope.launch {
+                                    lyricsLoading = true
+                                    val res = LyricsRepository.loadLyrics(context, track, allowOnline = true)
+                                    lyrics = res.lines
+                                    lyricsSource = res.source
+                                    lyricsLoading = false
+                                }
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, "Fetch online lyrics", tint = palette.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 if (lyrics.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "No local .lrc file found next to this track.\nPlace a matching .lrc file in the same folder for synced lyrics.",
+                            text = if (lyricsLoading) {
+                                "Fetching synced lyrics from LRCLIB…"
+                            } else {
+                                "No local .lrc or online lyrics found for this track.\nTap refresh when online or place a .lrc file next to the audio."
+                            },
                             color = LiquidColors.TextSecondary,
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium
@@ -697,18 +874,43 @@ fun NowPlayingScreen(
                     ) {
                         itemsIndexed(lyrics) { idx, line ->
                             val isActive = idx == activeLineIndex
-                            Text(
-                                text = line.text,
-                                color = if (isActive) palette.accent else LiquidColors.TextSecondary.copy(alpha = 0.72f),
-                                style = if (isActive) {
-                                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                } else {
-                                    MaterialTheme.typography.titleMedium
-                                },
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSeekTo(line.timestampMs) }
-                            )
+                                    .clickable { onSeekTo((line.timestampMs - lyricOffsetMs).coerceAtLeast(0L)) },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = line.text,
+                                    color = if (isActive) palette.accent else LiquidColors.TextSecondary.copy(alpha = 0.72f),
+                                    style = if (isActive) {
+                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                    } else {
+                                        MaterialTheme.typography.titleMedium
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        uiScope.launch {
+                                            TrackCardRenderer.shareTrackOrLyricCard(
+                                                context = context,
+                                                track = track,
+                                                accentColorArgb = palette.accent.toArgb(),
+                                                lyricQuote = line.text
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Share lyric card",
+                                        tint = LiquidColors.TextSecondary.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1057,6 +1259,144 @@ private fun androidx.compose.foundation.layout.ColumnScope.SpatialGlassNowPlayin
                 }
                 IconButton(onClick = onOpenQueue, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun CarWorkoutOverlay(
+    track: Track,
+    playing: Boolean,
+    isFavorite: Boolean,
+    accentColor: Color,
+    onExit: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF07070A))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CAR & WORKOUT MODE",
+                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+                color = accentColor
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .clickable(onClick = onExit)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text("Exit", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(accentColor)
+                    .clickable(onClick = onPlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Play or pause",
+                    tint = Color.Black,
+                    modifier = Modifier.size(60.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(92.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onPrevious),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(48.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(92.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onNext),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(48.dp))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (isFavorite) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorite) accentColor else Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (isFavorite) "Favorited" else "Add to Favorites",
+                        color = if (isFavorite) accentColor else Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
             }
         }
