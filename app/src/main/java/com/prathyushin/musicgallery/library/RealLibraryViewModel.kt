@@ -6,7 +6,12 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.prathyushin.musicgallery.data.MonthlyRecap
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.data.RecapEngine
+import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.YearlyWrapData
+import java.util.Calendar
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.ArtistGroup
 import com.prathyushin.musicgallery.model.FolderGroup
@@ -61,6 +66,24 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _weeklyStats = MutableStateFlow(ListeningStats())
     val weeklyStats: StateFlow<ListeningStats> = _weeklyStats.asStateFlow()
+
+    private val initialCal = Calendar.getInstance()
+    private val currentYear = initialCal.get(Calendar.YEAR)
+    private val currentMonth = initialCal.get(Calendar.MONTH) + 1
+
+    private val _selectedRecapMonth = MutableStateFlow(currentYear to currentMonth)
+    val selectedRecapMonth: StateFlow<Pair<Int, Int>> = _selectedRecapMonth.asStateFlow()
+
+    private val _availableRecapMonths = MutableStateFlow(listOf(currentYear to currentMonth))
+    val availableRecapMonths: StateFlow<List<Pair<Int, Int>>> = _availableRecapMonths.asStateFlow()
+
+    private val _monthlyRecap = MutableStateFlow(MonthlyRecap(year = currentYear, month = currentMonth))
+    val monthlyRecap: StateFlow<MonthlyRecap> = _monthlyRecap.asStateFlow()
+
+    private val _yearlyWrap = MutableStateFlow(YearlyWrapData(year = currentYear))
+    val yearlyWrap: StateFlow<YearlyWrapData> = _yearlyWrap.asStateFlow()
+
+    private val sessionStore = SessionStore(application.applicationContext)
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -247,6 +270,16 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun selectRecapMonth(year: Int, month: Int) {
+        _selectedRecapMonth.value = year to month
+        viewModelScope.launch(Dispatchers.IO) {
+            val byId = _tracks.value.associateBy { it.id }
+            val (startMs, endMs) = RecapEngine.monthRangeMs(year, month)
+            val events = db.getPlayEventsInRange(startMs, endMs)
+            _monthlyRecap.value = RecapEngine.buildMonthlyRecap(year, month, events, byId)
+        }
+    }
+
     private fun refreshUserData(scanned: List<Track>) {
         val byId = scanned.associateBy { it.id }
         _favorites.value = db.getFavoriteIds()
@@ -254,6 +287,25 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         _weeklyStats.value = db.getWeeklyStats(byId)
         _mostPlayed.value = db.getMostPlayedTrackIds().mapNotNull { byId[it] }
         _recentlyPlayed.value = db.getRecentlyPlayedTrackIds().mapNotNull { byId[it] }
+
+        val (yearStart, yearEnd) = RecapEngine.yearRangeMs(currentYear)
+        val yearEvents = db.getPlayEventsInRange(yearStart, yearEnd)
+        _availableRecapMonths.value = RecapEngine.availableMonths(yearEvents, currentYear, currentMonth)
+        val (selYear, selMonth) = _selectedRecapMonth.value
+        val monthEvents = if (selYear == currentYear) {
+            yearEvents
+        } else {
+            val (ms, me) = RecapEngine.monthRangeMs(selYear, selMonth)
+            db.getPlayEventsInRange(ms, me)
+        }
+        _monthlyRecap.value = RecapEngine.buildMonthlyRecap(selYear, selMonth, monthEvents, byId)
+        _yearlyWrap.value = RecapEngine.buildYearlyWrap(
+            year = currentYear,
+            userName = sessionStore.getUserName(),
+            events = yearEvents,
+            tracksById = byId,
+            indexedTracks = smartQueueDb.getAllTracks()
+        )
     }
 
     private fun buildGroups(scanned: List<Track>) {

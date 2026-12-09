@@ -240,6 +240,31 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         writableDatabase.insert("play_events", null, values)
     }
 
+    data class PlayEventRow(
+        val trackId: Long,
+        val artist: String,
+        val durationMs: Long,
+        val playedAt: Long
+    )
+
+    fun getPlayEventsInRange(startMs: Long, endMs: Long): List<PlayEventRow> {
+        val rows = mutableListOf<PlayEventRow>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, artist, duration_ms, played_at FROM play_events WHERE played_at >= ? AND played_at < ? ORDER BY played_at ASC",
+            arrayOf(startMs.toString(), endMs.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rows += PlayEventRow(
+                    trackId = cursor.getLong(0),
+                    artist = cursor.getString(1),
+                    durationMs = cursor.getLong(2),
+                    playedAt = cursor.getLong(3)
+                )
+            }
+        }
+        return rows
+    }
+
     fun getWeeklyStats(tracksById: Map<Long, Track>): ListeningStats {
         val weekAgo = System.currentTimeMillis() - SEVEN_DAYS_MS
         val db = readableDatabase

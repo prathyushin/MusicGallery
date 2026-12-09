@@ -103,6 +103,7 @@ import com.prathyushin.musicgallery.ui.screens.NowPlayingScreen
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
+import com.prathyushin.musicgallery.ui.screens.YearlyWrapScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
 
 class MainActivity : ComponentActivity() {
@@ -187,6 +188,11 @@ fun MusicGalleryApp(
     val favorites by libraryViewModel.favorites.collectAsState()
     val playlists by libraryViewModel.playlists.collectAsState()
     val weeklyStats by libraryViewModel.weeklyStats.collectAsState()
+    val monthlyRecap by libraryViewModel.monthlyRecap.collectAsState()
+    val availableRecapMonths by libraryViewModel.availableRecapMonths.collectAsState()
+    val selectedRecapMonth by libraryViewModel.selectedRecapMonth.collectAsState()
+    val yearlyWrap by libraryViewModel.yearlyWrap.collectAsState()
+    var showYearlyWrap by remember { mutableStateOf(false) }
 
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
@@ -327,8 +333,9 @@ fun MusicGalleryApp(
         onDispose { controller.release() }
     }
 
-    BackHandler(enabled = showPlayer || activeDetail != null) {
+    BackHandler(enabled = showYearlyWrap || showPlayer || activeDetail != null) {
         when {
+            showYearlyWrap -> showYearlyWrap = false
             showPlayer -> showPlayer = false
             activeDetail != null -> activeDetail = null
         }
@@ -579,6 +586,12 @@ fun MusicGalleryApp(
 
                                     AppDestination.STATS -> StatsScreen(
                                         stats = weeklyStats,
+                                        monthlyRecap = monthlyRecap,
+                                        availableMonths = availableRecapMonths,
+                                        selectedMonth = selectedRecapMonth,
+                                        onSelectMonth = libraryViewModel::selectRecapMonth,
+                                        yearlyWrap = yearlyWrap,
+                                        onOpenYearlyWrap = { showYearlyWrap = true },
                                         allTracks = tracks,
                                         accentColor = activePalette.accent,
                                         onPlayTracks = ::playList,
@@ -662,6 +675,23 @@ fun MusicGalleryApp(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showYearlyWrap,
+                enter = fadeIn() + slideInVertically { it / 6 },
+                exit = fadeOut() + slideOutVertically { it / 6 }
+            ) {
+                YearlyWrapScreen(
+                    wrap = yearlyWrap,
+                    allTracks = tracks,
+                    accentColor = activePalette.accent,
+                    onClose = { showYearlyWrap = false },
+                    onPlayTracks = { list, idx ->
+                        showYearlyWrap = false
+                        playList(list, idx)
+                    }
+                )
             }
 
             SeasonalAtmosphereOverlay(

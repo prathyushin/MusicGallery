@@ -19,9 +19,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
+import com.prathyushin.musicgallery.data.MonthlyRecap
+import com.prathyushin.musicgallery.data.YearlyWrapData
+import java.text.DateFormatSymbols
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +52,12 @@ import com.prathyushin.musicgallery.ui.components.TrackArtwork
 @Composable
 fun StatsScreen(
     stats: ListeningStats,
+    monthlyRecap: MonthlyRecap = MonthlyRecap(),
+    availableMonths: List<Pair<Int, Int>> = emptyList(),
+    selectedMonth: Pair<Int, Int> = 2026 to 12,
+    onSelectMonth: (Int, Int) -> Unit = { _, _ -> },
+    yearlyWrap: YearlyWrapData = YearlyWrapData(),
+    onOpenYearlyWrap: () -> Unit = {},
     allTracks: List<Track>,
     accentColor: Color,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -51,6 +68,24 @@ fun StatsScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(top = 14.dp, bottom = 165.dp)
     ) {
+        item {
+            YearlyWrapHeroCard(
+                wrap = yearlyWrap,
+                accentColor = accentColor,
+                onClick = onOpenYearlyWrap
+            )
+        }
+
+        item {
+            MonthlyRecapSection(
+                recap = monthlyRecap,
+                availableMonths = availableMonths,
+                selectedMonth = selectedMonth,
+                onSelectMonth = onSelectMonth,
+                accentColor = accentColor,
+                onPlayTracks = onPlayTracks
+            )
+        }
         item {
             Text(
                 text = "LAST WEEK",
@@ -239,6 +274,196 @@ private fun StatMetricCard(
                 color = LiquidColors.TextSecondary,
                 maxLines = 1
             )
+        }
+    }
+}
+
+
+@Composable
+private fun YearlyWrapHeroCard(
+    wrap: YearlyWrapData,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accentColor.copy(alpha = 0.34f),
+                        LiquidColors.AuraViolet.copy(alpha = 0.28f),
+                        Color(0xFF13131C)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp))
+            .clickable(onClick = onClick)
+            .padding(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = accentColor, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "${wrap.year} YEARLY WRAP-UP",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+                        color = accentColor
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Your Year in Sound",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                    color = Color.White
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (wrap.tracksPlayed > 0) {
+                        "${wrap.minutesPlayed} min · ${wrap.uniqueArtists} artists · ${wrap.activeDays} days"
+                    } else {
+                        "Interactive story recap, top mix & shareable poster"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+            ) {
+                Text("Open", color = Color.Black, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthlyRecapSection(
+    recap: MonthlyRecap,
+    availableMonths: List<Pair<Int, Int>>,
+    selectedMonth: Pair<Int, Int>,
+    onSelectMonth: (Int, Int) -> Unit,
+    accentColor: Color,
+    onPlayTracks: (List<Track>, Int) -> Unit
+) {
+    val shortMonths = DateFormatSymbols(Locale.getDefault()).shortMonths
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MONTHLY RECAP",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+                color = LiquidColors.TextSecondary
+            )
+            if (recap.topTracks.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.18f))
+                        .clickable { onPlayTracks(recap.topTracks.map { it.track }, 0) }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null, tint = accentColor, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play Mix", color = accentColor, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+
+        if (availableMonths.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(availableMonths) { _, pair ->
+                    val (yr, mo) = pair
+                    val name = shortMonths.getOrNull(mo - 1).orEmpty().ifBlank { "M$mo" }
+                    FilterChip(
+                        selected = pair == selectedMonth,
+                        onClick = { onSelectMonth(yr, mo) },
+                        label = { Text("$name $yr") }
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            StatMetricCard(recap.minutesPlayed.toString(), "min in ${recap.monthLabel.substringBefore(' ')}", Modifier.weight(1f))
+            StatMetricCard(recap.activeDays.toString(), "active days", Modifier.weight(1f))
+            StatMetricCard(recap.uniqueArtists.toString(), "artists", Modifier.weight(1f))
+        }
+
+        val topTrack = recap.topTracks.firstOrNull()
+        if (topTrack != null) {
+            LiquidGlassContainer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPlayTracks(recap.topTracks.map { it.track }, 0) },
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackArtwork(track = topTrack.track, size = 54.dp, cornerRadius = 14.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "#1 THIS MONTH · ${topTrack.playCount} PLAYS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor
+                        )
+                        Text(
+                            text = topTrack.track.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = topTrack.track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        if (recap.topArtists.isNotEmpty()) {
+            LiquidGlassContainer(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "TOP ARTISTS · ${recap.monthLabel.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextSecondary
+                    )
+                    recap.topArtists.take(3).forEachIndexed { i, artist ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${i + 1}. ${artist.artist}", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("${artist.playCount}x", color = accentColor, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+                }
+            }
         }
     }
 }
