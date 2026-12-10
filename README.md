@@ -14,6 +14,7 @@
     <a href="https://github.com/prathyushin/MusicGallery/releases/latest">
       <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?include_prereleases&style=for-the-badge&color=0A84FF&label=Release" />
     </a>
+    <img alt="Build Status" src="https://img.shields.io/badge/Status-Building%20Now-F59E0B?style=for-the-badge" />
   </p>
 
   <p>
@@ -26,9 +27,13 @@
 
 ---
 
+> **🚧 Building Right Now — V6.0 In Progress**
+>
+> Music Gallery V6.0 (`v6.0-liquid-glass`) is currently in active development and being built right now. Please stay tuned—full release notes, screenshots, and the official APK will be published on the [Releases](https://github.com/prathyushin/MusicGallery/releases) page once this build is ready!
+
 Music Gallery is designed for listeners who keep their own audio libraries and want a fast, tactile player without accounts, ads, or cloud lock-in. It combines a Liquid Glass interface with an on-device audio engine, adaptive listening algorithms, a separate editorial Podcast Studio, and a full Yearly Wrap-Up—all running locally on Android 9+.
 
-> **Current Release:** `v6.0.0-alpha01` (`v6.0-liquid-glass`) · **Min SDK:** Android 9 (API 28) · **Target SDK:** API 37
+> **Active Branch:** `v6.0-liquid-glass` · **Min SDK:** Android 9 (API 28) · **Target SDK:** API 37
 
 ## Features
 
