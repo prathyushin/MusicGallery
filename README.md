@@ -8,6 +8,15 @@
   <p><strong>An offline-first Android music player and podcast studio built with Jetpack Compose and Media3.</strong></p>
 
   <p>
+    <a href="https://github.com/prathyushin/MusicGallery/releases">
+      <img alt="GitHub All Releases Downloads" src="https://img.shields.io/github/downloads/prathyushin/MusicGallery/total?style=for-the-badge&color=1DB954&label=Downloads" />
+    </a>
+    <a href="https://github.com/prathyushin/MusicGallery/releases/latest">
+      <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?include_prereleases&style=for-the-badge&color=0A84FF&label=Release" />
+    </a>
+  </p>
+
+  <p>
     <a href="#features">Features</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#build-from-source">Build</a> ·
