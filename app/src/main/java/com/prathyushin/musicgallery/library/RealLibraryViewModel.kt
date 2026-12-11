@@ -27,6 +27,7 @@ import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.radio.RadioQueueRanker
 import com.prathyushin.musicgallery.radio.SmartQueueDatabase
 import com.prathyushin.musicgallery.radio.CuratedMix
+import com.prathyushin.musicgallery.radio.DaylistMix
 import com.prathyushin.musicgallery.radio.MusicMood
 import com.prathyushin.musicgallery.radio.TrackFilter
 import com.prathyushin.musicgallery.radio.VibeRecommendationEngine
@@ -101,6 +102,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _habitMix = MutableStateFlow<CuratedMix?>(null)
     val habitMix: StateFlow<CuratedMix?> = _habitMix.asStateFlow()
+
+    private val _daylistMix = MutableStateFlow<DaylistMix?>(null)
+    val daylistMix: StateFlow<DaylistMix?> = _daylistMix.asStateFlow()
 
     private val _rediscoverMix = MutableStateFlow<CuratedMix?>(null)
     val rediscoverMix: StateFlow<CuratedMix?> = _rediscoverMix.asStateFlow()
@@ -178,6 +182,18 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     fun createPlaylist(name: String) {
         viewModelScope.launch(Dispatchers.IO) {
             db.createPlaylist(name)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun createPlaylistWithTracks(name: String, trackIds: List<Long>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val playlistId = db.createPlaylist(name)
+            if (playlistId > 0L) {
+                trackIds.distinct().forEach { tid ->
+                    db.addTrackToPlaylist(playlistId, tid)
+                }
+            }
             _playlists.value = db.getPlaylists()
         }
     }
@@ -486,6 +502,13 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             tracks = scanned,
             playEvents = yearEvents,
             indexedByMediaId = indexedByMediaId
+        ).takeIf { it.tracks.isNotEmpty() }
+
+        _daylistMix.value = VibeRecommendationEngine.buildDaylistMix(
+            tracks = scanned,
+            playEvents = yearEvents,
+            indexedByMediaId = indexedByMediaId,
+            nowMs = nowMs
         ).takeIf { it.tracks.isNotEmpty() }
 
         _rediscoverMix.value = VibeRecommendationEngine.buildRediscoverMix(

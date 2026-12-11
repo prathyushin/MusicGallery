@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,8 @@ fun CollectionDetailScreen(
     isPinned: Boolean = false,
     onTogglePin: () -> Unit = {},
     onExportM3u8: (() -> Unit)? = null,
+    isExcludedFromTaste: Boolean = false,
+    onToggleExcludeFromTaste: (() -> Unit)? = null,
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -88,6 +91,15 @@ fun CollectionDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (onToggleExcludeFromTaste != null) {
+                    IconButton(onClick = onToggleExcludeFromTaste) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = if (isExcludedFromTaste) "Included in Taste Profile" else "Exclude from Taste & Recaps",
+                            tint = if (isExcludedFromTaste) accentColor else LiquidColors.TextSecondary
+                        )
+                    }
+                }
                 if (onExportM3u8 != null && detail.tracks.isNotEmpty()) {
                     IconButton(onClick = onExportM3u8) {
                         Icon(

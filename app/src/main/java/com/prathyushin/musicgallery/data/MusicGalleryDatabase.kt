@@ -53,6 +53,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         )
         db.execSQL("CREATE INDEX idx_play_events_time ON play_events(played_at)")
         createOverridesTable(db)
+        createSongNotesTable(db)
     }
 
     private fun createOverridesTable(db: SQLiteDatabase) {
@@ -69,10 +70,71 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         )
     }
 
+    private fun createSongNotesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS song_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id INTEGER NOT NULL,
+                timestamp_ms INTEGER NOT NULL,
+                note TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_song_notes_track ON song_notes(track_id)")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             createOverridesTable(db)
         }
+        if (oldVersion < 3) {
+            createSongNotesTable(db)
+        }
+    }
+
+    data class SongNote(
+        val id: Long,
+        val trackId: Long,
+        val timestampMs: Long,
+        val note: String,
+        val createdAt: Long
+    )
+
+    fun addSongNote(trackId: Long, timestampMs: Long, note: String): Long {
+        val clean = note.trim()
+        if (clean.isEmpty()) return -1L
+        val cv = ContentValues().apply {
+            put("track_id", trackId)
+            put("timestamp_ms", timestampMs.coerceAtLeast(0L))
+            put("note", clean)
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDatabase.insert("song_notes", null, cv)
+    }
+
+    fun getSongNotes(trackId: Long): List<SongNote> {
+        val out = mutableListOf<SongNote>()
+        readableDatabase.rawQuery(
+            "SELECT id, track_id, timestamp_ms, note, created_at FROM song_notes WHERE track_id = ? ORDER BY timestamp_ms ASC",
+            arrayOf(trackId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out += SongNote(
+                    id = c.getLong(0),
+                    trackId = c.getLong(1),
+                    timestampMs = c.getLong(2),
+                    note = c.getString(3),
+                    createdAt = c.getLong(4)
+                )
+            }
+        }
+        return out
+    }
+
+    fun deleteSongNote(noteId: Long) {
+        writableDatabase.delete("song_notes", "id = ?", arrayOf(noteId.toString()))
     }
 
     data class TrackOverride(
@@ -430,7 +492,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
 
     companion object {
         private const val DB_NAME = "musicgallery.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }

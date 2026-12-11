@@ -28,6 +28,7 @@ enum class PlayerCoverStyle(val label: String) {
 
 enum class ScrubberStyle(val label: String) {
     WAVEFORM("Waveform"),
+    WAVY("Expressive Wave"),
     SMOOTH_BAR("Smooth Bar")
 }
 

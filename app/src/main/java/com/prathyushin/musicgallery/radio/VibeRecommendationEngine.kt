@@ -78,6 +78,13 @@ data class CuratedMix(
     val tracks: List<Track>
 )
 
+data class DaylistMix(
+    val title: String,
+    val subtitle: String,
+    val refreshCountdown: String,
+    val tracks: List<Track>
+)
+
 object VibeRecommendationEngine {
     private const val ARTIST_WINDOW_SIZE = 5
     private const val MS_PER_DAY = 86_400_000.0
@@ -489,4 +496,71 @@ object VibeRecommendationEngine {
         val targetRmsDb: Float,
         val keywords: List<String>
     )
+
+    fun buildDaylistMix(
+        tracks: List<Track>,
+        playEvents: List<MusicGalleryDatabase.PlayEventRow>,
+        indexedByMediaId: Map<Long, IndexedTrack>,
+        nowMs: Long = System.currentTimeMillis(),
+        limit: Int = 20
+    ): DaylistMix {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val dayName = when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> "Monday"
+            Calendar.TUESDAY -> "Tuesday"
+            Calendar.WEDNESDAY -> "Wednesday"
+            Calendar.THURSDAY -> "Thursday"
+            Calendar.FRIDAY -> "Friday"
+            Calendar.SATURDAY -> "Saturday"
+            else -> "Sunday"
+        }
+        val (slotName, vibeAdj, targetEnergy, nextBoundaryHour) = when (hour) {
+            in 5..10 -> Quad("Morning", "Golden", 0.56f, 11)
+            in 11..15 -> Quad("Afternoon", "Breezy", 0.64f, 16)
+            in 16..20 -> Quad("Evening", "Velvet", 0.52f, 21)
+            else -> Quad("Late Night", "Midnight", 0.34f, if (hour < 5) 5 else 29)
+        }
+        val hoursLeft = (nextBoundaryHour - hour).coerceAtLeast(1)
+        val countdown = "Refreshes in ${hoursLeft}h"
+        val title = "$vibeAdj $dayName $slotName"
+        val subtitle = "Daylist · Adapts to your $dayName ${slotName.lowercase()} rhythm"
+
+        if (tracks.isEmpty()) {
+            return DaylistMix(title, subtitle, countdown, emptyList())
+        }
+
+        val slotAffinity = mutableMapOf<Long, Int>()
+        val eventCal = Calendar.getInstance()
+        for (ev in playEvents) {
+            eventCal.timeInMillis = ev.playedAt
+            val eh = eventCal.get(Calendar.HOUR_OF_DAY)
+            val sameSlot = when (hour) {
+                in 5..10 -> eh in 5..10
+                in 11..15 -> eh in 11..15
+                in 16..20 -> eh in 16..20
+                else -> eh >= 21 || eh < 5
+            }
+            if (sameSlot) {
+                slotAffinity[ev.trackId] = (slotAffinity[ev.trackId] ?: 0) + 1
+            }
+        }
+
+        val scored = tracks.map { track ->
+            val idx = indexedByMediaId[track.id]
+            val energy = idx?.energyProxy ?: 0.5f
+            val energyFit = 1f - abs(energy - targetEnergy).coerceIn(0f, 1f)
+            val habitBoost = ((slotAffinity[track.id] ?: 0).coerceAtMost(5)) * 0.14f
+            track to (energyFit * 0.72f + habitBoost)
+        }.sortedByDescending { it.second }
+
+        return DaylistMix(
+            title = title,
+            subtitle = subtitle,
+            refreshCountdown = countdown,
+            tracks = enforceArtistDiversity(scored.map { it.first }, limit, ARTIST_WINDOW_SIZE)
+        )
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }

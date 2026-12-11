@@ -55,6 +55,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var targetTrackVolume: Float = 1.0f
     private val effectsEngine = AudioEffectsEngine()
+    private val hapticsEngine = MusicHapticsEngine()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var crossfadeRunnable: Runnable? = null
 
@@ -85,6 +86,7 @@ class MusicPlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 effectsEngine.attachToAudioSession(audioSessionId)
+                hapticsEngine.attachToAudioSession(audioSessionId, sessionStore.isMusicHapticsEnabled())
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -187,6 +189,11 @@ class MusicPlaybackService : MediaSessionService() {
                     }
                     CMD_SET_SKIP_SILENCE -> {
                         exoPlayer?.skipSilenceEnabled = args.getBoolean(ARG_ENABLED, false)
+                    }
+                    CMD_SET_MUSIC_HAPTICS -> {
+                        val enabled = args.getBoolean(ARG_ENABLED, false)
+                        val sid = exoPlayer?.audioSessionId ?: 0
+                        if (sid != 0) hapticsEngine.attachToAudioSession(sid, enabled) else hapticsEngine.setEnabled(enabled)
                     }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -357,6 +364,7 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         stopCrossfadeMonitor()
         effectsEngine.release()
+        hapticsEngine.release()
         mediaSession?.run {
             player.release()
             release()
@@ -419,6 +427,7 @@ class MusicPlaybackService : MediaSessionService() {
         const val CMD_SET_VIRTUALIZER = "com.prathyushin.musicgallery.CMD_SET_VIRTUALIZER"
         const val CMD_SET_CROSSFADE = "com.prathyushin.musicgallery.CMD_SET_CROSSFADE"
         const val CMD_SET_SKIP_SILENCE = "com.prathyushin.musicgallery.CMD_SET_SKIP_SILENCE"
+        const val CMD_SET_MUSIC_HAPTICS = "com.prathyushin.musicgallery.CMD_SET_MUSIC_HAPTICS"
 
         const val ARG_ENABLED = "enabled"
         const val ARG_BAND_INDEX = "band_index"

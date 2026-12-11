@@ -129,6 +129,8 @@ fun SettingsScreen(
     headsetAutoResumeEnabled: Boolean,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
+    musicHapticsEnabled: Boolean = false,
+    musicHapticsSupported: Boolean = false,
     allFolders: List<String>,
     excludedFolders: Set<String>,
     duplicateGroups: List<DuplicateGroup>,
@@ -153,6 +155,7 @@ fun SettingsScreen(
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
+    onToggleMusicHaptics: (Boolean) -> Unit = {},
     onToggleFolderExcluded: (String) -> Unit,
     onCleanUnknownMetadata: () -> Unit,
     onUpdateAlgorithmConfig: (AlgorithmConfig) -> Unit,
@@ -202,6 +205,8 @@ fun SettingsScreen(
                 headsetAutoResumeEnabled = headsetAutoResumeEnabled,
                 skipSilenceEnabled = skipSilenceEnabled,
                 shakeToSkipEnabled = shakeToSkipEnabled,
+                musicHapticsEnabled = musicHapticsEnabled,
+                musicHapticsSupported = musicHapticsSupported,
                 accentColor = accentColor,
                 onToggleEqEnabled = onToggleEqEnabled,
                 onBassBoostChange = onBassBoostChange,
@@ -211,6 +216,7 @@ fun SettingsScreen(
                 onToggleHeadsetAutoResume = onToggleHeadsetAutoResume,
                 onToggleSkipSilence = onToggleSkipSilence,
                 onToggleShakeToSkip = onToggleShakeToSkip,
+                onToggleMusicHaptics = onToggleMusicHaptics,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -498,6 +504,8 @@ private fun PlaybackSettingsPage(
     headsetAutoResumeEnabled: Boolean,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
+    musicHapticsEnabled: Boolean = false,
+    musicHapticsSupported: Boolean = false,
     accentColor: Color,
     onToggleEqEnabled: (Boolean) -> Unit,
     onBassBoostChange: (Int) -> Unit,
@@ -507,6 +515,7 @@ private fun PlaybackSettingsPage(
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
+    onToggleMusicHaptics: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     LazyColumn(
@@ -577,7 +586,16 @@ private fun PlaybackSettingsPage(
                     checked = shakeToSkipEnabled,
                     onCheckedChange = onToggleShakeToSkip
                 )
-                AboutMetaRow("Sleep Timer Fade", "Smooth 15s fade-out enabled")
+                ToggleRow(
+                    label = "Music Haptics (Tactile Audio)",
+                    checked = musicHapticsEnabled && musicHapticsSupported,
+                    onCheckedChange = { enabled -> if (musicHapticsSupported) onToggleMusicHaptics(enabled) }
+                )
+                AboutMetaRow(
+                    "Haptic Actuator Status",
+                    if (musicHapticsSupported) "Android 12+ HapticGenerator Ready" else "Not supported on this handset"
+                )
+                AboutMetaRow("Sleep Timer Fade", "Smooth 15s fade-out + song-count mode")
             }
         }
     }

@@ -92,6 +92,7 @@ import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.MusicHapticsEngine
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
 import com.prathyushin.musicgallery.playback.ShakeDetector
@@ -214,6 +215,7 @@ fun MusicGalleryApp(
     val yearlyWrap by libraryViewModel.yearlyWrap.collectAsState()
     val weatherMix by libraryViewModel.weatherMix.collectAsState()
     val habitMix by libraryViewModel.habitMix.collectAsState()
+    val daylistMix by libraryViewModel.daylistMix.collectAsState()
     val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
     val deepCutsMix by libraryViewModel.deepCutsMix.collectAsState()
     val constellationMix by libraryViewModel.constellationMix.collectAsState()
@@ -229,6 +231,12 @@ fun MusicGalleryApp(
     var headsetAutoResumeEnabled by remember { mutableStateOf(sessionStore.isHeadsetAutoResumeEnabled()) }
     var skipSilenceEnabled by remember { mutableStateOf(sessionStore.isSkipSilenceEnabled()) }
     var shakeToSkipEnabled by remember { mutableStateOf(sessionStore.isShakeToSkipEnabled()) }
+    var musicHapticsEnabled by remember { mutableStateOf(sessionStore.isMusicHapticsEnabled()) }
+    val musicHapticsSupported = remember { MusicHapticsEngine.isHardwareSupported() }
+    var excludedTasteTitles by remember { mutableStateOf(sessionStore.getExcludedTasteTitles()) }
+    var lastCollection by remember { mutableStateOf(sessionStore.getLastCollection()) }
+    val shuffleMode by controller.shuffleMode.collectAsState()
+    val sleepSongsRemaining by controller.sleepSongsRemaining.collectAsState()
     var pinnedMixTitles by remember { mutableStateOf(sessionStore.getPinnedMixTitles()) }
     var tagCleanupStatus by remember { mutableStateOf<String?>(null) }
     var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
@@ -384,6 +392,12 @@ fun MusicGalleryApp(
 
     LaunchedEffect(skipSilenceEnabled) {
         controller.setSkipSilenceEnabled(skipSilenceEnabled)
+    }
+
+    LaunchedEffect(musicHapticsEnabled) {
+        if (musicHapticsSupported) {
+            controller.setMusicHapticsEnabled(musicHapticsEnabled)
+        }
     }
 
     DisposableEffect(shakeToSkipEnabled) {
@@ -733,6 +747,10 @@ fun MusicGalleryApp(
                                     accentColor = activePalette.accent,
                                     isPinned = detail.title in pinnedMixTitles,
                                     onTogglePin = { pinnedMixTitles = sessionStore.togglePinnedMixTitle(detail.title) },
+                                    isExcludedFromTaste = detail.title in excludedTasteTitles,
+                                    onToggleExcludeFromTaste = {
+                                        excludedTasteTitles = sessionStore.toggleExcludedTasteTitle(detail.title)
+                                    },
                                     onExportM3u8 = {
                                         val safeName = detail.title.replace(Regex("[^A-Za-z0-9_ -]"), "_").ifBlank { "playlist" }
                                         m3u8ExportLauncher.launch("${safeName}.m3u8")
@@ -762,6 +780,22 @@ fun MusicGalleryApp(
                                         recentlyPlayed = recentlyPlayed,
                                         weatherMix = weatherMix,
                                         habitMix = habitMix,
+                                        daylistMix = daylistMix,
+                                        lastCollection = lastCollection,
+                                        onResumeLastCollection = {
+                                            val saved = lastCollection
+                                            if (saved != null) {
+                                                val matchAlbum = albums.firstOrNull { it.name == saved.first }
+                                                val matchArtist = artists.firstOrNull { it.name == saved.first }
+                                                val matchPl = playlists.firstOrNull { it.name == saved.first }
+                                                when {
+                                                    matchAlbum != null -> activeDetail = CollectionDetail(matchAlbum.name, matchAlbum.artist, matchAlbum.tracks)
+                                                    matchArtist != null -> activeDetail = CollectionDetail(matchArtist.name, "${matchArtist.albumCount} albums", matchArtist.tracks)
+                                                    matchPl != null -> activeDetail = CollectionDetail(matchPl.name, "Playlist", matchPl.trackIds.mapNotNull { tracksById[it] })
+                                                    else -> activeDetail = CollectionDetail(saved.first, saved.second, tracks.take(25))
+                                                }
+                                            }
+                                        },
                                         rediscoverMix = rediscoverMix,
                                         deepCutsMix = deepCutsMix,
                                         constellationMix = constellationMix,
@@ -801,6 +835,8 @@ fun MusicGalleryApp(
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
+                                            sessionStore.saveLastCollection(album.name, album.artist)
+                                            lastCollection = album.name to album.artist
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
                                         },
                                         pinnedMixTitles = pinnedMixTitles,
@@ -811,6 +847,8 @@ fun MusicGalleryApp(
                                             }
                                         },
                                         onOpenMix = { title, subtitle, mixTracks ->
+                                            sessionStore.saveLastCollection(title, subtitle)
+                                            lastCollection = title to subtitle
                                             activeDetail = CollectionDetail(title, subtitle, mixTracks)
                                         },
                                         modifier = screenModifier
@@ -840,6 +878,8 @@ fun MusicGalleryApp(
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
                                         onOpenAlbum = { album ->
+                                            sessionStore.saveLastCollection(album.name, album.artist)
+                                            lastCollection = album.name to album.artist
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
                                         },
                                         onOpenArtist = { artist ->
@@ -895,6 +935,10 @@ fun MusicGalleryApp(
                                         },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
+                                        onPlayTrackAtTimestamp = { track, tsMs ->
+                                            playList(listOf(track), 0)
+                                            controller.seekTo(tsMs)
+                                        },
                                         modifier = screenModifier
                                     )
                                 }
@@ -925,8 +969,10 @@ fun MusicGalleryApp(
                                     playbackSpeed = playbackSpeed,
                                     abLoop = abLoop,
                                     shuffleEnabled = shuffleEnabled,
+                                    shuffleMode = shuffleMode,
                                     repeatMode = repeatMode,
                                     sleepTimerRemainingMs = sleepTimerRemainingMs,
+                                    sleepSongsRemaining = sleepSongsRemaining,
                                     isFavorite = track.id in favorites,
                                     palette = activePalette,
                                     customization = customization,
@@ -942,7 +988,17 @@ fun MusicGalleryApp(
                                     onNext = controller::next,
                                     onPrevious = controller::previous,
                                     onSeekTo = controller::seekTo,
-                                    onToggleShuffle = controller::toggleShuffle,
+                                    onToggleShuffle = {
+                                        controller.cycleShuffleMode(
+                                            onSmartShuffleEnabled = {
+                                                val seed = currentTrack
+                                                if (seed != null && similarTracks.isNotEmpty()) {
+                                                    similarTracks.take(5).forEach { sim -> controller.addToQueue(sim) }
+                                                    Toast.makeText(context, "Smart Shuffle: wove similar tracks into queue", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                    },
                                     onCycleRepeat = controller::cycleRepeatMode,
                                     onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
                                     onPageSelected = controller::skipToQueueIndex,
@@ -958,7 +1014,30 @@ fun MusicGalleryApp(
                                     onToggleAbLoop = controller::toggleAbLoopPoint,
                                     onClearAbLoop = controller::clearAbLoop,
                                     onSetSleepTimer = controller::setSleepTimer,
-                                    onCancelSleepTimer = controller::cancelSleepTimer
+                                    onSetSleepAfterSongs = controller::setSleepAfterSongs,
+                                    onCancelSleepTimer = controller::cancelSleepTimer,
+                                    onSaveQueueAsPlaylist = { plName, ids ->
+                                        libraryViewModel.createPlaylistWithTracks(plName, ids)
+                                        Toast.makeText(context, "Saved '$plName' (${ids.size} tracks)", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onClearUpcomingQueue = {
+                                        controller.clearUpcomingQueue()
+                                        Toast.makeText(context, "Cleared upcoming queue", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onOpenArtist = { artistName ->
+                                        val artistGroup = artists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
+                                        if (artistGroup != null) {
+                                            showPlayer = false
+                                            activeDetail = CollectionDetail(artistGroup.name, "${artistGroup.albumCount} albums", artistGroup.tracks)
+                                        }
+                                    },
+                                    onOpenAlbum = { albumName ->
+                                        val albumGroup = albums.firstOrNull { it.name.equals(albumName, ignoreCase = true) }
+                                        if (albumGroup != null) {
+                                            showPlayer = false
+                                            activeDetail = CollectionDetail(albumGroup.name, albumGroup.artist, albumGroup.tracks)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1004,6 +1083,8 @@ fun MusicGalleryApp(
                     headsetAutoResumeEnabled = headsetAutoResumeEnabled,
                     skipSilenceEnabled = skipSilenceEnabled,
                     shakeToSkipEnabled = shakeToSkipEnabled,
+                    musicHapticsEnabled = musicHapticsEnabled,
+                    musicHapticsSupported = musicHapticsSupported,
                     allFolders = allDiscoveredFolders,
                     excludedFolders = excludedFolders,
                     duplicateGroups = duplicateGroups,
@@ -1052,6 +1133,11 @@ fun MusicGalleryApp(
                     onToggleShakeToSkip = { enabled ->
                         shakeToSkipEnabled = enabled
                         sessionStore.setShakeToSkipEnabled(enabled)
+                    },
+                    onToggleMusicHaptics = { enabled ->
+                        musicHapticsEnabled = enabled
+                        sessionStore.setMusicHapticsEnabled(enabled)
+                        controller.setMusicHapticsEnabled(enabled)
                     },
                     onToggleFolderExcluded = libraryViewModel::toggleFolderExcluded,
                     onCleanUnknownMetadata = {

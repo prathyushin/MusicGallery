@@ -15,6 +15,12 @@ data class LyricsLookupResult(
     val source: String
 )
 
+data class LyricsSearchHit(
+    val track: Track,
+    val matchedLine: String,
+    val timestampMs: Long
+)
+
 object LyricsRepository {
 
     suspend fun loadLyrics(context: Context, track: Track, allowOnline: Boolean = true): LyricsLookupResult =
@@ -47,6 +53,35 @@ object LyricsRepository {
 
             LyricsLookupResult(emptyList(), "None")
         }
+
+    suspend fun searchOfflineLyrics(
+        context: Context,
+        query: String,
+        tracks: List<Track>,
+        limit: Int = 15
+    ): List<LyricsSearchHit> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 3) return@withContext emptyList()
+        val hits = mutableListOf<LyricsSearchHit>()
+        val cacheDir = File(context.filesDir, "lyrics")
+        for (track in tracks) {
+            if (hits.size >= limit) break
+            val local = LyricsParser.loadLocalLrc(track.filePath)
+            val lines = if (local.isNotEmpty()) {
+                local
+            } else {
+                val cf = File(cacheDir, "${track.id}.lrc")
+                if (cf.exists() && cf.length() > 0L) {
+                    runCatching { parseLrcOrPlain(cf.readText(), track.durationMs) }.getOrDefault(emptyList())
+                } else emptyList()
+            }
+            val match = lines.firstOrNull { it.text.contains(clean, ignoreCase = true) }
+            if (match != null) {
+                hits += LyricsSearchHit(track = track, matchedLine = match.text, timestampMs = match.timestampMs)
+            }
+        }
+        hits
+    }
 
     private fun cacheFileFor(context: Context, trackId: Long): File {
         val dir = File(context.filesDir, "lyrics").apply { mkdirs() }

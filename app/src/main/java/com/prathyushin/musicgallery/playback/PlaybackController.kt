@@ -30,6 +30,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
+enum class ShuffleMode {
+    OFF,
+    SHUFFLE,
+    SMART_SHUFFLE
+}
+
 class PlaybackController(
     context: Context,
     private val onTrackStarted: (Long) -> Unit = {}
@@ -65,6 +71,12 @@ class PlaybackController(
 
     private val _shuffleEnabled = MutableStateFlow(false)
     val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _shuffleMode = MutableStateFlow(ShuffleMode.OFF)
+    val shuffleMode: StateFlow<ShuffleMode> = _shuffleMode.asStateFlow()
+
+    private val _sleepSongsRemaining = MutableStateFlow<Int?>(null)
+    val sleepSongsRemaining: StateFlow<Int?> = _sleepSongsRemaining.asStateFlow()
 
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
@@ -115,6 +127,16 @@ class PlaybackController(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             _currentMediaId.value = mediaItem?.mediaId
             _abLoop.value = null to null
+            val remainingSongs = _sleepSongsRemaining.value
+            if (remainingSongs != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                val nextCount = remainingSongs - 1
+                if (nextCount <= 0) {
+                    _sleepSongsRemaining.value = null
+                    controller?.pause()
+                } else {
+                    _sleepSongsRemaining.value = nextCount
+                }
+            }
             syncSnapshot()
             mediaItem?.mediaId?.toLongOrNull()?.let(onTrackStarted)
         }
@@ -522,6 +544,46 @@ class PlaybackController(
         })
     }
 
+    fun setMusicHapticsEnabled(enabled: Boolean) {
+        sendCommand(MusicPlaybackService.CMD_SET_MUSIC_HAPTICS, Bundle().apply {
+            putBoolean(MusicPlaybackService.ARG_ENABLED, enabled)
+        })
+    }
+
+    fun cycleShuffleMode(onSmartShuffleEnabled: (() -> Unit)? = null) {
+        val next = when (_shuffleMode.value) {
+            ShuffleMode.OFF -> ShuffleMode.SHUFFLE
+            ShuffleMode.SHUFFLE -> ShuffleMode.SMART_SHUFFLE
+            ShuffleMode.SMART_SHUFFLE -> ShuffleMode.OFF
+        }
+        _shuffleMode.value = next
+        val isShuffled = next != ShuffleMode.OFF
+        _shuffleEnabled.value = isShuffled
+        enqueueOrRun {
+            controller?.shuffleModeEnabled = isShuffled
+        }
+        if (next == ShuffleMode.SMART_SHUFFLE) {
+            onSmartShuffleEnabled?.invoke()
+        }
+    }
+
+    fun clearUpcomingQueue() {
+        enqueueOrRun {
+            val c = controller ?: return@enqueueOrRun
+            val currentIdx = c.currentMediaItemIndex
+            val count = c.mediaItemCount
+            if (currentIdx >= 0 && count > currentIdx + 1) {
+                c.removeMediaItems(currentIdx + 1, count)
+                syncSnapshot()
+            }
+        }
+    }
+
+    fun setSleepAfterSongs(songs: Int) {
+        cancelSleepTimer()
+        _sleepSongsRemaining.value = songs.coerceAtLeast(1)
+    }
+
     fun setCrossfadeSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 12)
         _audioEffects.value = _audioEffects.value.copy(crossfadeSeconds = clamped)
@@ -540,6 +602,7 @@ class PlaybackController(
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _sleepTimerRemainingMs.value = null
+        _sleepSongsRemaining.value = null
         enqueueOrRun { controller?.volume = 1.0f }
     }
 

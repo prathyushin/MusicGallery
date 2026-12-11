@@ -3,7 +3,20 @@ package com.prathyushin.musicgallery.ui.components
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,15 +131,99 @@ fun TrackRow(
     onInspectTrack: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    val swipeThresholdPx = 110f
+    var triggeredDetent by remember { mutableStateOf(false) }
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (dragOffset.value > 12f && onAddToQueue != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(LiquidColors.Accent.copy(alpha = 0.22f))
+                    .padding(start = 18.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.QueueMusic, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Queue", color = LiquidColors.Accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else if (dragOffset.value < -12f && onToggleFavorite != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(LiquidColors.CrimsonGlow.copy(alpha = 0.24f))
+                    .padding(end = 18.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (isFavorite) "Unlike" else "Like",
+                        color = LiquidColors.CrimsonGlow,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.Favorite, null, tint = LiquidColors.CrimsonGlow, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (dragOffset.value != 0f) LiquidColors.Background.copy(alpha = 0.94f) else Color.Transparent)
+                .pointerInput(onAddToQueue, onToggleFavorite) {
+                    if (onAddToQueue == null && onToggleFavorite == null) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val finalX = dragOffset.value
+                            if (finalX >= swipeThresholdPx && onAddToQueue != null) {
+                                onAddToQueue()
+                            } else if (finalX <= -swipeThresholdPx && onToggleFavorite != null) {
+                                onToggleFavorite()
+                            }
+                            triggeredDetent = false
+                            scope.launch {
+                                dragOffset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            triggeredDetent = false
+                            scope.launch { dragOffset.animateTo(0f) }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            val minX = if (onToggleFavorite != null) -160f else 0f
+                            val maxX = if (onAddToQueue != null) 160f else 0f
+                            val next = (dragOffset.value + dragAmount * 0.72f).coerceIn(minX, maxX)
+                            scope.launch { dragOffset.snapTo(next) }
+                            val crossed = next >= swipeThresholdPx || next <= -swipeThresholdPx
+                            if (crossed && !triggeredDetent) {
+                                triggeredDetent = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (!crossed) {
+                                triggeredDetent = false
+                            }
+                        }
+                    )
+                }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         TrackArtwork(track = track, size = 54.dp, cornerRadius = 14.dp)
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text(
@@ -239,6 +336,7 @@ fun SectionHeader(
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
     }
 }
 

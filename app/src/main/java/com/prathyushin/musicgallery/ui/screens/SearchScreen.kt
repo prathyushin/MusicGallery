@@ -23,7 +23,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.prathyushin.musicgallery.data.LyricsRepository
+import com.prathyushin.musicgallery.data.LyricsSearchHit
+import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.formatDuration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -46,8 +61,18 @@ fun SearchScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
+    onPlayTrackAtTimestamp: ((Track, Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var lyricHits by remember { mutableStateOf<List<LyricsSearchHit>>(emptyList()) }
+
+    LaunchedEffect(query, tracks) {
+        lyricHits = if (query.trim().length >= 3) {
+            LyricsRepository.searchOfflineLyrics(context, query, tracks)
+        } else emptyList()
+    }
+
     val results = remember(query, tracks) {
         if (query.isBlank()) emptyList()
         else tracks.filter {
@@ -80,7 +105,7 @@ fun SearchScreen(
                     }
                 }
             },
-            placeholder = { Text("Songs, artists, albums or folders") }
+            placeholder = { Text("Songs, artists, albums, folders or lyrics") }
         )
         Spacer(Modifier.height(16.dp))
 
@@ -92,7 +117,7 @@ fun SearchScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            results.isEmpty() -> {
+            results.isEmpty() && lyricHits.isEmpty() -> {
                 Box(Modifier.fillMaxWidth().padding(vertical = 72.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.SearchOff, null, tint = LiquidColors.TextSecondary, modifier = Modifier.size(44.dp))
@@ -106,6 +131,56 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
+                    if (lyricHits.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "MATCHED IN LYRICS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.Accent,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+                            )
+                        }
+                        itemsIndexed(lyricHits, key = { idx, h -> "lyric_${h.track.id}_$idx" }) { _, hit ->
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        if (onPlayTrackAtTimestamp != null) {
+                                            onPlayTrackAtTimestamp(hit.track, hit.timestampMs)
+                                        } else {
+                                            onPlayTracks(listOf(hit.track), 0)
+                                        }
+                                    },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Lyrics, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "“${hit.matchedLine}”",
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${hit.track.title} · ${hit.track.artist} · ${formatDuration(hit.timestampMs)}",
+                                            color = LiquidColors.TextSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(results, key = { _, t -> t.id }) { index, track ->
                         TrackRow(
                             track = track,

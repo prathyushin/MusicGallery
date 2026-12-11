@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.radio.CuratedMix
+import com.prathyushin.musicgallery.radio.DaylistMix
 import com.prathyushin.musicgallery.radio.MusicMood
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
@@ -59,6 +62,9 @@ fun HomeScreen(
     recentlyPlayed: List<Track> = emptyList(),
     weatherMix: CuratedMix? = null,
     habitMix: CuratedMix? = null,
+    daylistMix: DaylistMix? = null,
+    lastCollection: Pair<String, String>? = null,
+    onResumeLastCollection: (() -> Unit)? = null,
     rediscoverMix: CuratedMix? = null,
     deepCutsMix: CuratedMix? = null,
     constellationMix: CuratedMix? = null,
@@ -121,6 +127,101 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = LiquidColors.TextSecondary
             )
+        }
+
+        if (lastCollection != null && onResumeLastCollection != null) {
+            item {
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onResumeLastCollection),
+                    shape = RoundedCornerShape(20.dp),
+                    opticalRefraction = true
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "CONTINUE WHERE YOU LEFT OFF",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                color = accentColor
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = lastCollection.first,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (lastCollection.second.isNotBlank()) {
+                                Text(
+                                    text = lastCollection.second,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, "Resume", tint = LiquidColors.Background, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (daylistMix != null && daylistMix.tracks.isNotEmpty()) {
+            item {
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
+                    shape = RoundedCornerShape(24.dp),
+                    tint = accentColor.copy(alpha = 0.14f),
+                    opticalRefraction = true
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 62.dp, cornerRadius = 16.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp),
+                                color = accentColor
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = daylistMix.title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (tracks.isEmpty()) {

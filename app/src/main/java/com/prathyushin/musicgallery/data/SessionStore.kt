@@ -174,6 +174,36 @@ class SessionStore(context: Context) {
 
     fun isShakeToSkipEnabled(): Boolean = prefs.getBoolean(KEY_SHAKE_SKIP, false)
 
+    fun setMusicHapticsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MUSIC_HAPTICS, enabled).apply()
+    }
+
+    fun isMusicHapticsEnabled(): Boolean = prefs.getBoolean(KEY_MUSIC_HAPTICS, false)
+
+    fun getExcludedTasteTitles(): Set<String> =
+        prefs.getStringSet(KEY_EXCLUDED_TASTE, emptySet()).orEmpty().toSet()
+
+    fun toggleExcludedTasteTitle(title: String): Set<String> {
+        val current = getExcludedTasteTitles().toMutableSet()
+        if (!current.add(title)) current.remove(title)
+        prefs.edit().putStringSet(KEY_EXCLUDED_TASTE, current).apply()
+        return current
+    }
+
+    fun saveLastCollection(title: String, subtitle: String) {
+        if (title.isBlank()) return
+        prefs.edit()
+            .putString(KEY_LAST_COLLECTION_TITLE, title)
+            .putString(KEY_LAST_COLLECTION_SUBTITLE, subtitle)
+            .apply()
+    }
+
+    fun getLastCollection(): Pair<String, String>? {
+        val t = prefs.getString(KEY_LAST_COLLECTION_TITLE, null)?.takeIf { it.isNotBlank() } ?: return null
+        val s = prefs.getString(KEY_LAST_COLLECTION_SUBTITLE, "").orEmpty()
+        return t to s
+    }
+
     fun saveAppMode(mode: String) {
         prefs.edit().putString(KEY_APP_MODE, mode).apply()
     }

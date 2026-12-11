@@ -32,7 +32,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.graphics.Path
+import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.playback.ShuffleMode
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Loop
@@ -133,8 +147,10 @@ fun NowPlayingScreen(
     playbackSpeed: Float = 1.0f,
     abLoop: Pair<Long?, Long?> = null to null,
     shuffleEnabled: Boolean,
+    shuffleMode: ShuffleMode = if (shuffleEnabled) ShuffleMode.SHUFFLE else ShuffleMode.OFF,
     repeatMode: Int,
     sleepTimerRemainingMs: Long?,
+    sleepSongsRemaining: Int? = null,
     isFavorite: Boolean,
     palette: ArtworkPalette,
     customization: AppCustomization = AppCustomization(),
@@ -163,7 +179,12 @@ fun NowPlayingScreen(
     onToggleAbLoop: () -> Unit = {},
     onClearAbLoop: () -> Unit = {},
     onSetSleepTimer: (Int) -> Unit,
-    onCancelSleepTimer: () -> Unit
+    onSetSleepAfterSongs: (Int) -> Unit = {},
+    onCancelSleepTimer: () -> Unit,
+    onSaveQueueAsPlaylist: ((String, List<Long>) -> Unit)? = null,
+    onClearUpcomingQueue: (() -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null
 ) {
     if (queueTracks.isEmpty()) return
 
@@ -178,6 +199,18 @@ fun NowPlayingScreen(
     var lyricsLoading by remember(track.id) { mutableStateOf(false) }
     var lyricOffsetMs by remember(track.id) { mutableStateOf(0L) }
     var carMode by remember { mutableStateOf(false) }
+    var songNotes by remember(track.id) { mutableStateOf<List<MusicGalleryDatabase.SongNote>>(emptyList()) }
+    var showPinNoteDialog by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf("") }
+    var showSaveQueueDialog by remember { mutableStateOf(false) }
+    var queuePlaylistDraft by remember { mutableStateOf("") }
+
+    LaunchedEffect(track.id) {
+        songNotes = withContext(Dispatchers.IO) {
+            val db = MusicGalleryDatabase(context.applicationContext)
+            try { db.getSongNotes(track.id) } finally { db.close() }
+        }
+    }
     val uiScope = rememberCoroutineScope()
 
     val effectiveDuration = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
@@ -409,12 +442,40 @@ fun NowPlayingScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "${track.artist} · ${track.album}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LiquidColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (onOpenArtist != null) palette.accent.copy(alpha = 0.92f) else LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .let { m -> if (onOpenArtist != null) m.clickable { onOpenArtist(track.artist) } else m }
+                        )
+                        Text(
+                            text = " · ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LiquidColors.TextSecondary
+                        )
+                        Text(
+                            text = track.album,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .let { m -> if (onOpenAlbum != null) m.clickable { onOpenAlbum(track.album) } else m }
+                        )
+                    }
+                }
+                IconButton(onClick = { showPinNoteDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.BookmarkAdd,
+                        contentDescription = "Pin memory note at timestamp",
+                        tint = if (songNotes.isNotEmpty()) palette.accent else LiquidColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 IconButton(onClick = onToggleFavorite) {
@@ -429,29 +490,101 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            if (customization.scrubberStyle == ScrubberStyle.WAVEFORM) {
-                WaveformScrubber(
-                    trackId = track.id,
-                    progress = progress,
-                    activeColor = palette.accent,
-                    onSeekFraction = { fraction ->
-                        onSeekTo((fraction * effectiveDuration).toLong())
-                    },
+            val activeNote = remember(songNotes, positionMs) {
+                songNotes.firstOrNull { kotlin.math.abs(it.timestampMs - positionMs) <= 4_500L }
+            }
+            if (activeNote != null) {
+                LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
-                )
-            } else {
-                Slider(
-                    value = progress,
-                    onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                        .padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    tint = palette.accent.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "✦ ${formatDuration(activeNote.timestampMs)} · ${activeNote.note}",
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            } else if (lyrics.isNotEmpty()) {
+                val previewPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
+                val previewIdx = lyrics.indexOfLast { it.timestampMs <= previewPos }.coerceAtLeast(0)
+                val currentLine = lyrics.getOrNull(previewIdx)?.text.orEmpty()
+                val nextLine = lyrics.getOrNull(previewIdx + 1)?.text.orEmpty()
+                if (currentLine.isNotBlank()) {
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clickable { activeSheet = PlayerSheet.LYRICS },
+                        shape = RoundedCornerShape(16.dp),
+                        tint = Color(0x6614141A)
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Text(
+                                text = currentLine,
+                                color = palette.accent,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (nextLine.isNotBlank()) {
+                                Text(
+                                    text = nextLine,
+                                    color = LiquidColors.TextSecondary.copy(alpha = 0.72f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            when (customization.scrubberStyle) {
+                ScrubberStyle.WAVEFORM -> {
+                    WaveformScrubber(
+                        trackId = track.id,
+                        progress = progress,
+                        activeColor = palette.accent,
+                        onSeekFraction = { fraction ->
+                            onSeekTo((fraction * effectiveDuration).toLong())
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    )
+                }
+                ScrubberStyle.WAVY -> {
+                    ExpressiveWavyScrubber(
+                        progress = progress,
+                        playing = playing,
+                        activeColor = palette.accent,
+                        onSeekFraction = { fraction ->
+                            onSeekTo((fraction * effectiveDuration).toLong())
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                    )
+                }
+                ScrubberStyle.SMOOTH_BAR -> {
+                    Slider(
+                        value = progress,
+                        onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             Row(
@@ -477,11 +610,17 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onToggleShuffle) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (shuffleEnabled) palette.accent else LiquidColors.TextSecondary
-                        )
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = if (shuffleMode == ShuffleMode.SMART_SHUFFLE) Icons.Rounded.AutoAwesome else Icons.Rounded.Shuffle,
+                                contentDescription = when (shuffleMode) {
+                                    ShuffleMode.OFF -> "Shuffle off"
+                                    ShuffleMode.SHUFFLE -> "Shuffle on"
+                                    ShuffleMode.SMART_SHUFFLE -> "Smart Shuffle on"
+                                },
+                                tint = if (shuffleMode != ShuffleMode.OFF) palette.accent else LiquidColors.TextSecondary
+                            )
+                        }
                     }
                     IconButton(onClick = onPrevious) {
                         Icon(
@@ -679,11 +818,38 @@ fun NowPlayingScreen(
             containerColor = Color(0xFF141419)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(
-                    text = "Up Next",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = LiquidColors.TextPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Up Next (${queueTracks.size})",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (onSaveQueueAsPlaylist != null && queueTracks.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    queuePlaylistDraft = "${track.title} Queue"
+                                    showSaveQueueDialog = true
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlaylistAdd, "Save queue as playlist", tint = palette.accent)
+                            }
+                        }
+                        if (onClearUpcomingQueue != null && queueTracks.size > 1) {
+                            IconButton(
+                                onClick = onClearUpcomingQueue,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteSweep, "Clear upcoming queue", tint = LiquidColors.TextSecondary)
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().height(420.dp),
@@ -979,7 +1145,25 @@ fun NowPlayingScreen(
                             Text("$mins minutes", modifier = Modifier.fillMaxWidth())
                         }
                     }
-                    if (sleepTimerRemainingMs != null) {
+                    Text(
+                        text = "Or stop after songs",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextSecondary,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 3, 5).forEach { count ->
+                            TextButton(
+                                onClick = {
+                                    onSetSleepAfterSongs(count)
+                                    showTimerDialog = false
+                                }
+                            ) {
+                                Text("$count ${if (count == 1) "song" else "songs"}")
+                            }
+                        }
+                    }
+                    if (sleepTimerRemainingMs != null || sleepSongsRemaining != null) {
                         TextButton(
                             onClick = {
                                 onCancelSleepTimer()
@@ -987,7 +1171,10 @@ fun NowPlayingScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Cancel timer", color = LiquidColors.CrimsonGlow, modifier = Modifier.fillMaxWidth())
+                            val label = if (sleepSongsRemaining != null) {
+                                "Cancel ($sleepSongsRemaining songs left)"
+                            } else "Cancel timer"
+                            Text(label, color = LiquidColors.CrimsonGlow, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -996,6 +1183,146 @@ fun NowPlayingScreen(
                 TextButton(onClick = { showTimerDialog = false }) { Text("Close") }
             }
         )
+    }
+
+    if (showPinNoteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinNoteDialog = false },
+            title = { Text("Pin Song Memory (${formatDuration(positionMs)})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = noteDraft,
+                        onValueChange = { noteDraft = it },
+                        placeholder = { Text("e.g., Wait for the guitar solo…") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (songNotes.isNotEmpty()) {
+                        Text(
+                            text = "${songNotes.size} saved moment(s) on this track",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val textToSave = noteDraft.trim()
+                        if (textToSave.isNotEmpty()) {
+                            val ts = positionMs
+                            uiScope.launch {
+                                val updated = withContext(Dispatchers.IO) {
+                                    val db = MusicGalleryDatabase(context.applicationContext)
+                                    try {
+                                        db.addSongNote(track.id, ts, textToSave)
+                                        db.getSongNotes(track.id)
+                                    } finally {
+                                        db.close()
+                                    }
+                                }
+                                songNotes = updated
+                            }
+                            noteDraft = ""
+                        }
+                        showPinNoteDialog = false
+                    }
+                ) { Text("Pin Moment") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinNoteDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showSaveQueueDialog && onSaveQueueAsPlaylist != null) {
+        AlertDialog(
+            onDismissRequest = { showSaveQueueDialog = false },
+            title = { Text("Save Queue as Playlist") },
+            text = {
+                OutlinedTextField(
+                    value = queuePlaylistDraft,
+                    onValueChange = { queuePlaylistDraft = it },
+                    placeholder = { Text("Playlist name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = queuePlaylistDraft.trim().ifBlank { "${track.title} Queue" }
+                        onSaveQueueAsPlaylist(clean, queueTracks.map { it.id })
+                        showSaveQueueDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveQueueDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ExpressiveWavyScrubber(
+    progress: Float,
+    playing: Boolean,
+    activeColor: Color,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "wavyScrubber")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * kotlin.math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+        label = "wavePhase"
+    )
+    val amplitude = if (playing) 5.5f else 0.6f
+    Canvas(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    onSeekFraction((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    onSeekFraction((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                }
+            }
+    ) {
+        val midY = size.height / 2f
+        val splitX = size.width * progress.coerceIn(0f, 1f)
+        val activePath = Path()
+        val stepPx = 4f
+        var x = 0f
+        var started = false
+        while (x <= splitX) {
+            val y = midY + sin((x * 0.055f) - phase) * amplitude
+            if (!started) { activePath.moveTo(x, y); started = true } else { activePath.lineTo(x, y) }
+            x += stepPx
+        }
+        drawLine(
+            color = Color.White.copy(alpha = 0.20f),
+            start = Offset(splitX, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = 4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        if (started) {
+            drawPath(
+                path = activePath,
+                color = activeColor,
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        drawCircle(color = activeColor, radius = 7.dp.toPx(), center = Offset(splitX, midY))
     }
 }
 
