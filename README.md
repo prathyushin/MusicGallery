@@ -9,7 +9,7 @@
   <p><strong>An offline-first Liquid Glass music player, tactile sound playground, and audiobook/podcast studio for Android — zero accounts, zero ads, zero cloud lock-in.</strong></p>
 
   <p>
-    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0">
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0">
       <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?style=for-the-badge&color=0A84FF&label=Release" />
     </a>
     <a href="https://github.com/prathyushin/MusicGallery/releases">
@@ -20,7 +20,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0"><strong>Download v6.0.0 APK</strong></a> ·
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0"><strong>Download v6.0.0 APK</strong></a> ·
     <a href="#highlights">Highlights</a> ·
     <a href="#features">Full Feature Set</a> ·
     <a href="#architecture">Architecture</a> ·
@@ -52,7 +52,7 @@ Music Gallery v6.0.0 is built for listeners who own their audio libraries and wa
 
 ## Installation
 
-1. Open the [**Music Gallery v6.0.0 Release**](https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0) page.
+1. Open the [**Music Gallery v6.0.0 Release**](https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0) page.
 2. Download **`MusicGallery-v6.0.0.apk`** (~5.4 MB, Android 9–17).
 3. Install the APK on your device and grant local audio permission (`READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`) to index your library.
 
@@ -71,7 +71,7 @@ Music Gallery v6.0.0 is built for listeners who own their audio libraries and wa
 ```bash
 git clone https://github.com/prathyushin/MusicGallery.git
 cd MusicGallery
-git checkout v6.0.0
+git checkout 6.0.0
 
 # Run full unit test suite (14 suites, 51 tests)
 gradle --no-daemon testDebugUnitTest
