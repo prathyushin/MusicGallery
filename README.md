@@ -5,115 +5,83 @@
     <img alt="Music Gallery" src="assets/logo-light.png" width="320">
   </picture>
 
-  <p><strong>An offline-first Android music player and podcast studio built with Jetpack Compose and Media3.</strong></p>
+  <h1>Music Gallery v6.0.0</h1>
+  <p><strong>An offline-first Liquid Glass music player, tactile sound playground, and audiobook/podcast studio for Android — zero accounts, zero ads, zero cloud lock-in.</strong></p>
 
   <p>
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0">
+      <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?style=for-the-badge&color=0A84FF&label=Release" />
+    </a>
     <a href="https://github.com/prathyushin/MusicGallery/releases">
       <img alt="GitHub All Releases Downloads" src="https://img.shields.io/github/downloads/prathyushin/MusicGallery/total?style=for-the-badge&color=1DB954&label=Downloads" />
     </a>
-    <a href="https://github.com/prathyushin/MusicGallery/releases/latest">
-      <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?include_prereleases&style=for-the-badge&color=0A84FF&label=Release" />
-    </a>
-    <img alt="Build Status" src="https://img.shields.io/badge/Status-Building%20Now-F59E0B?style=for-the-badge" />
+    <img alt="Android" src="https://img.shields.io/badge/Android-9%20to%2017%20(API%2028–37)-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
+    <img alt="APK Size" src="https://img.shields.io/badge/Release%20APK-~5.4%20MB-A855F7?style=for-the-badge" />
   </p>
 
   <p>
-    <a href="#features">Features</a> ·
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0"><strong>Download v6.0.0 APK</strong></a> ·
+    <a href="#highlights">Highlights</a> ·
+    <a href="#features">Full Feature Set</a> ·
     <a href="#architecture">Architecture</a> ·
-    <a href="#build-from-source">Build</a> ·
-    <a href="#roadmap">Roadmap</a>
+    <a href="#build-from-source">Build from Source</a>
   </p>
 </div>
 
 ---
 
-> **🚧 Building Right Now — V6.0 In Progress**
->
-> Music Gallery V6.0 (`v6.0-liquid-glass`) is currently in active development and being built right now. Please stay tuned—full release notes, screenshots, and the official APK will be published on the [Releases](https://github.com/prathyushin/MusicGallery/releases) page once this build is ready!
+Music Gallery v6.0.0 is built for listeners who own their audio libraries and want flagship craft without subscriptions or tracking. Everything — acoustic analysis, smart offline radio, 4-stem remixing, ear-calibrated EQ, `.m4b` audiobooks, living atmospheric physics, and LAN multi-device sync — runs 100% locally in a ~5.4 MB R8-optimized APK.
 
-Music Gallery is designed for listeners who keep their own audio libraries and want a fast, tactile player without accounts, ads, or cloud lock-in. It combines a Liquid Glass interface with an on-device audio engine, adaptive listening algorithms, a separate editorial Podcast Studio, and a full Yearly Wrap-Up—all running locally on Android 9+.
+## Highlights
 
-> **Active Branch:** `v6.0-liquid-glass` · **Min SDK:** Android 9 (API 28) · **Target SDK:** API 37
+- **Optical Liquid Glass & Living Atmosphere:** Refractive frosted surfaces with real-time `ArtworkPalette` extraction, circadian lighting (Golden Hour caustics, Midnight Fireflies, Dawn Mist dew), gyroscope-tilted Monsoon rain droplets, Lunar Phase & Eclipse Corona astronomy, and regional festival micro-atmospheres (Onam Pookkalam, Diwali Diya Embers, Holi Pigment Bloom, NYE Bokeh, tappable Anniversary Prisms).
+- **Designer's Playground & Tactile Hardware Skins:** Transparent Cassette Deck (real tape-thickness transfer), Iridescent CD/MiniDisc jewel case (gyro diffraction), Tactile Click-Wheel (DAP rotary haptics), Analog Twin-Needle VU & CRT Oscilloscope, Modular drag-and-drop Now Playing stack, Zen Gallery Mode, Glass Lab live tuning sliders, Kinetic Lyrics, 8 dynamic launcher icons, and One-Tap UI Profiles.
+- **Tactile Sound Playground & Audiophile DSP:** 4-Stem Live Remix Deck + XY Liquid Glass FX Pad with 16-bit `.wav` mix export, 2D binaural draggable Spatial Ambient Orb Stage, Personalized Left/Right Ear-Calibration EQ, pure-Kotlin `.wav` Impulse Response convolution reverb, USB/BT MIDI controller mapping, and 10-band EQ with Bass Boost, Virtualizer, Skip Silence, and Music Haptics.
+- **Android 17 & Cross-Device Offline Ecosystem:** Native Spatial Audio + 3D Head-Tracking soundstage, Bluetooth LE Audio Auracast Silent Disco (QR & NFC join), Android 17 AppFunctions (`musicgallery://action/...`) hands-free routines, Foldable Tabletop adaptive layouts, Zero-Cloud LAN Sync & Handoff (mDNS), Multi-Device LAN Speaker Mesh (NTP clock sync), and Compose Multiplatform Desktop Companion protocol.
+- **Dual-Space Podcast & `.m4b` Audiobook Studio:** Dedicated Podcast & Audiobook space with `.m4b` auto-detection, smart chapters, 3–8 second Smart Rewind-on-Resume, timestamped quote highlights, and offline "Catch Me Up" chapter recaps.
 
 ## Features
 
-### Interface & Personalization
-- **Liquid Glass UI:** Translucent frosted surfaces, specular highlights, floating pill navigation, and real-time artwork color extraction (`androidx.palette`).
-- **Deep Customization:** Switch between Dynamic or preset accents, card corner radii, Now Playing artwork layouts, waveform/minimal scrubbers, and toggleable Home Screen sections.
-- **Seasonal & Regional Atmosphere:** Subtle ambient weather effects (winter snow, Christmas glow, summer sun, spring bloom, autumn leaves) with optional regional calendar support (including India/Kerala monsoon and festival seasons).
-- **Home Screen Widgets:** Three native widgets—Compact Pill (`4×1`), Glass Card (`4×2`), and Minimal Tile (`2×2`).
+### Playback & Library Intelligence
+- **Media3 / ExoPlayer Core:** Gapless playback, configurable crossfade, volume normalization, Skip Silence, speed/pitch controls, song-count & timed sleep timers, headset auto-resume, and shake-to-skip.
+- **One-Tap Large Folder Playlist Import:** Pick any folder on device storage to automatically import all audio tracks into a named playlist, plus Smart Energy-Arc Reorder and `.m3u8` export.
+- **Offline Smart Radio & Adaptive Mixes:** On-device acoustic energy/RMS indexing powering *Daylist*, *Similar Tracks*, *Moods & Vibes*, *Rediscover*, *Deep Cuts*, *Energy Flow*, *Constellation*, *Weather Mix*, *Surprise Me*, and *Crate Rush* discovery.
+- **Library Hygiene & Backups:** Duplicate detector, folder exclusion manager, unknown-tag cleaner, JSON library/playlist/settings backup & restore, local `.mp4`/`.webm` video canvas sidecars, and opt-in offline ListenBrainz/Last.fm scrobble queue.
+- **Yearly Wrap-Up, Monthly Recaps & Listening Streaks:** Complete offline listening analytics, streaks, badges, and shareable Taste Blend cards.
+- **Native Home Screen Widgets:** Compact Pill (`4×1`), Glass Card (`4×2`), and Minimal Tile (`2×2`).
 
-### Offline Smart-Queue & Discovery
-- **Start Radio from Any Song:** Ranks your local library using a pure, deterministic queue ranker that enforces artist diversity (max 1 track per artist in any 5-track window), applies time-decayed play history, and reacts to early skips (`<10s`) for the rest of the session.
-- **Content-Fingerprinted Indexing:** Tracks are keyed by a partial SHA-256 content fingerprint + file size rather than file path alone, keeping playback history intact if files are moved or renamed. Non-music clips (ringtones, voice notes, call recordings, `<45s` or `>20m`) are filtered automatically.
-- **Background Acoustic Analysis:** A battery-friendly `WorkManager` job decodes three short 10-second slices per track via `MediaExtractor` and `MediaCodec` (skipping silence) to compute RMS loudness and energy without decoding full files.
-- **Moods, Weather & Habit Mixes:** Auto-generated offline mixes across 8 moods (*Happy, Chill, Energetic, Workout, Hip-Hop, Focus, Late Night, Melancholy*), Weather-Matched Mixes, Time-of-Day Habit Mixes, and *Rediscover Gems*.
+## Installation
 
-### Recaps & Yearly Wrap-Up
-- **Weekly & Monthly Recaps:** Track minutes listened, active days, unique artists, Top Artists, and On Repeat songs with a month-by-month switcher.
-- **Interactive Yearly Wrap-Up:** A 7-slide animated recap featuring a 12-month bar chart, longest listening streak, `#1` song reveal, Top 5 songs/artists/albums, measured acoustic signature (`energy` and `dBFS`), and a `1080×1920` shareable PNG poster.
-
-### Audio Engine & Library
-- **Media3 Playback Service:** Dedicated `MediaSessionService` + `ExoPlayer` with gapless playback, wake lock, noisy-audio handling, persistent session restore, and custom system media notification actions (`Favorite` and `Repeat`).
-- **Built-in Audio Effects:** 5-band Equalizer with presets, Bass Boost, 3D Virtualizer, and configurable Crossfade.
-- **Audio Inspector & Tag Overrides:** Inspect codec, bitrate, sample rate, and file details, and save local metadata overrides (title, artist, album, year) in SQLite.
-- **Synchronized Lyrics:** Automatic local `.lrc` parsing and live line highlighting in Now Playing.
-
-### Podcast Studio
-- **Separate Editorial Space:** A dedicated light-surface Podcast Studio built inside the app with its own mode switcher, independent episode progress tracking, and variable playback speeds.
-
-## Tech Stack
-
-| Layer | Technology |
-| :--- | :--- |
-| Language | Kotlin `2.2.20`, Coroutines |
-| UI | Jetpack Compose (BOM `2026.08.00`), Material 3, Coil |
-| Playback | AndroidX Media3 (`ExoPlayer`, `MediaSessionService`) `1.11.0` |
-| Persistence | Local SQLite (`MusicGalleryDatabase`, `SmartQueueDatabase`), SharedPreferences |
-| Background Work | AndroidX WorkManager `2.10.0`, `MediaExtractor` / `MediaCodec` |
-| Testing | JUnit 4 (`RadioQueueRankerTest`, `RecapEngineTest`, `VibeRecommendationEngineTest`) |
+1. Open the [**Music Gallery v6.0.0 Release**](https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.0) page.
+2. Download **`MusicGallery-v6.0.0.apk`** (~5.4 MB, Android 9–17).
+3. Install the APK on your device and grant local audio permission (`READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`) to index your library.
 
 ## Architecture
 
-```text
-app/src/main/java/com/prathyushin/musicgallery/
-├── data/          # SQLite library DB, RecapEngine, AudioInspector, LyricsParser, SessionStore
-├── library/       # RealLibraryViewModel & MediaStore scanning
-├── model/         # Track, AlbumGroup, ArtistGroup, Playlist, Podcast models
-├── playback/      # MusicPlaybackService, PlaybackController, AudioEffectsEngine
-├── podcast/       # PodcastFeedRepository
-├── radio/         # SmartQueueDatabase, TrackFingerprint, AudioSliceAnalyzer,
-│                  # LibraryIndexWorker, RadioQueueRanker, VibeRecommendationEngine
-├── ui/
-│   ├── components/# LiquidGlass, ArtworkPalette, SeasonalAtmosphere, EqualizerSheet, TrackInfoSheet
-│   └── screens/   # Home, Library, Search, Detail, NowPlaying, Stats, YearlyWrap, PodcastStudio
-└── widget/        # 4x1 Pill, 4x2 Card, and 2x2 Minimal Tile AppWidgetProviders
-```
+| Layer | Stack |
+|---|---|
+| UI & Motion | Jetpack Compose (BOM `2026.08.00`), Material 3, Custom Canvas & Liquid Glass Shaders |
+| Audio & Media | AndroidX Media3 / ExoPlayer `1.11.0`, `AudioTrack` procedural DSP, `Spatializer`, `MediaSessionService` |
+| Persistence | Local SQLite (`MusicGalleryDatabase` v3), `SessionStore`, `.mgtheme` & JSON presets |
+| Platform | Kotlin `2.2.20`, AGP `9.1.1`, Gradle `9.3.1`, `minSdk 28`, `compileSdk 37`, `targetSdk 37` |
+| Ecosystem | Android `NsdManager` mDNS (`_musicgallery._tcp.`), NTP Speaker Mesh sync, `desktop-companion/` spec |
 
 ## Build from Source
 
-Requires Android Studio (or JDK 17 + Android SDK 37).
-
 ```bash
-# Clone the repository
 git clone https://github.com/prathyushin/MusicGallery.git
 cd MusicGallery
+git checkout v6.0.0
 
-# Build debug APK
-./gradlew assembleDebug
+# Run full unit test suite (14 suites, 51 tests)
+gradle --no-daemon testDebugUnitTest
 
-# Run local unit tests (ranker, recap engine, mood/weather algorithms)
-./gradlew testDebugUnitTest
+# Build R8-optimized release APK (~5.4 MB)
+gradle --no-daemon assembleRelease
 ```
-
-## Roadmap
-
-- **V6.0 (Current):** Offline Liquid Glass core, Podcast Studio, EQ/Crossfade, widgets, seasonal atmosphere, Monthly/Yearly Wrap-Up, and v1 Smart-Queue + Vibe Engine.
-- **V6.1:** Drop-in ONNX Runtime Mobile audio embeddings into the existing `embeddings` table (`SmartQueueDatabase`) without changing the schema or ranker API.
-- **V6.2+ (Connected Phase):** Live weather sync for atmospheric mixes, online podcast RSS discovery, and optional metadata/lyrics enrichment.
 
 ---
 
 <div align="center">
-  Built by <strong>Prathyush</strong>
+  <sub>Built by <strong>Prathyush</strong> · Offline-First Android Audio</sub>
 </div>
