@@ -64,7 +64,9 @@ class LibraryIndexWorker(
             val request = OneTimeWorkRequestBuilder<LibraryIndexWorker>()
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+            }
         }
     }
 }

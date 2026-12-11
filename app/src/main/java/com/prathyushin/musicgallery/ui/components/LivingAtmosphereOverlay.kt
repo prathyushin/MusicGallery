@@ -122,9 +122,9 @@ fun LivingAtmosphereOverlay(
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
             if (accel != null) {
-                sm?.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+                runCatching { sm?.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI) }
             }
-            onDispose { sm?.unregisterListener(listener) }
+            onDispose { runCatching { sm?.unregisterListener(listener) } }
         }
     }
 
@@ -193,6 +193,7 @@ fun LivingAtmosphereOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
 
             // 1. Circadian Light Layer
             when (activeCircadian) {
@@ -264,7 +265,7 @@ fun LivingAtmosphereOverlay(
                                     Color.Transparent
                                 ),
                                 center = Offset(cx - r * 0.25f, cy - r * 0.25f),
-                                radius = r
+                                radius = r.coerceAtLeast(1f)
                             ),
                             radius = r,
                             center = Offset(cx, cy)
@@ -326,7 +327,7 @@ fun LivingAtmosphereOverlay(
                             listOf(Color.Transparent, Color(0x38E2E8F0), Color.Transparent)
                         },
                         center = center,
-                        radius = ringRadius * 1.25f
+                        radius = (ringRadius * 1.25f).coerceAtLeast(1f)
                     ),
                     radius = ringRadius * 1.25f,
                     center = center
@@ -375,7 +376,7 @@ fun LivingAtmosphereOverlay(
                             brush = Brush.radialGradient(
                                 colors = listOf(col.copy(alpha = alpha), Color.Transparent),
                                 center = Offset(cx, cy),
-                                radius = w * 0.34f
+                                radius = (w * 0.34f).coerceAtLeast(1f)
                             ),
                             radius = w * 0.34f,
                             center = Offset(cx, cy)

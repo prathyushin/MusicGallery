@@ -139,9 +139,11 @@ fun LiquidGlassContainer(
         boxSize.height > 0
     ) {
         Modifier.graphicsLayer {
-            runtimeShader.setFloatUniform("size", boxSize.width.toFloat(), boxSize.height.toFloat())
-            renderEffect = RenderEffect.createRuntimeShaderEffect(runtimeShader, "composable")
-                .asComposeRenderEffect()
+            renderEffect = runCatching {
+                runtimeShader.setFloatUniform("size", boxSize.width.toFloat(), boxSize.height.toFloat())
+                RenderEffect.createRuntimeShaderEffect(runtimeShader, "composable")
+                    .asComposeRenderEffect()
+            }.getOrNull()
         }
     } else {
         Modifier

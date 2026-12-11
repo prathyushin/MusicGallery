@@ -10,8 +10,8 @@ android {
         applicationId = "com.prathyushin.musicgallery"
         minSdk = 28
         targetSdk = 37
-        versionCode = 60
-        versionName = "6.0.0"
+        versionCode = 61
+        versionName = "6.0.1"
     }
     buildTypes {
         release {
@@ -24,6 +24,17 @@ android {
         }
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            val ts = System.getProperty("javax.net.ssl.trustStore")
+            if (!ts.isNullOrBlank()) {
+                it.systemProperty("javax.net.ssl.trustStore", ts)
+                it.systemProperty("javax.net.ssl.trustStoreType", System.getProperty("javax.net.ssl.trustStoreType") ?: "PKCS12")
+                it.systemProperty("javax.net.ssl.trustStorePassword", System.getProperty("javax.net.ssl.trustStorePassword") ?: "changeit")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -46,5 +57,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

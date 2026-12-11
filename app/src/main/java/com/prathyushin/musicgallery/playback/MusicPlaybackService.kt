@@ -90,7 +90,7 @@ class MusicPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                refreshCustomLayout()
+                runCatching { refreshCustomLayout() }
                 targetTrackVolume = computeNormalizedVolume(mediaItem?.mediaId?.toLongOrNull())
                 fadeInIfNeeded(player)
                 updateHomeWidgets()
@@ -232,7 +232,7 @@ class MusicPlaybackService : MediaSessionService() {
             }
         }
         audioDeviceCallback = deviceCb
-        am?.registerAudioDeviceCallback(deviceCb, mainHandler)
+        runCatching { am?.registerAudioDeviceCallback(deviceCb, mainHandler) }
     }
 
     private fun refreshCustomLayout() {

@@ -162,10 +162,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
         openPlayerFromIntent = intent?.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true
         pendingAppFunctionUri = intent?.dataString?.takeIf { it.startsWith("musicgallery://action/") }
-        requestNeededPermissions()
+        runCatching { requestNeededPermissions() }
         setContent {
             MusicGalleryApp(
                 activity = this,
@@ -226,7 +226,15 @@ fun MusicGalleryApp(
     val context = LocalContext.current
     val sessionStore = remember(activity) { SessionStore(activity.applicationContext) }
     val libraryViewModel = remember(activity) {
-        ViewModelProvider(activity)[RealLibraryViewModel::class.java]
+        ViewModelProvider(
+            activity,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                    return RealLibraryViewModel(activity.application) as T
+                }
+            }
+        )[RealLibraryViewModel::class.java]
     }
     val tracks by libraryViewModel.tracks.collectAsState()
     val albums by libraryViewModel.albums.collectAsState()
@@ -653,7 +661,7 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(Unit) {
-        pendingUpdate = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+        pendingUpdate = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
     }
 
     LaunchedEffect(liveWeatherEnabled, weatherCity) {
@@ -744,7 +752,7 @@ fun MusicGalleryApp(
     }
 
     DisposableEffect(Unit) {
-        systemHardeningMonitor.register()
+        runCatching { systemHardeningMonitor.register() }
         onDispose {
             systemHardeningMonitor.unregister()
             spatialAudioEngine.stopOrientationTracking()

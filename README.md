@@ -5,11 +5,11 @@
     <img alt="Music Gallery" src="assets/logo-light.png" width="320">
   </picture>
 
-  <h1>Music Gallery v6.0.0</h1>
+  <h1>Music Gallery v6.0.1</h1>
   <p><strong>An offline-first Liquid Glass music player, tactile sound playground, and audiobook/podcast studio for Android — zero accounts, zero ads, zero cloud lock-in.</strong></p>
 
   <p>
-    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0">
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.1">
       <img alt="Latest Release" src="https://img.shields.io/github/v/release/prathyushin/MusicGallery?style=for-the-badge&color=0A84FF&label=Release" />
     </a>
     <a href="https://github.com/prathyushin/MusicGallery/releases">
@@ -20,7 +20,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0"><strong>Download v6.0.0 APK</strong></a> ·
+    <a href="https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.1"><strong>Download v6.0.1 APK</strong></a> ·
     <a href="#highlights">Highlights</a> ·
     <a href="#features">Full Feature Set</a> ·
     <a href="#architecture">Architecture</a> ·
@@ -30,7 +30,7 @@
 
 ---
 
-Music Gallery v6.0.0 is built for listeners who own their audio libraries and want flagship craft without subscriptions or tracking. Everything — acoustic analysis, smart offline radio, 4-stem remixing, ear-calibrated EQ, `.m4b` audiobooks, living atmospheric physics, and LAN multi-device sync — runs 100% locally in a ~5.4 MB R8-optimized APK.
+Music Gallery v6.0.1 is built for listeners who own their audio libraries and want flagship craft without subscriptions or tracking. Everything — acoustic analysis, smart offline radio, 4-stem remixing, ear-calibrated EQ, `.m4b` audiobooks, living atmospheric physics, and LAN multi-device sync — runs 100% locally in a ~5.4 MB R8-optimized APK.
 
 ## Highlights
 
@@ -52,8 +52,8 @@ Music Gallery v6.0.0 is built for listeners who own their audio libraries and wa
 
 ## Installation
 
-1. Open the [**Music Gallery v6.0.0 Release**](https://github.com/prathyushin/MusicGallery/releases/tag/6.0.0) page.
-2. Download **`MusicGallery-v6.0.0.apk`** (~5.4 MB, Android 9–17).
+1. Open the [**Music Gallery v6.0.1 Release**](https://github.com/prathyushin/MusicGallery/releases/tag/v6.0.1) page.
+2. Download **`MusicGallery-v6.0.1.apk`** (~5.4 MB, Android 9–17).
 3. Install the APK on your device and grant local audio permission (`READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE`) to index your library.
 
 ## Architecture

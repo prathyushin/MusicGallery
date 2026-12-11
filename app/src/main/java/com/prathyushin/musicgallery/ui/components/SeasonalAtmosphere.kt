@@ -308,8 +308,9 @@ private fun SummerSunEmblem(
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val center = Offset(size.width * 0.86f, size.height * 0.11f)
-        val haloRadius = 110.dp.toPx() * pulse
+        val haloRadius = (110.dp.toPx() * pulse).coerceAtLeast(1f)
         val coreRadius = 20.dp.toPx()
         val sunColor = if (isLightSurface) Color(0xFFF6A623) else Color(0xFFFFCA28)
 
