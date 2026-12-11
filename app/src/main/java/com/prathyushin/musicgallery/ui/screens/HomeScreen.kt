@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +90,7 @@ fun HomeScreen(
     pinnedMixTitles: Set<String> = emptySet(),
     onTogglePinMix: (String) -> Unit = {},
     onSurpriseMe: () -> Unit = {},
+    onOpenStudioHub: () -> Unit = {},
     onOpenMix: (String, String, List<Track>) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -261,6 +263,25 @@ fun HomeScreen(
                                 color = Color.Black,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
+                        }
+                    }
+                    item {
+                        LiquidGlassContainer(
+                            modifier = Modifier.clickable(onClick = onOpenStudioHub),
+                            shape = CircleShape
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.SpatialAudio, null, tint = accentColor, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Liquid Studio",
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
                         }
                     }
                     items(pinned, key = { "pin-${it.title}" }) { mix ->

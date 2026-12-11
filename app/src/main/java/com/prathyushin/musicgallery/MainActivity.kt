@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -129,10 +130,20 @@ import com.prathyushin.musicgallery.ui.screens.StatsScreen
 import com.prathyushin.musicgallery.ui.screens.AboutScreen
 import com.prathyushin.musicgallery.ui.screens.SettingsScreen
 import com.prathyushin.musicgallery.ui.screens.YearlyWrapScreen
+import com.prathyushin.musicgallery.ecosystem.LanSyncAndMeshEngine
+import com.prathyushin.musicgallery.platform.AppFunctionCommand
+import com.prathyushin.musicgallery.platform.AppFunctionsBridge
+import com.prathyushin.musicgallery.platform.SystemHardeningMonitor
+import com.prathyushin.musicgallery.playback.AmbientSoundscapeEngine
+import com.prathyushin.musicgallery.playback.AmbientSoundMode
+import com.prathyushin.musicgallery.playback.AuracastBroadcastManager
+import com.prathyushin.musicgallery.playback.SpatialAudioEngine
+import com.prathyushin.musicgallery.ui.screens.StudioHubScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
 
 class MainActivity : ComponentActivity() {
     private var openPlayerFromIntent by mutableStateOf(false)
+    private var pendingAppFunctionUri by mutableStateOf<String?>(null)
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -147,12 +158,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         openPlayerFromIntent = intent?.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true
+        pendingAppFunctionUri = intent?.dataString?.takeIf { it.startsWith("musicgallery://action/") }
         requestNeededPermissions()
         setContent {
             MusicGalleryApp(
                 activity = this,
                 openPlayerSignal = openPlayerFromIntent,
-                onConsumeOpenPlayerSignal = { openPlayerFromIntent = false }
+                onConsumeOpenPlayerSignal = { openPlayerFromIntent = false },
+                pendingAppFunctionUri = pendingAppFunctionUri,
+                onConsumeAppFunctionUri = { pendingAppFunctionUri = null }
             )
         }
     }
@@ -162,6 +176,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false)) {
             openPlayerFromIntent = true
+        }
+        intent.dataString?.takeIf { it.startsWith("musicgallery://action/") }?.let {
+            pendingAppFunctionUri = it
         }
     }
 
@@ -196,7 +213,9 @@ class MainActivity : ComponentActivity() {
 fun MusicGalleryApp(
     activity: ComponentActivity,
     openPlayerSignal: Boolean = false,
-    onConsumeOpenPlayerSignal: () -> Unit = {}
+    onConsumeOpenPlayerSignal: () -> Unit = {},
+    pendingAppFunctionUri: String? = null,
+    onConsumeAppFunctionUri: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val sessionStore = remember(activity) { SessionStore(activity.applicationContext) }
@@ -248,6 +267,16 @@ fun MusicGalleryApp(
     var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showStudioHub by remember { mutableStateOf(false) }
+    val spatialAudioEngine = remember(activity) { SpatialAudioEngine(activity.applicationContext) }
+    val auracastManager = remember(activity) { AuracastBroadcastManager(activity.applicationContext) }
+    val lanEngine = remember(activity) { LanSyncAndMeshEngine(activity.applicationContext) }
+    val systemHardeningMonitor = remember(activity) {
+        SystemHardeningMonitor(activity.applicationContext) {
+            // Release non-essential caches when Android 17 MemoryLimiter trims background memory
+        }
+    }
+    val systemHealth by systemHardeningMonitor.snapshot.collectAsState()
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
@@ -704,11 +733,70 @@ fun MusicGalleryApp(
     }
 
     DisposableEffect(Unit) {
-        onDispose { controller.release() }
+        systemHardeningMonitor.register()
+        onDispose {
+            systemHardeningMonitor.unregister()
+            spatialAudioEngine.stopOrientationTracking()
+            auracastManager.stopBroadcast()
+            lanEngine.stopLanSync()
+            controller.release()
+        }
     }
 
-    BackHandler(enabled = showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
+    fun executeAppFunction(cmd: AppFunctionCommand) {
+        when (cmd) {
+            is AppFunctionCommand.PlayMoodWithAmbience -> {
+                if (cmd.ambience != AmbientSoundMode.OFF) {
+                    AmbientSoundscapeEngine.setMode(cmd.ambience)
+                }
+                libraryViewModel.buildMoodMix(cmd.mood) { mix ->
+                    if (mix.tracks.isNotEmpty()) {
+                        controller.playQueue(mix.tracks, 0)
+                        Toast.makeText(context, "Playing ${mix.title}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            is AppFunctionCommand.PlayDaylist -> {
+                if (cmd.ambience != AmbientSoundMode.OFF) {
+                    AmbientSoundscapeEngine.setMode(cmd.ambience)
+                }
+                val list = daylistMix?.tracks.orEmpty().ifEmpty { tracks.take(20) }
+                if (list.isNotEmpty()) {
+                    controller.playQueue(list, 0)
+                    Toast.makeText(context, "Playing Daylist", Toast.LENGTH_SHORT).show()
+                }
+            }
+            is AppFunctionCommand.StartAuracast -> {
+                auracastManager.startBroadcast(cmd.roomName)
+                showStudioHub = true
+                Toast.makeText(context, "Auracast started: ${cmd.roomName}", Toast.LENGTH_SHORT).show()
+            }
+            is AppFunctionCommand.SetSleepSongs -> {
+                controller.setSleepAfterSongs(cmd.count)
+                Toast.makeText(context, "Sleep timer set for ${cmd.count} song(s)", Toast.LENGTH_SHORT).show()
+            }
+            AppFunctionCommand.SurpriseRadio -> {
+                libraryViewModel.surpriseMeRadio { radioQueue ->
+                    if (radioQueue.isNotEmpty()) {
+                        controller.playQueue(radioQueue, 0)
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingAppFunctionUri, tracks.size) {
+        val uri = pendingAppFunctionUri ?: return@LaunchedEffect
+        val cmd = AppFunctionsBridge.parseDeepLink(uri)
+        if (cmd != null) {
+            executeAppFunction(cmd)
+        }
+        onConsumeAppFunctionUri()
+    }
+
+    BackHandler(enabled = showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
         when {
+            showStudioHub -> showStudioHub = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
             showYearlyWrap -> showYearlyWrap = false
@@ -774,6 +862,21 @@ fun MusicGalleryApp(
                                             onSelectPodcast = { switchMode(true) }
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LiquidGlassContainer(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clickable { showStudioHub = true },
+                                                shape = CircleShape
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.SpatialAudio,
+                                                        contentDescription = "Liquid Studio Hub",
+                                                        tint = activePalette.accent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
                                             LiquidGlassContainer(
                                                 modifier = Modifier
                                                     .size(40.dp)
@@ -987,6 +1090,7 @@ fun MusicGalleryApp(
                                                 playList(radioQueue, 0)
                                             }
                                         },
+                                        onOpenStudioHub = { showStudioHub = true },
                                         onOpenMix = { title, subtitle, mixTracks ->
                                             sessionStore.saveLastCollection(title, subtitle)
                                             lastCollection = title to subtitle
@@ -1205,6 +1309,28 @@ fun MusicGalleryApp(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showStudioHub,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                StudioHubScreen(
+                    tracks = tracks,
+                    currentTrack = currentTrack,
+                    accentColor = activePalette.accent,
+                    spatialAudioEngine = spatialAudioEngine,
+                    auracastManager = auracastManager,
+                    lanEngine = lanEngine,
+                    systemHealth = systemHealth,
+                    onRunAppFunction = ::executeAppFunction,
+                    onPlayTrack = { target ->
+                        val idx = tracks.indexOfFirst { it.id == target.id }
+                        if (idx >= 0) playList(tracks, idx) else playList(listOf(target), 0)
+                    },
+                    onBack = { showStudioHub = false }
+                )
             }
 
             AnimatedVisibility(
