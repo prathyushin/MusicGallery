@@ -24,8 +24,7 @@ class AlgorithmConfigAndMixesTest {
         albumNorm = album.lowercase(),
         energyProxy = energy,
         rmsDb = rms,
-        analyzedAt = 1000L,
-        modelVersion = 1
+        indexedAt = 1000L
     )
 
     private fun track(id: Long, artist: String, title: String = "Song $id") = Track(

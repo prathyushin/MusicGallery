@@ -54,7 +54,12 @@ object RadioQueueRanker {
             } else {
                 0f
             }
-            val totalScore = simScore + historyBoost + discoveryBonus - sessionPenalty
+            val artistFocusBonus = if (
+                mode == RadioEngineMode.ARTIST_DEEP_DIVE &&
+                seed.artistNorm.isNotBlank() &&
+                candidate.artistNorm == seed.artistNorm
+            ) 0.18f else 0f
+            val totalScore = simScore + historyBoost + discoveryBonus + artistFocusBonus - sessionPenalty
             candidate to totalScore
         }.sortedByDescending { it.second }
 
@@ -185,6 +190,7 @@ object RadioQueueRanker {
         limit: Int,
         windowSize: Int
     ): List<IndexedTrack> {
+        if (windowSize <= 1) return ranked.take(limit).map { it.first }
         val remaining = ranked.map { it.first }.toMutableList()
         val result = mutableListOf<IndexedTrack>()
         val recentArtists = ArrayDeque<String>()

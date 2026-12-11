@@ -314,6 +314,7 @@ fun TrackRow(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -336,7 +337,6 @@ fun SectionHeader(
                 style = MaterialTheme.typography.bodySmall
             )
         }
-    }
     }
 }
 

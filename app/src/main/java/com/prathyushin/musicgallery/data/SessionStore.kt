@@ -307,5 +307,9 @@ class SessionStore(context: Context) {
         private const val KEY_PINNED_MIXES = "home_pinned_mixes"
         private const val KEY_SKIP_SILENCE = "audio_skip_silence"
         private const val KEY_SHAKE_SKIP = "gesture_shake_skip"
+        private const val KEY_MUSIC_HAPTICS = "audio_music_haptics"
+        private const val KEY_EXCLUDED_TASTE = "algo_excluded_taste_titles"
+        private const val KEY_LAST_COLLECTION_TITLE = "last_collection_title"
+        private const val KEY_LAST_COLLECTION_SUBTITLE = "last_collection_subtitle"
     }
 }

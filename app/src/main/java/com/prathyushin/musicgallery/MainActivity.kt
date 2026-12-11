@@ -239,8 +239,6 @@ fun MusicGalleryApp(
     val musicHapticsSupported = remember { MusicHapticsEngine.isHardwareSupported() }
     var excludedTasteTitles by remember { mutableStateOf(sessionStore.getExcludedTasteTitles()) }
     var lastCollection by remember { mutableStateOf(sessionStore.getLastCollection()) }
-    val shuffleMode by controller.shuffleMode.collectAsState()
-    val sleepSongsRemaining by controller.sleepSongsRemaining.collectAsState()
     var pinnedMixTitles by remember { mutableStateOf(sessionStore.getPinnedMixTitles()) }
     var tagCleanupStatus by remember { mutableStateOf<String?>(null) }
     var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
@@ -259,6 +257,7 @@ fun MusicGalleryApp(
     var userName by remember { mutableStateOf(sessionStore.getUserName()) }
     var userRegion by remember { mutableStateOf(sessionStore.getUserRegion()) }
     var showOnboardingDialog by remember { mutableStateOf(!sessionStore.isOnboardingCompleted()) }
+    var customization by remember { mutableStateOf(sessionStore.loadCustomization()) }
     var seasonPref by remember {
         mutableStateOf(
             runCatching { SeasonPreference.valueOf(sessionStore.getSeasonPreference()) }
@@ -365,7 +364,6 @@ fun MusicGalleryApp(
         }
     }
     var showSeasonDialog by remember { mutableStateOf(false) }
-    var customization by remember { mutableStateOf(sessionStore.loadCustomization()) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
@@ -469,8 +467,8 @@ fun MusicGalleryApp(
                         val card = TasteCard(
                             userName = userName.ifBlank { "Music Gallery Listener" },
                             topArtists = yearlyWrap.topArtists.map { it.artist }.ifEmpty { artists.take(8).map { it.name } },
-                            avgEnergy = yearlyWrap.avgEnergy ?: 0.55f,
-                            listenerRhythm = yearlyWrap.listenerRhythm
+                            avgEnergy = yearlyWrap.avgEnergyProxy ?: 0.55f,
+                            listenerRhythm = yearlyWrap.listenerRhythmLabel
                         )
                         val json = TasteBlendEngine.serializeTasteCard(card)
                         context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -496,8 +494,8 @@ fun MusicGalleryApp(
                         val myCard = TasteCard(
                             userName = userName.ifBlank { "Me" },
                             topArtists = yearlyWrap.topArtists.map { it.artist }.ifEmpty { artists.take(8).map { it.name } },
-                            avgEnergy = yearlyWrap.avgEnergy ?: 0.55f,
-                            listenerRhythm = yearlyWrap.listenerRhythm
+                            avgEnergy = yearlyWrap.avgEnergyProxy ?: 0.55f,
+                            listenerRhythm = yearlyWrap.listenerRhythmLabel
                         )
                         TasteBlendEngine.computeBlend(myCard, friendCard, libraryViewModel.tracks.value)
                     }
@@ -522,29 +520,6 @@ fun MusicGalleryApp(
     }
 
 
-    LaunchedEffect(skipSilenceEnabled) {
-        controller.setSkipSilenceEnabled(skipSilenceEnabled)
-    }
-
-    LaunchedEffect(musicHapticsEnabled) {
-        if (musicHapticsSupported) {
-            controller.setMusicHapticsEnabled(musicHapticsEnabled)
-        }
-    }
-
-    DisposableEffect(shakeToSkipEnabled) {
-        if (!shakeToSkipEnabled) {
-            onDispose { }
-        } else {
-            val detector = ShakeDetector(context) {
-                controller.next()
-            }
-            detector.start()
-            onDispose {
-                detector.stop()
-            }
-        }
-    }
     var showPlayer by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
@@ -587,6 +562,32 @@ fun MusicGalleryApp(
     val queueMediaIds by controller.queueMediaIds.collectAsState()
     val currentQueueIndex by controller.currentQueueIndex.collectAsState()
     val sleepTimerRemainingMs by controller.sleepTimerRemainingMs.collectAsState()
+    val shuffleMode by controller.shuffleMode.collectAsState()
+    val sleepSongsRemaining by controller.sleepSongsRemaining.collectAsState()
+
+    LaunchedEffect(skipSilenceEnabled) {
+        controller.setSkipSilenceEnabled(skipSilenceEnabled)
+    }
+
+    LaunchedEffect(musicHapticsEnabled) {
+        if (musicHapticsSupported) {
+            controller.setMusicHapticsEnabled(musicHapticsEnabled)
+        }
+    }
+
+    DisposableEffect(shakeToSkipEnabled) {
+        if (!shakeToSkipEnabled) {
+            onDispose { }
+        } else {
+            val detector = ShakeDetector(context) {
+                controller.next()
+            }
+            detector.start()
+            onDispose {
+                detector.stop()
+            }
+        }
+    }
     val audioEffects by controller.audioEffects.collectAsState()
 
     val queueTracks = remember(queueMediaIds, tracksById) {

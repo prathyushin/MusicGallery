@@ -372,7 +372,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 if (!unknownArtist) continue
                 val baseName = File(t.filePath).nameWithoutExtension
                     .replace('_', ' ')
-                    .replace(Regex("\s+"), " ")
+                    .replace(Regex("\\s+"), " ")
                     .trim()
                 val sepIdx = baseName.indexOf(" - ")
                 if (sepIdx > 1 && sepIdx < baseName.length - 3) {

@@ -287,6 +287,7 @@ private fun SettingsHomeList(
     activeSeason: ActiveSeason,
     customization: AppCustomization,
     audioEffects: AudioEffectsState,
+    algorithmConfig: AlgorithmConfig,
     trackCount: Int,
     accentColor: Color,
     updateStatusText: String?,
@@ -538,16 +539,16 @@ private fun PlaybackSettingsPage(
                 Spacer(Modifier.height(10.dp))
                 SliderRow(
                     label = "Bass Boost",
-                    valueText = "${audioEffects.bassBoost / 10}%",
-                    value = audioEffects.bassBoost.toFloat(),
+                    valueText = "${audioEffects.bassBoostStrength / 10}%",
+                    value = audioEffects.bassBoostStrength.toFloat(),
                     range = 0f..1000f,
                     accentColor = accentColor,
                     onValueChange = { onBassBoostChange(it.toInt()) }
                 )
                 SliderRow(
                     label = "3D Virtualizer",
-                    valueText = "${audioEffects.virtualizer / 10}%",
-                    value = audioEffects.virtualizer.toFloat(),
+                    valueText = "${audioEffects.virtualizerStrength / 10}%",
+                    value = audioEffects.virtualizerStrength.toFloat(),
                     range = 0f..1000f,
                     accentColor = accentColor,
                     onValueChange = { onVirtualizerChange(it.toInt()) }

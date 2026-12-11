@@ -133,7 +133,7 @@ fun YearlyWrapScreen(
         when (currentSlide) {
             0 -> Color(0xFF7C3AED) to Color(0xFFEC4899)
             1 -> Color(0xFF06B6D4) to Color(0xFF3B82F6)
-            2 -> topTrackPalette.accent to topTrackPalette.secondary
+            2 -> topTrackPalette.accent to topTrackPalette.secondaryGlow
             3 -> Color(0xFFF43F5E) to Color(0xFFF59E0B)
             4 -> Color(0xFF10B981) to Color(0xFF06B6D4)
             5 -> Color(0xFF8B5CF6) to Color(0xFF14B8A6)

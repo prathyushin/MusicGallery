@@ -1,0 +1,6 @@
+
+# Build outputs & Gradle cache
+.gradle/
+build/
+app/build/
+local.properties

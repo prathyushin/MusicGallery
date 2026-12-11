@@ -37,8 +37,7 @@ class DaylistAndSmartFeaturesTest {
         albumNorm = "album",
         energyProxy = energy,
         rmsDb = -12f,
-        analyzedAt = 1000L,
-        modelVersion = 1
+        indexedAt = 1000L
     )
 
     @Test

@@ -17,10 +17,10 @@ class BackupManagerTest {
             liveWeatherEnabled = true,
             weatherCityId = "kochi",
             customization = AppCustomization(
-                accentPreset = AccentPreset.SOLAR_AMBER,
+                accentPreset = AccentPreset.AMBER_GOLD,
                 cornerStyle = CornerStyle.PILL,
                 playerCoverStyle = PlayerCoverStyle.SPATIAL_GLASS,
-                scrubberStyle = ScrubberStyle.MINIMAL_LINE,
+                scrubberStyle = ScrubberStyle.SMOOTH_BAR,
                 showQuickPicks = false,
                 showSmartMixes = true,
                 showAlbumsRail = true,
