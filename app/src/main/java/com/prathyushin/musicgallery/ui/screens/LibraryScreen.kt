@@ -22,7 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -88,6 +91,9 @@ fun LibraryScreen(
     onOpenPlaylist: (Playlist) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onImportFolderAsPlaylist: (() -> Unit)? = null,
+    onImportM3u8AsPlaylist: (() -> Unit)? = null,
+    onSaveFolderAsPlaylist: ((FolderGroup) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -288,6 +294,15 @@ fun LibraryScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    if (onSaveFolderAsPlaylist != null && folder.tracks.isNotEmpty()) {
+                                        IconButton(onClick = { onSaveFolderAsPlaylist(folder) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlaylistAdd,
+                                                contentDescription = "Save folder as playlist",
+                                                tint = LiquidColors.Accent
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -300,6 +315,62 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
+                    if (onImportFolderAsPlaylist != null || onImportM3u8AsPlaylist != null) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (onImportFolderAsPlaylist != null) {
+                                    LiquidGlassContainer(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(onClick = onImportFolderAsPlaylist),
+                                        shape = RoundedCornerShape(20.dp),
+                                        opticalRefraction = true
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(Icons.Rounded.CreateNewFolder, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "Import Folder",
+                                                color = LiquidColors.TextPrimary,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                if (onImportM3u8AsPlaylist != null) {
+                                    LiquidGlassContainer(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(onClick = onImportM3u8AsPlaylist),
+                                        shape = RoundedCornerShape(20.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(Icons.Rounded.FileOpen, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "Import .m3u8",
+                                                color = LiquidColors.TextPrimary,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         LiquidGlassContainer(
                             modifier = Modifier

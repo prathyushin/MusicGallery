@@ -62,6 +62,10 @@ fun StatsScreen(
     yearlyWrap: YearlyWrapData = YearlyWrapData(),
     streaksAndBadges: StreaksAndBadges = StreaksAndBadges(),
     onOpenYearlyWrap: () -> Unit = {},
+    onOpenCrateRush: (() -> Unit)? = null,
+    onExportTasteCard: (() -> Unit)? = null,
+    onImportFriendTasteCard: (() -> Unit)? = null,
+    blendSummaryText: String? = null,
     allTracks: List<Track>,
     accentColor: Color,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -85,6 +89,100 @@ fun StatsScreen(
                 data = streaksAndBadges,
                 accentColor = accentColor
             )
+        }
+
+        if (onOpenCrateRush != null || onExportTasteCard != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (onOpenCrateRush != null) {
+                        LiquidGlassContainer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenCrateRush),
+                            shape = RoundedCornerShape(22.dp),
+                            tint = accentColor.copy(alpha = 0.14f),
+                            opticalRefraction = true
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "CRATE RUSH · 60S TRIVIA",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                        color = accentColor
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = "Name That Track Challenge",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Test your ear on your own local library",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text("Play", color = Color.Black, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    if (onExportTasteCard != null && onImportFriendTasteCard != null) {
+                        LiquidGlassContainer(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(22.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "OFFLINE TASTE BLEND (P2P)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                    color = accentColor
+                                )
+                                Text(
+                                    text = blendSummaryText ?: "Share your Taste Card JSON and import a friend's to compute Taste Match % & generate a shared Blend mix offline.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .clickable(onClick = onExportTasteCard)
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Export My Card", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(CircleShape)
+                                            .background(accentColor)
+                                            .clickable(onClick = onImportFriendTasteCard)
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Blend With Friend", color = Color.Black, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {

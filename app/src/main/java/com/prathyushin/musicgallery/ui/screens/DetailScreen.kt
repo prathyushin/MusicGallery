@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Shuffle
@@ -59,6 +60,7 @@ fun CollectionDetailScreen(
     onExportM3u8: (() -> Unit)? = null,
     isExcludedFromTaste: Boolean = false,
     onToggleExcludeFromTaste: (() -> Unit)? = null,
+    onSmartReorder: (() -> Unit)? = null,
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -91,6 +93,15 @@ fun CollectionDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (onSmartReorder != null && detail.tracks.size > 2) {
+                    IconButton(onClick = onSmartReorder) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Smart Reorder by Energy Flow",
+                            tint = accentColor
+                        )
+                    }
+                }
                 if (onToggleExcludeFromTaste != null) {
                     IconButton(onClick = onToggleExcludeFromTaste) {
                         Icon(

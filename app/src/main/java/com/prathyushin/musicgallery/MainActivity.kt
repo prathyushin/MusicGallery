@@ -81,6 +81,9 @@ import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
+import com.prathyushin.musicgallery.data.PlaylistFolderImporter
+import com.prathyushin.musicgallery.data.TasteBlendEngine
+import com.prathyushin.musicgallery.data.TasteCard
 import com.prathyushin.musicgallery.data.LiveWeatherService
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.WeatherCity
@@ -115,6 +118,7 @@ import com.prathyushin.musicgallery.ui.components.SeasonalAtmosphereOverlay
 import com.prathyushin.musicgallery.ui.components.resolveActiveSeason
 import com.prathyushin.musicgallery.ui.screens.CollectionDetail
 import com.prathyushin.musicgallery.ui.screens.CollectionDetailScreen
+import com.prathyushin.musicgallery.ui.screens.CrateRushScreen
 import com.prathyushin.musicgallery.ui.screens.HomeScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryTab
@@ -241,6 +245,8 @@ fun MusicGalleryApp(
     var tagCleanupStatus by remember { mutableStateOf<String?>(null) }
     var lastAutoQueuedSeedId by remember { mutableStateOf<Long?>(null) }
     var showYearlyWrap by remember { mutableStateOf(false) }
+    var showCrateRush by remember { mutableStateOf(false) }
+    var blendSummaryText by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -389,6 +395,132 @@ fun MusicGalleryApp(
             }
         }
     }
+
+    val folderPlaylistImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            Toast.makeText(context, "Importing folder as playlist…", Toast.LENGTH_SHORT).show()
+            appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    PlaylistFolderImporter.importFolderUriAsPlaylist(
+                        context = context.applicationContext,
+                        treeUri = treeUri,
+                        libraryTracks = libraryViewModel.tracks.value
+                    )
+                }
+                if (res.matchedTracks.isNotEmpty()) {
+                    libraryViewModel.createPlaylistWithTracks(
+                        name = res.playlistName,
+                        trackIds = res.matchedTracks.map { it.id }
+                    )
+                    Toast.makeText(
+                        context,
+                        "Created playlist '${res.playlistName}' (${res.matchedTracks.size} songs)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "No local music tracks matched inside '${res.playlistName}'. Try rescanning library first.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val m3u8ImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            appScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    PlaylistFolderImporter.importM3u8UriAsPlaylist(
+                        context = context.applicationContext,
+                        uri = uri,
+                        libraryTracks = libraryViewModel.tracks.value
+                    )
+                }
+                if (res.matchedTracks.isNotEmpty()) {
+                    libraryViewModel.createPlaylistWithTracks(
+                        name = res.playlistName,
+                        trackIds = res.matchedTracks.map { it.id }
+                    )
+                    Toast.makeText(
+                        context,
+                        "Imported '${res.playlistName}' (${res.matchedTracks.size} songs)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(context, "No matching library tracks found in playlist file.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val tasteCardExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            appScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val card = TasteCard(
+                            userName = userName.ifBlank { "Music Gallery Listener" },
+                            topArtists = yearlyWrap.topArtists.map { it.artist }.ifEmpty { artists.take(8).map { it.name } },
+                            avgEnergy = yearlyWrap.avgEnergy ?: 0.55f,
+                            listenerRhythm = yearlyWrap.listenerRhythm
+                        )
+                        val json = TasteBlendEngine.serializeTasteCard(card)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        } ?: error("Cannot write file")
+                    }.isSuccess
+                }
+                blendSummaryText = if (ok) "Exported your Taste Card JSON — send it to a friend!" else "Taste Card export failed."
+            }
+        }
+    }
+
+    val tasteCardImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            appScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        val friendCard = TasteBlendEngine.parseTasteCard(raw) ?: error("Invalid Taste Card file")
+                        val myCard = TasteCard(
+                            userName = userName.ifBlank { "Me" },
+                            topArtists = yearlyWrap.topArtists.map { it.artist }.ifEmpty { artists.take(8).map { it.name } },
+                            avgEnergy = yearlyWrap.avgEnergy ?: 0.55f,
+                            listenerRhythm = yearlyWrap.listenerRhythm
+                        )
+                        TasteBlendEngine.computeBlend(myCard, friendCard, libraryViewModel.tracks.value)
+                    }
+                }
+                result.onSuccess { blend ->
+                    val sharedText = if (blend.sharedArtists.isNotEmpty()) {
+                        " · Shared: ${blend.sharedArtists.take(3).joinToString(", ")}"
+                    } else ""
+                    blendSummaryText = "${blend.compatibilityPercent}% Taste Match with ${blend.friendName}$sharedText"
+                    if (blend.blendTracks.isNotEmpty()) {
+                        activeDetail = CollectionDetail(
+                            title = "Blend with ${blend.friendName}",
+                            subtitle = "${blend.compatibilityPercent}% Taste Match",
+                            tracks = blend.blendTracks
+                        )
+                    }
+                }.onFailure {
+                    blendSummaryText = "Could not read friend's Taste Card JSON."
+                }
+            }
+        }
+    }
+
 
     LaunchedEffect(skipSilenceEnabled) {
         controller.setSkipSilenceEnabled(skipSilenceEnabled)
@@ -751,6 +883,14 @@ fun MusicGalleryApp(
                                     onToggleExcludeFromTaste = {
                                         excludedTasteTitles = sessionStore.toggleExcludedTasteTitle(detail.title)
                                     },
+                                    onSmartReorder = {
+                                        val reordered = PlaylistFolderImporter.smartReorderByEnergyArc(
+                                            tracks = detail.tracks,
+                                            energyByTrackId = emptyMap()
+                                        )
+                                        activeDetail = detail.copy(tracks = reordered)
+                                        Toast.makeText(context, "Smart Reordered for smooth flow", Toast.LENGTH_SHORT).show()
+                                    },
                                     onExportM3u8 = {
                                         val safeName = detail.title.replace(Regex("[^A-Za-z0-9_ -]"), "_").ifBlank { "playlist" }
                                         m3u8ExportLauncher.launch("${safeName}.m3u8")
@@ -898,6 +1038,19 @@ fun MusicGalleryApp(
                                         },
                                         onCreatePlaylist = libraryViewModel::createPlaylist,
                                         onDeletePlaylist = libraryViewModel::deletePlaylist,
+                                        onImportFolderAsPlaylist = { folderPlaylistImportLauncher.launch(null) },
+                                        onImportM3u8AsPlaylist = { m3u8ImportLauncher.launch(arrayOf("*/*")) },
+                                        onSaveFolderAsPlaylist = { folder ->
+                                            libraryViewModel.createPlaylistWithTracks(
+                                                name = folder.name,
+                                                trackIds = folder.tracks.map { it.id }
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                "Saved folder '${folder.name}' as playlist (${folder.tracks.size} songs)",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
                                         modifier = screenModifier
                                     )
 
@@ -910,6 +1063,14 @@ fun MusicGalleryApp(
                                         yearlyWrap = yearlyWrap,
                                         streaksAndBadges = streaksAndBadges,
                                         onOpenYearlyWrap = { showYearlyWrap = true },
+                                        onOpenCrateRush = { showCrateRush = true },
+                                        onExportTasteCard = {
+                                            tasteCardExportLauncher.launch("music_gallery_taste_card.json")
+                                        },
+                                        onImportFriendTasteCard = {
+                                            tasteCardImportLauncher.launch(arrayOf("application/json", "*/*"))
+                                        },
+                                        blendSummaryText = blendSummaryText,
                                         allTracks = tracks,
                                         accentColor = activePalette.accent,
                                         onPlayTracks = ::playList,
@@ -1043,6 +1204,22 @@ fun MusicGalleryApp(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showCrateRush,
+                enter = fadeIn() + slideInVertically { it / 6 },
+                exit = fadeOut() + slideOutVertically { it / 6 }
+            ) {
+                CrateRushScreen(
+                    tracks = tracks,
+                    accentColor = activePalette.accent,
+                    onPlayPreviewTrack = { target, startMs ->
+                        playList(listOf(target), 0)
+                        controller.seekTo(startMs)
+                    },
+                    onClose = { showCrateRush = false }
+                )
             }
 
             AnimatedVisibility(

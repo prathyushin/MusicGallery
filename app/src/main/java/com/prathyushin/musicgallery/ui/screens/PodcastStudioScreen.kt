@@ -765,7 +765,7 @@ private fun PodcastEditorialPlayer(
     onSeekBy: (Long) -> Unit,
     onChangeSpeed: (Float) -> Unit
 ) {
-    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
     val effectiveDuration = durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
 
