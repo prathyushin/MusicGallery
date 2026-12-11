@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
@@ -138,6 +139,11 @@ import com.prathyushin.musicgallery.playback.AmbientSoundscapeEngine
 import com.prathyushin.musicgallery.playback.AmbientSoundMode
 import com.prathyushin.musicgallery.playback.AuracastBroadcastManager
 import com.prathyushin.musicgallery.playback.SpatialAudioEngine
+import com.prathyushin.musicgallery.data.DesignerPlaygroundEngine
+import com.prathyushin.musicgallery.data.GlassLabConfig
+import com.prathyushin.musicgallery.ui.components.LivingAtmosphereConfig
+import com.prathyushin.musicgallery.ui.components.LivingAtmosphereOverlay
+import com.prathyushin.musicgallery.ui.screens.DesignLabScreen
 import com.prathyushin.musicgallery.ui.screens.StudioHubScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
 
@@ -268,6 +274,11 @@ fun MusicGalleryApp(
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showStudioHub by remember { mutableStateOf(false) }
+    var showDesignLab by remember { mutableStateOf(false) }
+    var livingAtmosphereConfig by remember { mutableStateOf(LivingAtmosphereConfig()) }
+    var glassLabConfig by remember { mutableStateOf(GlassLabConfig()) }
+    var activeUiProfile by remember { mutableStateOf(DesignerPlaygroundEngine.BUILT_IN_PROFILES.first()) }
+    var trackChangeNonce by remember { mutableStateOf(0) }
     val spatialAudioEngine = remember(activity) { SpatialAudioEngine(activity.applicationContext) }
     val auracastManager = remember(activity) { AuracastBroadcastManager(activity.applicationContext) }
     val lanEngine = remember(activity) { LanSyncAndMeshEngine(activity.applicationContext) }
@@ -794,8 +805,13 @@ fun MusicGalleryApp(
         onConsumeAppFunctionUri()
     }
 
-    BackHandler(enabled = showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
+    LaunchedEffect(currentTrack?.id) {
+        if (currentTrack != null) trackChangeNonce++
+    }
+
+    BackHandler(enabled = showDesignLab || showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
         when {
+            showDesignLab -> showDesignLab = false
             showStudioHub -> showStudioHub = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
@@ -842,6 +858,12 @@ fun MusicGalleryApp(
                 } else {
                     Box(Modifier.fillMaxSize()) {
                         LiquidAuraBackground(palette = activePalette)
+                        LivingAtmosphereOverlay(
+                            config = livingAtmosphereConfig,
+                            accentColor = activePalette.accent,
+                            trackChangeNonce = trackChangeNonce,
+                            motionSpeed = glassLabConfig.motionSpeed
+                        )
 
                         Scaffold(
                             containerColor = Color.Transparent,
@@ -862,6 +884,21 @@ fun MusicGalleryApp(
                                             onSelectPodcast = { switchMode(true) }
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LiquidGlassContainer(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clickable { showDesignLab = true },
+                                                shape = CircleShape
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Palette,
+                                                        contentDescription = "Designer Playground & Living Atmosphere",
+                                                        tint = activePalette.accent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
                                             LiquidGlassContainer(
                                                 modifier = Modifier
                                                     .size(40.dp)
@@ -1309,6 +1346,25 @@ fun MusicGalleryApp(
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showDesignLab,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                DesignLabScreen(
+                    accentColor = activePalette.accent,
+                    currentTrackTitle = currentTrack?.title.orEmpty(),
+                    isPlaying = playing,
+                    atmosphereConfig = livingAtmosphereConfig,
+                    onUpdateAtmosphere = { livingAtmosphereConfig = it },
+                    glassLabConfig = glassLabConfig,
+                    onUpdateGlassLab = { glassLabConfig = it },
+                    activeProfile = activeUiProfile,
+                    onApplyProfile = { activeUiProfile = it },
+                    onBack = { showDesignLab = false }
+                )
             }
 
             AnimatedVisibility(
