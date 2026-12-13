@@ -56,6 +56,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_SHOW_RECENT, c.showRecentlyAdded)
             .putBoolean(KEY_LIGHT_MODE, c.isLightMode)
             .putBoolean(KEY_SEASONAL_ENABLED, c.seasonalEffectsEnabled)
+            .putString(KEY_EXPERIENCE_MODE, c.experienceMode.name)
             .apply()
     }
 
@@ -78,7 +79,10 @@ class SessionStore(context: Context) {
             showAlbumsRail = prefs.getBoolean(KEY_SHOW_ALBUMS, true),
             showRecentlyAdded = prefs.getBoolean(KEY_SHOW_RECENT, true),
             isLightMode = prefs.getBoolean(KEY_LIGHT_MODE, false),
-            seasonalEffectsEnabled = prefs.getBoolean(KEY_SEASONAL_ENABLED, true)
+            seasonalEffectsEnabled = prefs.getBoolean(KEY_SEASONAL_ENABLED, true),
+            experienceMode = runCatching {
+                ExperienceMode.valueOf(prefs.getString(KEY_EXPERIENCE_MODE, ExperienceMode.FULL_STUDIO.name)!!)
+            }.getOrDefault(ExperienceMode.FULL_STUDIO)
         )
     }
 
@@ -290,6 +294,7 @@ class SessionStore(context: Context) {
         private const val KEY_ACCENT_PRESET = "cust_accent"
         private const val KEY_LIGHT_MODE = "cust_light_mode"
         private const val KEY_SEASONAL_ENABLED = "cust_seasonal_enabled"
+        private const val KEY_EXPERIENCE_MODE = "cust_experience_mode"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"
         private const val KEY_SCRUBBER_STYLE = "cust_scrubber"

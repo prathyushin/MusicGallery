@@ -24,23 +24,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.ui.LiquidColors
 
 enum class AppDestination { HOME, LIBRARY, DISCOVER, STATS, SEARCH }
+
+fun destinationsForMode(mode: ExperienceMode): List<AppDestination> = when (mode) {
+    ExperienceMode.PURE_PLAYER -> listOf(
+        AppDestination.HOME,
+        AppDestination.LIBRARY,
+        AppDestination.SEARCH
+    )
+    ExperienceMode.AUDIOPHILE -> listOf(
+        AppDestination.HOME,
+        AppDestination.LIBRARY,
+        AppDestination.STATS,
+        AppDestination.SEARCH
+    )
+    ExperienceMode.FULL_STUDIO -> listOf(
+        AppDestination.HOME,
+        AppDestination.LIBRARY,
+        AppDestination.DISCOVER,
+        AppDestination.STATS,
+        AppDestination.SEARCH
+    )
+}
 
 @Composable
 fun LiquidBottomNav(
     destination: AppDestination,
     accentColor: Color,
+    experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
     onDestination: (AppDestination) -> Unit
 ) {
-    val items = listOf(
+    val iconMap = mapOf(
         AppDestination.HOME to Icons.Rounded.Home,
         AppDestination.LIBRARY to Icons.Rounded.LibraryMusic,
         AppDestination.DISCOVER to Icons.Rounded.Public,
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
+    val visibleDestinations = destinationsForMode(experienceMode)
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
     val barTint = if (LiquidColors.isLightMode) Color(0xEBFFFFFF) else Color(0xEB0B1822)
 
@@ -56,7 +80,8 @@ fun LiquidBottomNav(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { (item, icon) ->
+            visibleDestinations.forEach { item ->
+                val icon = iconMap.getValue(item)
                 val selected = destination == item
                 Box(
                     modifier = Modifier

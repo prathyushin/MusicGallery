@@ -4,6 +4,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+enum class ExperienceMode(val label: String, val shortLabel: String, val subtitle: String) {
+    PURE_PLAYER(
+        label = "Pure Player",
+        shortLabel = "Pure",
+        subtitle = "Clean, minimal music player — just your songs, albums & playlists"
+    ),
+    AUDIOPHILE(
+        label = "Audiophile",
+        shortLabel = "Audiophile",
+        subtitle = "Sound tweaking, EQ, DSP, spatial audio & lossless library tools"
+    ),
+    FULL_STUDIO(
+        label = "Full Studio",
+        shortLabel = "Studio",
+        subtitle = "All interactive features — Smart Mixes, Discover, Podcasts & Visual Labs"
+    )
+}
+
 enum class AccentPreset(val label: String, val color: Color?) {
     DYNAMIC("Dynamic (From Artwork)", null),
     ELECTRIC_COBALT("Electric Cobalt", Color(0xFF3781FC)),
@@ -46,5 +64,6 @@ data class AppCustomization(
     val showAlbumsRail: Boolean = true,
     val showRecentlyAdded: Boolean = true,
     val isLightMode: Boolean = false,
-    val seasonalEffectsEnabled: Boolean = true
+    val seasonalEffectsEnabled: Boolean = true,
+    val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO
 )

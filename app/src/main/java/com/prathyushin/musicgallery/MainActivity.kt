@@ -90,6 +90,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
@@ -123,6 +124,7 @@ import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.ThemeSpreadTransitionOverlay
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
+import com.prathyushin.musicgallery.ui.components.destinationsForMode
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
 import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
@@ -850,6 +852,22 @@ fun MusicGalleryApp(
         sessionStore.saveAppMode(if (podcast) SessionStore.MODE_PODCAST else SessionStore.MODE_MUSIC)
     }
 
+    fun applyExperienceMode(mode: ExperienceMode) {
+        val nextSeasonal = if (mode == ExperienceMode.PURE_PLAYER) false else customization.seasonalEffectsEnabled
+        customization = customization.copy(
+            experienceMode = mode,
+            seasonalEffectsEnabled = nextSeasonal
+        )
+        sessionStore.saveCustomization(customization)
+        if (mode == ExperienceMode.PURE_PLAYER) {
+            livingAtmosphereConfig = livingAtmosphereConfig.copy(enabled = false)
+            if (isPodcastMode) switchMode(false)
+        }
+        if (destination !in destinationsForMode(mode)) {
+            destination = AppDestination.HOME
+        }
+    }
+
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         controller.playQueue(list, index)
@@ -910,12 +928,23 @@ fun MusicGalleryApp(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        StudioModeToggle(
-                                            isPodcastMode = false,
-                                            onSelectMusic = {},
-                                            onSelectPodcast = { switchMode(true) },
-                                            accentColor = activePalette.accent
-                                        )
+                                        if (customization.experienceMode == ExperienceMode.PURE_PLAYER) {
+                                            LiquidGlassContainer(shape = CircleShape) {
+                                                Text(
+                                                    text = "Music Gallery",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    color = LiquidColors.TextPrimary,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                                )
+                                            }
+                                        } else {
+                                            StudioModeToggle(
+                                                isPodcastMode = false,
+                                                onSelectMusic = {},
+                                                onSelectPodcast = { switchMode(true) },
+                                                accentColor = activePalette.accent
+                                            )
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             LiquidGlassContainer(
                                                 modifier = Modifier
@@ -983,6 +1012,7 @@ fun MusicGalleryApp(
                                         LiquidBottomNav(
                                             destination = destination,
                                             accentColor = activePalette.accent,
+                                            experienceMode = customization.experienceMode,
                                             onDestination = { next ->
                                                 activeDetail = null
                                                 destination = next
@@ -1648,10 +1678,33 @@ fun MusicGalleryApp(
                             color = LiquidColors.TextPrimary
                         )
                         Text(
-                            text = "Personalize your theme, minimal atmosphere, and spatial audio tools.",
+                            text = "Switch between Pure Player, Audiophile, or Full Studio anytime.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ExperienceMode.entries.forEach { modeOpt ->
+                                val selected = customization.experienceMode == modeOpt
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) activePalette.accent else LiquidColors.SurfaceElevated)
+                                        .clickable { applyExperienceMode(modeOpt) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = modeOpt.shortLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(4.dp))
 
                         Row(
@@ -1804,7 +1857,10 @@ fun MusicGalleryApp(
                         )
                     },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
                                 "Personalize your greetings and seasonal weather. You can change this anytime.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1840,6 +1896,38 @@ fun MusicGalleryApp(
                                     Column {
                                         Text(regionOption.label, color = LiquidColors.TextPrimary)
                                         Text(regionOption.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                    }
+                                }
+                            }
+                            Text(
+                                "How do you listen?",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            ExperienceMode.entries.forEach { modeOpt ->
+                                val selected = customization.experienceMode == modeOpt
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) activePalette.accent.copy(alpha = 0.14f) else LiquidColors.SurfaceElevated)
+                                        .border(
+                                            1.dp,
+                                            if (selected) activePalette.accent else Color(0x227394AC),
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable { applyExperienceMode(modeOpt) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { applyExperienceMode(modeOpt) },
+                                        colors = dialogRadioColors
+                                    )
+                                    Column {
+                                        Text(modeOpt.label, color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                        Text(modeOpt.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                                     }
                                 }
                             }

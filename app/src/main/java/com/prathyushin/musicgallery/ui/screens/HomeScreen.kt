@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.radio.CuratedMix
@@ -104,6 +105,9 @@ fun HomeScreen(
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }
+    val mode = customization.experienceMode
+    val isPurePlayer = mode == ExperienceMode.PURE_PLAYER
+    val isFullStudio = mode == ExperienceMode.FULL_STUDIO
     val quickPicks = remember(favoriteTracks, recentlyAdded, tracks) {
         (favoriteTracks + recentlyAdded + tracks).distinctBy { it.id }.take(4)
     }
@@ -213,7 +217,7 @@ fun HomeScreen(
             }
         }
 
-        if (daylistMix != null && daylistMix.tracks.isNotEmpty()) {
+        if (isFullStudio && daylistMix != null && daylistMix.tracks.isNotEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     // Subtle tilted luminous backing card peeking behind frosted glass
@@ -299,26 +303,29 @@ fun HomeScreen(
                 }
                 val pinned = allAvailableMixes.filter { it.title in pinnedMixTitles }
 
+                if (!isPurePlayer) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accentColor)
-                                .clickable(onClick = onSurpriseMe)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Surprise Me",
-                                color = onAccentColor,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                            )
+                    if (isFullStudio) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor)
+                                    .clickable(onClick = onSurpriseMe)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Surprise Me",
+                                    color = onAccentColor,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
                         }
                     }
                     item {
@@ -330,10 +337,10 @@ fun HomeScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.SpatialAudio, null, tint = accentColor, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.SpatialAudio, null, tint = labelAccent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Liquid Studio",
+                                    text = if (mode == ExperienceMode.AUDIOPHILE) "Audio DSP & Studio" else "Liquid Studio",
                                     color = LiquidColors.TextPrimary,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                                 )
@@ -360,29 +367,32 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
             }
 
-            item {
-                SectionHeader("Moods & Vibes", "Tailored offline mixes from your acoustic library")
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(MusicMood.entries) { mood ->
-                        LiquidGlassContainer(
-                            modifier = Modifier.clickable { onSelectMood(mood) },
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Text(
-                                    text = mood.label,
-                                    color = LiquidColors.TextPrimary,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = mood.subtitle,
-                                    color = LiquidColors.TextSecondary,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
+            if (isFullStudio) {
+                item {
+                    SectionHeader("Moods & Vibes", "Tailored offline mixes from your acoustic library")
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(MusicMood.entries) { mood ->
+                            LiquidGlassContainer(
+                                modifier = Modifier.clickable { onSelectMood(mood) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(
+                                        text = mood.label,
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = mood.subtitle,
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                         }
                     }
@@ -392,7 +402,7 @@ fun HomeScreen(
             val hasMixes = mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty() ||
                 weatherMix != null || habitMix != null || rediscoverMix != null ||
                 deepCutsMix != null || constellationMix != null || energyFlowMix != null || similarMix != null
-            if (customization.showSmartMixes && hasMixes) {
+            if (isFullStudio && customization.showSmartMixes && hasMixes) {
                 item {
                     SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
                 }
