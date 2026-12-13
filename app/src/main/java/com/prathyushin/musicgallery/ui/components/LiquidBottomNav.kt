@@ -41,16 +41,17 @@ fun LiquidBottomNav(
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
+    val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
 
     LiquidGlassContainer(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(34.dp),
-        tint = Color(0xD9101015)
+        shape = RoundedCornerShape(32.dp),
+        tint = Color(0xEB111117)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -59,7 +60,7 @@ fun LiquidBottomNav(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(44.dp)
                         .clip(CircleShape)
                         .background(if (selected) accentColor else Color.Transparent)
                         .clickable { onDestination(item) },
@@ -68,8 +69,8 @@ fun LiquidBottomNav(
                     Icon(
                         imageVector = icon,
                         contentDescription = item.name,
-                        tint = if (selected) LiquidColors.Background else LiquidColors.TextPrimary,
-                        modifier = Modifier.size(23.dp)
+                        tint = if (selected) selectedContentTint else LiquidColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

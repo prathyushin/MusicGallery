@@ -8,6 +8,7 @@ import android.os.Build
 import android.util.LruCache
 import android.util.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.palette.graphics.Palette
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +21,9 @@ data class ArtworkPalette(
 ) {
     companion object {
         val Default = ArtworkPalette(
-            primaryGlow = Color(0xFFB44CFF),
-            secondaryGlow = Color(0xFFDF3B4B),
-            accent = Color(0xFFD7FF35)
+            primaryGlow = Color(0xFFFA2D48),
+            secondaryGlow = Color(0xFF7C3AED),
+            accent = Color(0xFFFA2D48)
         )
     }
 }
@@ -56,16 +57,36 @@ object ArtworkRepository {
             val light = palette.lightVibrantSwatch?.rgb
                 ?: palette.vibrantSwatch?.rgb
 
+            val rawPrimary = vibrant?.let { Color(it) } ?: ArtworkPalette.Default.primaryGlow
+            val rawSecondary = dark?.let { Color(it) } ?: ArtworkPalette.Default.secondaryGlow
+            val rawAccent = light?.let { Color(it) } ?: ArtworkPalette.Default.accent
+
             val result = ArtworkPalette(
-                primaryGlow = vibrant?.let { Color(it) } ?: ArtworkPalette.Default.primaryGlow,
-                secondaryGlow = dark?.let { Color(it) } ?: ArtworkPalette.Default.secondaryGlow,
-                accent = light?.let { Color(it) } ?: ArtworkPalette.Default.accent
+                primaryGlow = rawPrimary,
+                secondaryGlow = rawSecondary,
+                accent = ensureLegibleOnDark(rawAccent)
             )
             if (track.albumId != 0L) {
                 paletteCache.put(track.albumId, result)
             }
             result
         }
+    }
+
+    /**
+     * Ensures extracted artwork accents remain crisp and readable on dark obsidian surfaces
+     * without becoming muddy or invisible.
+     */
+    private fun ensureLegibleOnDark(color: Color): Color {
+        val lum = color.luminance()
+        if (lum >= 0.22f) return color
+        val lift = ((0.28f - lum) * 1.4f).coerceIn(0.18f, 0.52f)
+        return Color(
+            red = (color.red + (1f - color.red) * lift).coerceIn(0f, 1f),
+            green = (color.green + (1f - color.green) * lift).coerceIn(0f, 1f),
+            blue = (color.blue + (1f - color.blue) * lift).coerceIn(0f, 1f),
+            alpha = 1f
+        )
     }
 
     private fun loadFromMediaStore(context: Context, track: Track, sizePx: Int): Bitmap? {

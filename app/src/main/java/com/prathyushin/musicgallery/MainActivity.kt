@@ -55,7 +55,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -416,6 +421,7 @@ fun MusicGalleryApp(
     }
     var showSeasonDialog by remember { mutableStateOf(false) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var showQuickToolsSheet by remember { mutableStateOf(false) }
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
@@ -875,6 +881,10 @@ fun MusicGalleryApp(
                             trackChangeNonce = trackChangeNonce,
                             motionSpeed = glassLabConfig.motionSpeed
                         )
+                        SeasonalAtmosphereOverlay(
+                            season = activeSeason,
+                            isLightSurface = false
+                        )
 
                         Scaffold(
                             containerColor = Color.Transparent,
@@ -892,89 +902,40 @@ fun MusicGalleryApp(
                                         StudioModeToggle(
                                             isPodcastMode = false,
                                             onSelectMusic = {},
-                                            onSelectPodcast = { switchMode(true) }
+                                            onSelectPodcast = { switchMode(true) },
+                                            accentColor = activePalette.accent
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             LiquidGlassContainer(
                                                 modifier = Modifier
                                                     .size(40.dp)
-                                                    .clickable { showDesignLab = true },
-                                                shape = CircleShape
-                                            ) {
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Palette,
-                                                        contentDescription = "Designer Playground & Living Atmosphere",
-                                                        tint = activePalette.accent,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                            }
-                                            LiquidGlassContainer(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clickable { showStudioHub = true },
-                                                shape = CircleShape
-                                            ) {
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.SpatialAudio,
-                                                        contentDescription = "Liquid Studio Hub",
-                                                        tint = activePalette.accent,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                            }
-                                            LiquidGlassContainer(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clickable { showCustomizeDialog = true },
+                                                    .clickable { showQuickToolsSheet = true },
                                                 shape = CircleShape
                                             ) {
                                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Tune,
-                                                        contentDescription = "Customize app",
+                                                        contentDescription = "Appearance & Studio tools",
+                                                        tint = activePalette.accent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            LiquidGlassContainer(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clickable { showSettings = true },
+                                                shape = CircleShape
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Settings,
+                                                        contentDescription = "Settings",
                                                         tint = LiquidColors.TextPrimary,
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 }
                                             }
-                                        LiquidGlassContainer(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clickable { showSeasonDialog = true },
-                                            shape = CircleShape
-                                        ) {
-                                            val seasonIcon = when (activeSeason) {
-                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
-                                                ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
-                                                else -> Icons.Rounded.AutoAwesome
-                                            }
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = seasonIcon,
-                                                    contentDescription = "Seasonal atmosphere",
-                                                    tint = activePalette.accent,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                        LiquidGlassContainer(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clickable { showSettings = true },
-                                            shape = CircleShape
-                                        ) {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Settings,
-                                                    contentDescription = "Settings",
-                                                    tint = LiquidColors.TextPrimary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
                                         }
                                     }
                                 }
@@ -1612,11 +1573,6 @@ fun MusicGalleryApp(
                 )
             }
 
-            SeasonalAtmosphereOverlay(
-                season = activeSeason,
-                isLightSurface = isPodcastMode
-            )
-
             AnimatedVisibility(
                 visible = pendingUpdate != null,
                 enter = fadeIn(),
@@ -1636,312 +1592,495 @@ fun MusicGalleryApp(
                     )
                 }
             }
-        }
-    }
 
-    if (showOnboardingDialog) {
-        var draftName by remember { mutableStateOf(userName) }
-        var draftRegion by remember { mutableStateOf(userRegion) }
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Welcome to Music Gallery") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Personalize your greetings and seasonal weather. You can change this anytime.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it },
-                        singleLine = true,
-                        label = { Text("Your name") },
-                        placeholder = { Text("e.g. Pratyush") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "Region",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary
-                    )
-                    UserRegion.entries.forEach { regionOption ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { draftRegion = regionOption }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = draftRegion == regionOption,
-                                onClick = { draftRegion = regionOption }
-                            )
-                            Column {
-                                Text(regionOption.label, color = LiquidColors.TextPrimary)
-                                Text(regionOption.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        userName = draftName.trim()
-                        userRegion = draftRegion
-                        sessionStore.saveUserProfile(userName, userRegion)
-                        showOnboardingDialog = false
-                    }
-                ) { Text("Continue") }
-            }
-        )
-    }
-
-    inspectedTrack?.let { target ->
-        ModalBottomSheet(
-            onDismissRequest = { inspectedTrack = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF141419)
-        ) {
-            TrackInfoAndEditorSheet(
-                track = target,
-                accentColor = activePalette.accent,
-                onSaveMetadata = { title, artist, album, year ->
-                    libraryViewModel.updateTrackMetadata(target.id, title, artist, album, year)
-                },
-                onDismiss = { inspectedTrack = null }
+            val dialogRadioColors = RadioButtonDefaults.colors(
+                selectedColor = activePalette.accent,
+                unselectedColor = LiquidColors.TextSecondary
             )
-        }
-    }
+            val dialogSwitchColors = SwitchDefaults.colors(
+                checkedThumbColor = LiquidColors.contentOnAccent(activePalette.accent),
+                checkedTrackColor = activePalette.accent,
+                uncheckedThumbColor = LiquidColors.TextSecondary,
+                uncheckedTrackColor = Color(0xFF282834)
+            )
+            val dialogTextFieldColors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = LiquidColors.TextPrimary,
+                unfocusedTextColor = LiquidColors.TextPrimary,
+                focusedBorderColor = activePalette.accent,
+                unfocusedBorderColor = Color(0x38FFFFFF),
+                focusedLabelColor = activePalette.accent,
+                unfocusedLabelColor = LiquidColors.TextSecondary,
+                cursorColor = activePalette.accent
+            )
 
-    if (showCustomizeDialog) {
-        AlertDialog(
-            onDismissRequest = { showCustomizeDialog = false },
-            title = { Text("Customize Music Gallery") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (showQuickToolsSheet) {
+                ModalBottomSheet(
+                    onDismissRequest = { showQuickToolsSheet = false },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = LiquidColors.DialogSurface
                 ) {
-                    Text("Accent Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    AccentPreset.entries.forEach { preset ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                customization = customization.copy(accentPreset = preset)
-                                sessionStore.saveCustomization(customization)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Appearance & Studio",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "Personalize your theme, minimal atmosphere, and spatial audio tools.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        Spacer(Modifier.height(4.dp))
+
+                        val quickTools = listOf(
+                            Triple(Icons.Rounded.Tune, "Customize Appearance", "Accent colors, card corners, cover style & home sections") to {
+                                showQuickToolsSheet = false
+                                showCustomizeDialog = true
                             },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = customization.accentPreset == preset,
-                                onClick = {
-                                    customization = customization.copy(accentPreset = preset)
-                                    sessionStore.saveCustomization(customization)
-                                }
-                            )
-                            Text(preset.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-
-                    Text("Card Corners", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    CornerStyle.entries.forEach { style ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                customization = customization.copy(cornerStyle = style)
-                                sessionStore.saveCustomization(customization)
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = customization.cornerStyle == style,
-                                onClick = {
-                                    customization = customization.copy(cornerStyle = style)
-                                    sessionStore.saveCustomization(customization)
-                                }
-                            )
-                            Text(style.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-
-                    Text("Now Playing Artwork", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    PlayerCoverStyle.entries.forEach { cover ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                customization = customization.copy(playerCoverStyle = cover)
-                                sessionStore.saveCustomization(customization)
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = customization.playerCoverStyle == cover,
-                                onClick = {
-                                    customization = customization.copy(playerCoverStyle = cover)
-                                    sessionStore.saveCustomization(customization)
-                                }
-                            )
-                            Text(cover.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-
-                    Text("Scrubber Style", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    ScrubberStyle.entries.forEach { scrub ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                customization = customization.copy(scrubberStyle = scrub)
-                                sessionStore.saveCustomization(customization)
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = customization.scrubberStyle == scrub,
-                                onClick = {
-                                    customization = customization.copy(scrubberStyle = scrub)
-                                    sessionStore.saveCustomization(customization)
-                                }
-                            )
-                            Text(scrub.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-
-                    Text("Home Sections", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Smart Mixes", color = LiquidColors.TextPrimary)
-                        Switch(checked = customization.showSmartMixes, onCheckedChange = {
-                            customization = customization.copy(showSmartMixes = it)
-                            sessionStore.saveCustomization(customization)
-                        })
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Quick Picks", color = LiquidColors.TextPrimary)
-                        Switch(checked = customization.showQuickPicks, onCheckedChange = {
-                            customization = customization.copy(showQuickPicks = it)
-                            sessionStore.saveCustomization(customization)
-                        })
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Albums Rail", color = LiquidColors.TextPrimary)
-                        Switch(checked = customization.showAlbumsRail, onCheckedChange = {
-                            customization = customization.copy(showAlbumsRail = it)
-                            sessionStore.saveCustomization(customization)
-                        })
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recently Added", color = LiquidColors.TextPrimary)
-                        Switch(checked = customization.showRecentlyAdded, onCheckedChange = {
-                            customization = customization.copy(showRecentlyAdded = it)
-                            sessionStore.saveCustomization(customization)
-                        })
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCustomizeDialog = false }) { Text("Done") }
-            }
-        )
-    }
-
-    if (showSeasonDialog) {
-        var editName by remember(showSeasonDialog) { mutableStateOf(userName) }
-        AlertDialog(
-            onDismissRequest = { showSeasonDialog = false },
-            title = { Text("Profile & Seasonal Atmosphere") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        singleLine = true,
-                        label = { Text("Your name") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text("Region", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    UserRegion.entries.forEach { regionOption ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    userRegion = regionOption
-                                    sessionStore.saveUserProfile(editName, regionOption)
+                            Triple(
+                                when (activeSeason) {
+                                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
+                                    ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
+                                    else -> Icons.Rounded.AutoAwesome
                                 },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = userRegion == regionOption,
-                                onClick = {
-                                    userRegion = regionOption
-                                    sessionStore.saveUserProfile(editName, regionOption)
-                                }
-                            )
-                            Text(regionOption.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Atmosphere", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    SeasonPreference.entries.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    seasonPref = option
-                                    sessionStore.saveSeasonPreference(option.name)
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = seasonPref == option,
-                                onClick = {
-                                    seasonPref = option
-                                    sessionStore.saveSeasonPreference(option.name)
-                                }
-                            )
-                            Text(option.label, color = LiquidColors.TextPrimary)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        userName = editName.trim()
-                        sessionStore.saveUserProfile(userName, userRegion)
-                        showSeasonDialog = false
-                    }
-                ) { Text("Done") }
-            }
-        )
-    }
+                                "Profile & Atmosphere",
+                                "Greeting name, region & minimal seasonal ambience"
+                            ) to {
+                                showQuickToolsSheet = false
+                                showSeasonDialog = true
+                            },
+                            Triple(Icons.Rounded.Palette, "Designer Playground", "Liquid Glass lab, typography & living atmosphere") to {
+                                showQuickToolsSheet = false
+                                showDesignLab = true
+                            },
+                            Triple(Icons.Rounded.SpatialAudio, "Liquid Studio Hub", "4-Stem remix, Auracast, Spatial Audio & LAN sync") to {
+                                showQuickToolsSheet = false
+                                showStudioHub = true
+                            }
+                        )
 
-    trackForPlaylistDialog?.let { targetTrack ->
-        AlertDialog(
-            onDismissRequest = { trackForPlaylistDialog = null },
-            title = { Text("Add to Playlist") },
-            text = {
-                if (playlists.isEmpty()) {
-                    Text("Create a playlist in Library > Playlists first.")
-                } else {
-                    Column {
-                        playlists.forEach { playlist ->
-                            TextButton(
-                                onClick = {
-                                    libraryViewModel.addTrackToPlaylist(playlist.id, targetTrack.id)
-                                    trackForPlaylistDialog = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                        quickTools.forEach { (meta, action) ->
+                            val (icon, title, subtitle) = meta
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = action),
+                                shape = RoundedCornerShape(18.dp),
+                                tint = LiquidColors.SurfaceElevated
                             ) {
-                                Text(playlist.name, modifier = Modifier.fillMaxWidth())
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = title,
+                                        tint = activePalette.accent,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LiquidColors.TextSecondary
+                                        )
+                                    }
+                                }
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { trackForPlaylistDialog = null }) { Text("Close") }
             }
-        )
+
+            if (showOnboardingDialog) {
+                var draftName by remember { mutableStateOf(userName) }
+                var draftRegion by remember { mutableStateOf(userRegion) }
+                AlertDialog(
+                    onDismissRequest = {},
+                    containerColor = LiquidColors.DialogSurface,
+                    titleContentColor = LiquidColors.TextPrimary,
+                    textContentColor = LiquidColors.TextSecondary,
+                    title = {
+                        Text(
+                            "Welcome to Music Gallery",
+                            color = LiquidColors.TextPrimary,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Personalize your greetings and seasonal weather. You can change this anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary
+                            )
+                            OutlinedTextField(
+                                value = draftName,
+                                onValueChange = { draftName = it },
+                                singleLine = true,
+                                label = { Text("Your name") },
+                                placeholder = { Text("e.g. Pratyush", color = LiquidColors.TextMuted) },
+                                colors = dialogTextFieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "Region",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            UserRegion.entries.forEach { regionOption ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { draftRegion = regionOption }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = draftRegion == regionOption,
+                                        onClick = { draftRegion = regionOption },
+                                        colors = dialogRadioColors
+                                    )
+                                    Column {
+                                        Text(regionOption.label, color = LiquidColors.TextPrimary)
+                                        Text(regionOption.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                userName = draftName.trim()
+                                userRegion = draftRegion
+                                sessionStore.saveUserProfile(userName, userRegion)
+                                showOnboardingDialog = false
+                            }
+                        ) {
+                            Text("Continue", color = activePalette.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+
+            inspectedTrack?.let { target ->
+                ModalBottomSheet(
+                    onDismissRequest = { inspectedTrack = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = LiquidColors.DialogSurface
+                ) {
+                    TrackInfoAndEditorSheet(
+                        track = target,
+                        accentColor = activePalette.accent,
+                        onSaveMetadata = { title, artist, album, year ->
+                            libraryViewModel.updateTrackMetadata(target.id, title, artist, album, year)
+                        },
+                        onDismiss = { inspectedTrack = null }
+                    )
+                }
+            }
+
+            if (showCustomizeDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCustomizeDialog = false },
+                    containerColor = LiquidColors.DialogSurface,
+                    titleContentColor = LiquidColors.TextPrimary,
+                    textContentColor = LiquidColors.TextSecondary,
+                    title = {
+                        Text(
+                            "Customize Music Gallery",
+                            color = LiquidColors.TextPrimary,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Accent Color", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            AccentPreset.entries.forEach { preset ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        customization = customization.copy(accentPreset = preset)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = customization.accentPreset == preset,
+                                        onClick = {
+                                            customization = customization.copy(accentPreset = preset)
+                                            sessionStore.saveCustomization(customization)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(preset.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+
+                            Text("Card Corners", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            CornerStyle.entries.forEach { style ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        customization = customization.copy(cornerStyle = style)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = customization.cornerStyle == style,
+                                        onClick = {
+                                            customization = customization.copy(cornerStyle = style)
+                                            sessionStore.saveCustomization(customization)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(style.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+
+                            Text("Now Playing Artwork", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            PlayerCoverStyle.entries.forEach { cover ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        customization = customization.copy(playerCoverStyle = cover)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = customization.playerCoverStyle == cover,
+                                        onClick = {
+                                            customization = customization.copy(playerCoverStyle = cover)
+                                            sessionStore.saveCustomization(customization)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(cover.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+
+                            Text("Scrubber Style", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            ScrubberStyle.entries.forEach { scrub ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        customization = customization.copy(scrubberStyle = scrub)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = customization.scrubberStyle == scrub,
+                                        onClick = {
+                                            customization = customization.copy(scrubberStyle = scrub)
+                                            sessionStore.saveCustomization(customization)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(scrub.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+
+                            Text("Home Sections", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Smart Mixes", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.showSmartMixes,
+                                    onCheckedChange = {
+                                        customization = customization.copy(showSmartMixes = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Quick Picks", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.showQuickPicks,
+                                    onCheckedChange = {
+                                        customization = customization.copy(showQuickPicks = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Albums Rail", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.showAlbumsRail,
+                                    onCheckedChange = {
+                                        customization = customization.copy(showAlbumsRail = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recently Added", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.showRecentlyAdded,
+                                    onCheckedChange = {
+                                        customization = customization.copy(showRecentlyAdded = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showCustomizeDialog = false }) {
+                            Text("Done", color = activePalette.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+
+            if (showSeasonDialog) {
+                var editName by remember(showSeasonDialog) { mutableStateOf(userName) }
+                AlertDialog(
+                    onDismissRequest = { showSeasonDialog = false },
+                    containerColor = LiquidColors.DialogSurface,
+                    titleContentColor = LiquidColors.TextPrimary,
+                    textContentColor = LiquidColors.TextSecondary,
+                    title = {
+                        Text(
+                            "Profile & Seasonal Atmosphere",
+                            color = LiquidColors.TextPrimary,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { editName = it },
+                                singleLine = true,
+                                label = { Text("Your name") },
+                                colors = dialogTextFieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("Region", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            UserRegion.entries.forEach { regionOption ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            userRegion = regionOption
+                                            sessionStore.saveUserProfile(editName, regionOption)
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = userRegion == regionOption,
+                                        onClick = {
+                                            userRegion = regionOption
+                                            sessionStore.saveUserProfile(editName, regionOption)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(regionOption.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("Atmosphere", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            SeasonPreference.entries.forEach { option ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            seasonPref = option
+                                            sessionStore.saveSeasonPreference(option.name)
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = seasonPref == option,
+                                        onClick = {
+                                            seasonPref = option
+                                            sessionStore.saveSeasonPreference(option.name)
+                                        },
+                                        colors = dialogRadioColors
+                                    )
+                                    Text(option.label, color = LiquidColors.TextPrimary)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                userName = editName.trim()
+                                sessionStore.saveUserProfile(userName, userRegion)
+                                showSeasonDialog = false
+                            }
+                        ) {
+                            Text("Done", color = activePalette.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+
+            trackForPlaylistDialog?.let { targetTrack ->
+                AlertDialog(
+                    onDismissRequest = { trackForPlaylistDialog = null },
+                    containerColor = LiquidColors.DialogSurface,
+                    titleContentColor = LiquidColors.TextPrimary,
+                    textContentColor = LiquidColors.TextSecondary,
+                    title = {
+                        Text(
+                            "Add to Playlist",
+                            color = LiquidColors.TextPrimary,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    },
+                    text = {
+                        if (playlists.isEmpty()) {
+                            Text("Create a playlist in Library > Playlists first.", color = LiquidColors.TextSecondary)
+                        } else {
+                            Column {
+                                playlists.forEach { playlist ->
+                                    TextButton(
+                                        onClick = {
+                                            libraryViewModel.addTrackToPlaylist(playlist.id, targetTrack.id)
+                                            trackForPlaylistDialog = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(playlist.name, color = LiquidColors.TextPrimary, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { trackForPlaylistDialog = null }) {
+                            Text("Close", color = activePalette.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+        }
     }
 }

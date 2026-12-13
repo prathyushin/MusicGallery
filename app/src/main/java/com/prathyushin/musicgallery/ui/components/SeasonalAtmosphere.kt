@@ -96,10 +96,8 @@ fun resolveActiveSeason(
 }
 
 private fun resolveKeralaFestivalOrSeason(year: Int, month: Int, day: Int): ActiveSeason {
-    // Vishu (April 14-15)
     if (month == 4 && day in 14..15) return ActiveSeason.VISHU
 
-    // Onam (Thiruvonam windows 2026-2030)
     val isOnam = when (year) {
         2026 -> month == 8 && day in 24..28
         2027 -> month == 9 && day in 10..14
@@ -110,7 +108,6 @@ private fun resolveKeralaFestivalOrSeason(year: Int, month: Int, day: Int): Acti
     }
     if (isOnam) return ActiveSeason.ONAM
 
-    // Diwali / Thrissur Pooram / Republic Day / Independence Day
     val isDiwali = when (year) {
         2026 -> month == 11 && day in 7..9
         2027 -> month == 10 && day in 28..30
@@ -120,13 +117,8 @@ private fun resolveKeralaFestivalOrSeason(year: Int, month: Int, day: Int): Acti
     if (isDiwali) return ActiveSeason.FESTIVE
     if ((month == 1 && day == 26) || (month == 8 && day == 15)) return ActiveSeason.FESTIVE
 
-    // Christmas (widely celebrated across Kerala in December)
     if (month == 12 && day in 20..26) return ActiveSeason.CHRISTMAS
 
-    // Kerala Seasons:
-    // Mar - May: Venal (Summer Sun)
-    // Jun - Nov: Edavappathi & Thulavarsham (Monsoon Rain)
-    // Dec - Feb: Cool Winter Mist
     return when (month) {
         in 3..5 -> ActiveSeason.SUMMER
         in 6..11 -> ActiveSeason.MONSOON
@@ -158,6 +150,11 @@ private data class Particle(
     val tintIndex: Int
 )
 
+/**
+ * Minimal, whisper-subtle seasonal ambient background layer.
+ * Rendered behind UI content with low particle density, tiny radii, and soft opacity
+ * so it enhances mood without ever distracting from text or cards.
+ */
 @Composable
 fun SeasonalAtmosphereOverlay(
     season: ActiveSeason,
@@ -172,9 +169,9 @@ fun SeasonalAtmosphereOverlay(
     }
 
     val particleCount = when (season) {
-        ActiveSeason.MONSOON -> 46
-        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 38
-        else -> 32
+        ActiveSeason.MONSOON -> 16
+        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 12
+        else -> 10
     }
 
     val particles = remember(season) {
@@ -183,17 +180,17 @@ fun SeasonalAtmosphereOverlay(
             Particle(
                 xFraction = rng.nextFloat(),
                 yOffset = rng.nextFloat(),
-                speed = if (season == ActiveSeason.MONSOON) 0.35f + rng.nextFloat() * 0.25f else 0.045f + rng.nextFloat() * 0.065f,
+                speed = if (season == ActiveSeason.MONSOON) 0.22f + rng.nextFloat() * 0.14f else 0.022f + rng.nextFloat() * 0.028f,
                 radiusDp = when (season) {
-                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 1.6f + rng.nextFloat() * 2.8f
-                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 2.4f + rng.nextFloat() * 2.8f
-                    ActiveSeason.AUTUMN -> 3.0f + rng.nextFloat() * 3.2f
-                    ActiveSeason.FESTIVE -> 1.8f + rng.nextFloat() * 2.4f
-                    else -> 2.0f
+                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 0.9f + rng.nextFloat() * 1.1f
+                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 1.2f + rng.nextFloat() * 1.1f
+                    ActiveSeason.AUTUMN -> 1.4f + rng.nextFloat() * 1.2f
+                    ActiveSeason.FESTIVE -> 1.0f + rng.nextFloat() * 1.0f
+                    else -> 1.1f
                 },
-                driftAmplitude = if (season == ActiveSeason.MONSOON) 2f else 10f + rng.nextFloat() * 20f,
+                driftAmplitude = if (season == ActiveSeason.MONSOON) 1.5f else 6f + rng.nextFloat() * 10f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = if (season == ActiveSeason.MONSOON) 0.16f + rng.nextFloat() * 0.22f else 0.28f + rng.nextFloat() * 0.42f,
+                alpha = if (season == ActiveSeason.MONSOON) 0.08f + rng.nextFloat() * 0.10f else 0.08f + rng.nextFloat() * 0.12f,
                 tintIndex = rng.nextInt(3)
             )
         }
@@ -213,12 +210,13 @@ fun SeasonalAtmosphereOverlay(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
         val t = timeSec
 
         particles.forEach { p ->
             val yFrac = (p.yOffset + t * p.speed) % 1.0f
             val y = yFrac * (h + 40f) - 20f
-            val x = (p.xFraction * w + sin(t * 1.1f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val x = (p.xFraction * w + sin(t * 0.7f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
             val radiusPx = p.radiusDp.dp.toPx()
 
             if (season == ActiveSeason.MONSOON) {
@@ -227,12 +225,12 @@ fun SeasonalAtmosphereOverlay(
                 } else {
                     Color(0xFF90CAF9).copy(alpha = p.alpha)
                 }
-                val dropLen = 18.dp.toPx()
+                val dropLen = 12.dp.toPx()
                 drawLine(
                     color = rainColor,
                     start = Offset(x, y),
-                    end = Offset(x - 3.dp.toPx(), y + dropLen),
-                    strokeWidth = 1.3.dp.toPx(),
+                    end = Offset(x - 2.dp.toPx(), y + dropLen),
+                    strokeWidth = 0.9.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 return@forEach
@@ -270,7 +268,7 @@ fun SeasonalAtmosphereOverlay(
             }
 
             if (season == ActiveSeason.AUTUMN || season == ActiveSeason.SPRING || season == ActiveSeason.ONAM || season == ActiveSeason.VISHU) {
-                rotate(degrees = (t * 28f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
+                rotate(degrees = (t * 18f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
                     drawOval(
                         color = color,
                         topLeft = Offset(x - radiusPx, y - radiusPx * 0.6f),
@@ -294,62 +292,58 @@ private fun SummerSunEmblem(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "summerSun")
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            tween(4200, easing = LinearEasing),
+            RepeatMode.Reverse
+        ),
+        label = "sunPulse"
+    )
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "sunRotation"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(4200), RepeatMode.Reverse),
-        label = "sunPulse"
+        animationSpec = infiniteRepeatable(
+            tween(42000, easing = LinearEasing),
+            RepeatMode.Restart
+        ),
+        label = "sunRotate"
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
-        val center = Offset(size.width * 0.86f, size.height * 0.11f)
-        val haloRadius = (110.dp.toPx() * pulse).coerceAtLeast(1f)
-        val coreRadius = 20.dp.toPx()
-        val sunColor = if (isLightSurface) Color(0xFFF6A623) else Color(0xFFFFCA28)
+        val center = Offset(size.width - 34.dp.toPx(), 48.dp.toPx())
+        val baseRadius = 56.dp.toPx() * pulse
+        val glowAlpha = if (isLightSurface) 0.10f else 0.08f
+        val coreAlpha = if (isLightSurface) 0.14f else 0.10f
 
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(sunColor.copy(alpha = 0.24f), Color.Transparent),
+                colors = listOf(
+                    Color(0xFFFFD54F).copy(alpha = glowAlpha),
+                    Color(0xFFFF9800).copy(alpha = glowAlpha * 0.45f),
+                    Color.Transparent
+                ),
                 center = center,
-                radius = haloRadius
+                radius = baseRadius.coerceAtLeast(1f)
             ),
-            radius = haloRadius,
+            radius = baseRadius.coerceAtLeast(1f),
             center = center
         )
 
-        rotate(degrees = rotation, pivot = center) {
-            val rayCount = 12
-            for (i in 0 until rayCount) {
-                val angleRad = (i * (360f / rayCount)) * (PI / 180.0)
-                val inner = coreRadius + 6.dp.toPx()
-                val outer = coreRadius + 15.dp.toPx()
-                drawLine(
-                    color = sunColor.copy(alpha = 0.55f),
-                    start = Offset(
-                        center.x + (cos(angleRad) * inner).toFloat(),
-                        center.y + (sin(angleRad) * inner).toFloat()
-                    ),
-                    end = Offset(
-                        center.x + (cos(angleRad) * outer).toFloat(),
-                        center.y + (sin(angleRad) * outer).toFloat()
-                    ),
-                    strokeWidth = 2.2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
+        val rayCount = 8
+        for (i in 0 until rayCount) {
+            val angleRad = ((rotation + i * (360f / rayCount)) * PI / 180.0).toFloat()
+            val inner = 16.dp.toPx()
+            val outer = 28.dp.toPx() * pulse
+            drawLine(
+                color = Color(0xFFFFE082).copy(alpha = coreAlpha),
+                start = Offset(center.x + cos(angleRad) * inner, center.y + sin(angleRad) * inner),
+                end = Offset(center.x + cos(angleRad) * outer, center.y + sin(angleRad) * outer),
+                strokeWidth = 1.2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
         }
-
-        drawCircle(
-            color = sunColor.copy(alpha = 0.45f),
-            radius = coreRadius,
-            center = center
-        )
     }
 }

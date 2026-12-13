@@ -14,6 +14,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,20 +22,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -103,7 +100,7 @@ fun Modifier.liquidGlassPressScale(
 @Composable
 fun LiquidGlassContainer(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     tint: Color = LiquidColors.GlassDarkFill,
     borderWidth: Dp = 1.dp,
     opticalRefraction: Boolean = false,
@@ -112,14 +109,14 @@ fun LiquidGlassContainer(
     val specularBorder = Brush.verticalGradient(
         colors = listOf(
             LiquidColors.GlassHighlightTop,
-            Color(0x18FFFFFF),
+            Color(0x12FFFFFF),
             LiquidColors.GlassHighlightBottom
         )
     )
     val innerSheen = Brush.verticalGradient(
         colors = listOf(
-            Color(0x1EFFFFFF),
-            Color(0x07FFFFFF),
+            Color(0x10FFFFFF),
+            Color(0x04FFFFFF),
             Color.Transparent
         )
     )
@@ -161,6 +158,10 @@ fun LiquidGlassContainer(
     )
 }
 
+/**
+ * Clean, artifact-free ambient gradient backdrop using full-bleed radial Canvas brushes.
+ * Eliminates the rectangular Modifier.blur() clipping box while keeping foreground text razor-sharp.
+ */
 @Composable
 fun LiquidAuraBackground(
     palette: ArtworkPalette,
@@ -177,60 +178,66 @@ fun LiquidAuraBackground(
         label = "secondaryGlow"
     )
     val transition = rememberInfiniteTransition(label = "liquidAura")
-    val scale by transition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            tween(7000, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "auraScale"
-    )
     val drift by transition.animateFloat(
-        initialValue = -30f,
-        targetValue = 36f,
+        initialValue = -0.04f,
+        targetValue = 0.04f,
         animationSpec = infiniteRepeatable(
-            tween(9000, easing = LinearEasing),
+            tween(11000, easing = FastOutSlowInEasing),
             RepeatMode.Reverse
         ),
         label = "auraDrift"
     )
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            tween(9000, easing = LinearEasing),
+            RepeatMode.Reverse
+        ),
+        label = "auraPulse"
+    )
 
-    Box(modifier.fillMaxSize().background(LiquidColors.Background)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationX = drift }
-        ) {
-            Box(
-                Modifier
-                    .offset((-80).dp, (-90).dp)
-                    .size(410.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .blur(120.dp)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(primaryColor.copy(alpha = 0.36f), Color.Transparent)
-                        ),
-                        CircleShape
-                    )
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(110.dp, 90.dp)
-                    .size(360.dp)
-                    .blur(120.dp)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(secondaryColor.copy(alpha = 0.24f), Color.Transparent)
-                        ),
-                        CircleShape
-                    )
-            )
-        }
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        // Subtle top-left ambient wash (smoothly feathered to transparent, zero hard edges)
+        val topCenter = Offset(w * (0.18f + drift), h * 0.06f)
+        val topRadius = (maxOf(w, h) * 0.62f * pulse).coerceAtLeast(1f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to primaryColor.copy(alpha = 0.16f),
+                    0.45f to primaryColor.copy(alpha = 0.06f),
+                    1.0f to Color.Transparent
+                ),
+                center = topCenter,
+                radius = topRadius
+            ),
+            radius = topRadius,
+            center = topCenter
+        )
+
+        // Subtle bottom-right ambient wash
+        val bottomCenter = Offset(w * (0.86f - drift), h * 0.88f)
+        val bottomRadius = (maxOf(w, h) * 0.56f).coerceAtLeast(1f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to secondaryColor.copy(alpha = 0.12f),
+                    0.50f to secondaryColor.copy(alpha = 0.04f),
+                    1.0f to Color.Transparent
+                ),
+                center = bottomCenter,
+                radius = bottomRadius
+            ),
+            radius = bottomRadius,
+            center = bottomCenter
+        )
     }
 }

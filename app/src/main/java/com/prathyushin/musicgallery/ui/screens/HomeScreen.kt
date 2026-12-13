@@ -1,5 +1,6 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,30 +28,30 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.model.AlbumGroup
+import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.DaylistMix
 import com.prathyushin.musicgallery.radio.MusicMood
-import com.prathyushin.musicgallery.model.AlbumGroup
-import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
-import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
 
@@ -95,6 +95,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
+    val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }
@@ -104,31 +105,41 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 165.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
     ) {
         item {
-            Text(
-                text = greeting,
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
-                color = accentColor
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Your sound,\nyour world.",
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                color = LiquidColors.TextPrimary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (tracks.isEmpty()) {
-                    "Music Gallery scans audio stored on your device."
-                } else {
-                    "${tracks.size} songs · ${albums.size} albums · ${favorites.size} favorites"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = LiquidColors.TextSecondary
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.6.sp
+                    ),
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Listen Now",
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
+                    ),
+                    color = LiquidColors.TextPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (tracks.isEmpty()) {
+                        "Music Gallery scans audio stored on your device."
+                    } else {
+                        "${tracks.size} songs · ${albums.size} albums · ${favorites.size} favorites"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiquidColors.TextSecondary
+                )
+            }
         }
 
         if (lastCollection != null && onResumeLastCollection != null) {
@@ -138,20 +149,23 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .clickable(onClick = onResumeLastCollection),
                     shape = RoundedCornerShape(20.dp),
-                    opticalRefraction = true
+                    tint = LiquidColors.GlassDarkFill
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "CONTINUE WHERE YOU LEFT OFF",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                text = "CONTINUE LISTENING",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.1.sp
+                                ),
                                 color = accentColor
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 text = lastCollection.first,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -160,6 +174,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (lastCollection.second.isNotBlank()) {
+                                Spacer(Modifier.height(1.dp))
                                 Text(
                                     text = lastCollection.second,
                                     style = MaterialTheme.typography.bodySmall,
@@ -171,12 +186,17 @@ fun HomeScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(accentColor),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, "Resume", tint = LiquidColors.Background, modifier = Modifier.size(22.dp))
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Resume",
+                                tint = onAccentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
@@ -189,30 +209,35 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
-                    shape = RoundedCornerShape(24.dp),
-                    tint = accentColor.copy(alpha = 0.14f),
-                    opticalRefraction = true
+                    shape = RoundedCornerShape(22.dp),
+                    tint = Color(0xE816161F)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 62.dp, cornerRadius = 16.dp)
+                        TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp),
-                                color = accentColor
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                ),
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = daylistMix.title,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -256,11 +281,11 @@ fun HomeScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Surprise Me",
-                                color = Color.Black,
+                                color = onAccentColor,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -457,50 +482,51 @@ fun HomeScreen(
             }
 
             if (customization.showQuickPicks) {
-            item {
-                SectionHeader("Quick Picks", "Jump straight back into your library")
-            }
-            item {
-                val rows = if (quickPicks.size > 2) 2 else 1
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.height((rows * 94 + (rows - 1) * 12).dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    userScrollEnabled = false
-                ) {
-                    items(quickPicks, key = { it.id }) { track ->
-                        LiquidGlassContainer(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(94.dp)
-                                .clickable {
-                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    onPlayTracks(tracks, idx)
-                                },
-                            shape = RoundedCornerShape(22.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize().padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                item {
+                    SectionHeader("Quick Picks", "Jump straight back into your library")
+                }
+                item {
+                    val rows = if (quickPicks.size > 2) 2 else 1
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.height((rows * 90 + (rows - 1) * 12).dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(quickPicks, key = { it.id }) { track ->
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(90.dp)
+                                    .clickable {
+                                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                        onPlayTracks(tracks, idx)
+                                    },
+                                shape = RoundedCornerShape(18.dp)
                             ) {
-                                TrackArtwork(track = track, size = 68.dp, cornerRadius = 14.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.title,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = LiquidColors.TextPrimary
-                                    )
-                                    Text(
-                                        text = track.artist,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = LiquidColors.TextSecondary
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TrackArtwork(track = track, size = 64.dp, cornerRadius = 12.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LiquidColors.TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -508,7 +534,6 @@ fun HomeScreen(
                 }
             }
 
-            }
             if (customization.showAlbumsRail && albums.isNotEmpty()) {
                 item {
                     SectionHeader("Albums", "Tap any album to explore its tracks")
@@ -524,7 +549,7 @@ fun HomeScreen(
                                 TrackArtwork(
                                     track = album.tracks.firstOrNull(),
                                     size = 142.dp,
-                                    cornerRadius = 22.dp
+                                    cornerRadius = 18.dp
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
@@ -561,10 +586,10 @@ fun HomeScreen(
                                         val idx = recentlyAdded.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                                         onPlayTracks(recentlyAdded, idx)
                                     },
-                                shape = RoundedCornerShape(22.dp)
+                                shape = RoundedCornerShape(18.dp)
                             ) {
                                 Column(Modifier.padding(10.dp)) {
-                                    TrackArtwork(track = track, size = 116.dp, cornerRadius = 16.dp)
+                                    TrackArtwork(track = track, size = 116.dp, cornerRadius = 14.dp)
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         text = track.title,
@@ -611,7 +636,6 @@ fun HomeScreen(
     }
 }
 
-
 @Composable
 private fun SmartMixCard(
     title: String,
@@ -640,7 +664,8 @@ private fun SmartMixCard(
                 text = subtitle,
                 color = LiquidColors.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

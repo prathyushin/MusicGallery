@@ -539,10 +539,12 @@ fun StudioModeToggle(
     isPodcastMode: Boolean,
     onSelectMusic: () -> Unit,
     onSelectPodcast: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = com.prathyushin.musicgallery.ui.LiquidColors.Accent
 ) {
-    val containerBg = if (isPodcastMode) StudioLightColors.CardMuted else Color(0x26FFFFFF)
-    val borderCol = if (isPodcastMode) StudioLightColors.Border else Color(0x33FFFFFF)
+    val containerBg = if (isPodcastMode) StudioLightColors.CardMuted else Color(0xCC14141B)
+    val borderCol = if (isPodcastMode) StudioLightColors.Border else Color(0x26FFFFFF)
+    val onAccent = com.prathyushin.musicgallery.ui.LiquidColors.contentOnAccent(accentColor)
 
     Row(
         modifier = modifier
@@ -555,13 +557,13 @@ fun StudioModeToggle(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (!isPodcastMode) Color(0xFFD7FF35) else Color.Transparent)
+                .background(if (!isPodcastMode) accentColor else Color.Transparent)
                 .clickable(onClick = onSelectMusic)
                 .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Text(
                 text = "Music",
-                color = if (!isPodcastMode) Color(0xFF09090B) else StudioLightColors.InkSecondary,
+                color = if (!isPodcastMode) onAccent else StudioLightColors.InkSecondary,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
@@ -574,7 +576,7 @@ fun StudioModeToggle(
         ) {
             Text(
                 text = "Podcasts",
-                color = if (isPodcastMode) Color.White else Color(0xFFA0A0AD),
+                color = if (isPodcastMode) Color.White else com.prathyushin.musicgallery.ui.LiquidColors.TextSecondary,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
