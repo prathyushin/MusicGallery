@@ -106,17 +106,18 @@ fun LiquidGlassContainer(
     opticalRefraction: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    // Ice-mist top specular rim + slate bottom hairline inspired by frosted glassmorphism pills
     val specularBorder = Brush.verticalGradient(
         colors = listOf(
             LiquidColors.GlassHighlightTop,
-            Color(0x12FFFFFF),
+            Color(0x18B8D0DE),
             LiquidColors.GlassHighlightBottom
         )
     )
     val innerSheen = Brush.verticalGradient(
         colors = listOf(
-            Color(0x10FFFFFF),
-            Color(0x04FFFFFF),
+            Color(0x1ACBE9FD),
+            Color(0x06B8D0DE),
             Color.Transparent
         )
     )
@@ -159,8 +160,8 @@ fun LiquidGlassContainer(
 }
 
 /**
- * Clean, artifact-free ambient gradient backdrop using full-bleed radial Canvas brushes.
- * Eliminates the rectangular Modifier.blur() clipping box while keeping foreground text razor-sharp.
+ * Smooth Black Pearl & Slate Blue atmospheric gradient backdrop.
+ * Uses full-bleed radial Canvas brushes with zero blur clipping and soft cobalt/slate depth.
  */
 @Composable
 fun LiquidAuraBackground(
@@ -179,19 +180,19 @@ fun LiquidAuraBackground(
     )
     val transition = rememberInfiniteTransition(label = "liquidAura")
     val drift by transition.animateFloat(
-        initialValue = -0.04f,
-        targetValue = 0.04f,
+        initialValue = -0.035f,
+        targetValue = 0.035f,
         animationSpec = infiniteRepeatable(
-            tween(11000, easing = FastOutSlowInEasing),
+            tween(12000, easing = FastOutSlowInEasing),
             RepeatMode.Reverse
         ),
         label = "auraDrift"
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
+        initialValue = 0.95f,
+        targetValue = 1.05f,
         animationSpec = infiniteRepeatable(
-            tween(9000, easing = LinearEasing),
+            tween(9500, easing = LinearEasing),
             RepeatMode.Reverse
         ),
         label = "auraPulse"
@@ -200,20 +201,28 @@ fun LiquidAuraBackground(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(LiquidColors.Background)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        LiquidColors.Background,
+                        Color(0xFF081824),
+                        LiquidColors.Background
+                    )
+                )
+            )
     ) {
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        // Subtle top-left ambient wash (smoothly feathered to transparent, zero hard edges)
-        val topCenter = Offset(w * (0.18f + drift), h * 0.06f)
-        val topRadius = (maxOf(w, h) * 0.62f * pulse).coerceAtLeast(1f)
+        // Soft top-left luminous cobalt/accent atmospheric glow
+        val topCenter = Offset(w * (0.14f + drift), h * 0.08f)
+        val topRadius = (maxOf(w, h) * 0.64f * pulse).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to primaryColor.copy(alpha = 0.16f),
-                    0.45f to primaryColor.copy(alpha = 0.06f),
+                    0.0f to primaryColor.copy(alpha = 0.22f),
+                    0.42f to primaryColor.copy(alpha = 0.08f),
                     1.0f to Color.Transparent
                 ),
                 center = topCenter,
@@ -223,14 +232,31 @@ fun LiquidAuraBackground(
             center = topCenter
         )
 
-        // Subtle bottom-right ambient wash
-        val bottomCenter = Offset(w * (0.86f - drift), h * 0.88f)
-        val bottomRadius = (maxOf(w, h) * 0.56f).coerceAtLeast(1f)
+        // Subtle mid-left slate mist sheen (echoing Slate Blue glassmorphism depth)
+        val midCenter = Offset(w * (0.08f - drift), h * 0.56f)
+        val midRadius = (maxOf(w, h) * 0.48f).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to secondaryColor.copy(alpha = 0.12f),
-                    0.50f to secondaryColor.copy(alpha = 0.04f),
+                    0.0f to LiquidColors.SlateSteel.copy(alpha = 0.22f),
+                    0.55f to LiquidColors.SlateSteel.copy(alpha = 0.06f),
+                    1.0f to Color.Transparent
+                ),
+                center = midCenter,
+                radius = midRadius
+            ),
+            radius = midRadius,
+            center = midCenter
+        )
+
+        // Soft bottom-right secondary glow
+        val bottomCenter = Offset(w * (0.88f - drift), h * 0.88f)
+        val bottomRadius = (maxOf(w, h) * 0.54f).coerceAtLeast(1f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to secondaryColor.copy(alpha = 0.16f),
+                    0.50f to secondaryColor.copy(alpha = 0.05f),
                     1.0f to Color.Transparent
                 ),
                 center = bottomCenter,

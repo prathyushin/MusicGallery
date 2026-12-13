@@ -21,9 +21,9 @@ data class ArtworkPalette(
 ) {
     companion object {
         val Default = ArtworkPalette(
-            primaryGlow = Color(0xFFFA2D48),
-            secondaryGlow = Color(0xFF7C3AED),
-            accent = Color(0xFFFA2D48)
+            primaryGlow = Color(0xFF1951FC),
+            secondaryGlow = Color(0xFF354B60),
+            accent = Color(0xFF3781FC)
         )
     }
 }
@@ -74,7 +74,7 @@ object ArtworkRepository {
     }
 
     /**
-     * Ensures extracted artwork accents remain crisp and readable on dark obsidian surfaces
+     * Ensures extracted artwork accents remain crisp and readable on Black Pearl / Slate surfaces
      * without becoming muddy or invisible.
      */
     private fun ensureLegibleOnDark(color: Color): Color {

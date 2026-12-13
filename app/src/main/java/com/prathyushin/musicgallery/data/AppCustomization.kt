@@ -6,11 +6,15 @@ import androidx.compose.ui.unit.dp
 
 enum class AccentPreset(val label: String, val color: Color?) {
     DYNAMIC("Dynamic (From Artwork)", null),
-    ELECTRIC_LIME("Electric Lime", Color(0xFFD7FF35)),
-    CRIMSON_ROSE("Crimson Rose", Color(0xFFDF3B4B)),
-    AURA_VIOLET("Aura Violet", Color(0xFFB44CFF)),
+    ELECTRIC_COBALT("Electric Cobalt", Color(0xFF3781FC)),
+    TURQUOISE_SEA("Turquoise Sea", Color(0xFF64DBE8)),
+    FLUSH_ORANGE("Flush Orange", Color(0xFFFF6D04)),
+    SLATE_MIST("Slate Mist", Color(0xFF7394AC)),
+    CRIMSON_ROSE("Crimson Rose", Color(0xFFFA2D48)),
+    AURA_VIOLET("Aura Violet", Color(0xFFA855F7)),
     OCEAN_CYAN("Ocean Cyan", Color(0xFF22D3EE)),
-    AMBER_GOLD("Amber Gold", Color(0xFFF6A623))
+    AMBER_GOLD("Amber Gold", Color(0xFFF6A623)),
+    ELECTRIC_LIME("Electric Lime", Color(0xFFD7FF35))
 }
 
 enum class CornerStyle(val label: String, val cardRadius: Dp) {

@@ -46,7 +46,7 @@ fun LiquidBottomNav(
     LiquidGlassContainer(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
-        tint = Color(0xEB111117)
+        tint = Color(0xEB0B1822)
     ) {
         Row(
             modifier = Modifier

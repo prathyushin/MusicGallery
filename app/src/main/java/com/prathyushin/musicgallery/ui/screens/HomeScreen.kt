@@ -35,7 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,8 +128,13 @@ fun HomeScreen(
                 Text(
                     text = "Listen Now",
                     style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.8).sp,
+                        shadow = Shadow(
+                            color = accentColor.copy(alpha = 0.28f),
+                            offset = Offset(0f, 4f),
+                            blurRadius = 16f
+                        )
                     ),
                     color = LiquidColors.TextPrimary
                 )
@@ -205,46 +214,67 @@ fun HomeScreen(
 
         if (daylistMix != null && daylistMix.tracks.isNotEmpty()) {
             item {
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
-                    shape = RoundedCornerShape(22.dp),
-                    tint = Color(0xE816161F)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    // Subtle tilted luminous backing card peeking behind frosted glass
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(horizontal = 16.dp)
+                            .graphicsLayer {
+                                translationY = -7.dp.toPx()
+                                rotationZ = -1.6f
+                            }
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        accentColor.copy(alpha = 0.55f),
+                                        LiquidColors.CobaltDeep.copy(alpha = 0.45f)
+                                    )
+                                )
+                            )
+                    )
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
+                        shape = RoundedCornerShape(22.dp),
+                        tint = Color(0xDE101C28)
                     ) {
-                        TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp
-                                ),
-                                color = accentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = daylistMix.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LiquidColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LiquidColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.9.sp
+                                    ),
+                                    color = accentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = daylistMix.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
