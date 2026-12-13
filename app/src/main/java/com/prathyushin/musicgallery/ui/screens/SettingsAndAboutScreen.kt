@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -61,6 +62,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,6 +88,8 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.FeedbackCategory
+import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.DuplicateGroup
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
@@ -109,7 +114,8 @@ private enum class SettingsPage {
     ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
-    UPDATES
+    UPDATES,
+    FEEDBACK
 }
 
 @Composable
@@ -276,6 +282,12 @@ fun SettingsScreen(
                 onPreviewUpdateBubble = onPreviewUpdateBubble,
                 onBack = { activePage = SettingsPage.HOME }
             )
+
+            SettingsPage.FEEDBACK -> FeedbackSettingsPage(
+                customization = customization,
+                accentColor = accentColor,
+                onBack = { activePage = SettingsPage.HOME }
+            )
         }
     }
 }
@@ -410,6 +422,25 @@ private fun SettingsHomeList(
                 accentColor = accentColor,
                 onClick = onOpenAbout
             )
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = "Report a bug or send feedback →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LiquidColors.TextMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onNavigate(SettingsPage.FEEDBACK) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }
@@ -1544,5 +1575,181 @@ private fun AboutMetaRow(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
         Text(value, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = LiquidColors.TextPrimary)
+    }
+}
+
+
+@Composable
+private fun FeedbackSettingsPage(
+    customization: AppCustomization,
+    accentColor: Color,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var category by remember { mutableStateOf(FeedbackCategory.BUG_CRASH) }
+    var message by remember { mutableStateOf("") }
+    var includeDiagnostics by remember { mutableStateOf(true) }
+    var lastCrash by remember { mutableStateOf(FeedbackReportHelper.getLastCrashReport(context)) }
+    val onAccent = LiquidColors.contentOnAccent(accentColor)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Feedback & Bug Report", "Send directly to the developer", onBack)
+        }
+
+        item {
+            SettingsGroupCard("REPORT TYPE", accentColor) {
+                FeedbackCategory.entries.forEach { option ->
+                    RadioRow(
+                        label = option.label,
+                        selected = category == option,
+                        onClick = { category = option }
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("YOUR MESSAGE", accentColor) {
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    placeholder = {
+                        Text(
+                            "Describe the bug, crash, or feature you'd love to see…",
+                            color = LiquidColors.TextMuted
+                        )
+                    },
+                    minLines = 4,
+                    maxLines = 8,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = LiquidColors.TextPrimary,
+                        unfocusedTextColor = LiquidColors.TextPrimary,
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = Color(0x337394AC),
+                        cursorColor = accentColor
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard("DIAGNOSTICS (OPTIONAL)", accentColor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Include device info & crash log",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = if (lastCrash != null) {
+                                "Recent crash log captured on ${lastCrash!!.first}"
+                            } else {
+                                "App version, Android version & theme mode only"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = includeDiagnostics,
+                        onCheckedChange = { includeDiagnostics = it }
+                    )
+                }
+                if (lastCrash != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Clear saved crash log",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LiquidColors.TextMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                FeedbackReportHelper.clearLastCrashReport(context)
+                                lastCrash = null
+                            }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(accentColor)
+                        .clickable {
+                            val intent = FeedbackReportHelper.buildEmailIntent(
+                                category = category,
+                                userMessage = message,
+                                includeDiagnostics = includeDiagnostics,
+                                customization = customization,
+                                lastCrash = lastCrash
+                            )
+                            val opened = runCatching { context.startActivity(intent) }.isSuccess
+                            if (!opened) {
+                                Toast.makeText(
+                                    context,
+                                    "No email app found — try GitHub Issue below",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Send via Email",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = onAccent
+                    )
+                }
+
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val uri = FeedbackReportHelper.buildGitHubIssueUri(
+                                category = category,
+                                userMessage = message,
+                                includeDiagnostics = includeDiagnostics,
+                                customization = customization,
+                                lastCrash = lastCrash
+                            )
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        },
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Open Pre-Filled GitHub Issue",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -91,6 +91,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.ExperienceMode
+import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FeedbackReportHelper.installCrashHandler(applicationContext)
         runCatching { enableEdgeToEdge() }
         openPlayerFromIntent = intent?.getBooleanExtra(MusicPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true
         pendingAppFunctionUri = intent?.dataString?.takeIf { it.startsWith("musicgallery://action/") }
