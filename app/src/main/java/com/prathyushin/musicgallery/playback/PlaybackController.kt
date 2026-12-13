@@ -229,7 +229,9 @@ class PlaybackController(
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
                 .setArtworkUri(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
+                    if (track.contentUri?.startsWith("http", ignoreCase = true) == true) {
+                        track.artworkUri?.let(Uri::parse)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
                         Uri.parse(track.contentUri)
                     } else {
                         track.artworkUri?.let(Uri::parse)

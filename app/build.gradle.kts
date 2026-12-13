@@ -10,8 +10,8 @@ android {
         applicationId = "com.prathyushin.musicgallery"
         minSdk = 28
         targetSdk = 37
-        versionCode = 61
-        versionName = "6.0.1"
+        versionCode = 62
+        versionName = "6.1.0"
     }
     buildTypes {
         release {

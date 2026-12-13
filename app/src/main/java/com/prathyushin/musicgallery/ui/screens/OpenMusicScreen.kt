@@ -1,0 +1,369 @@
+package com.prathyushin.musicgallery.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.prathyushin.musicgallery.data.OpenMusicCatalog
+import com.prathyushin.musicgallery.data.OpenMusicCategory
+import com.prathyushin.musicgallery.data.OpenMusicItem
+import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import kotlinx.coroutines.launch
+
+@Composable
+fun OpenMusicScreen(
+    accentColor: Color,
+    currentTrackId: Long?,
+    onPlayStreamTrack: (Track) -> Unit,
+    onDownloadStreamTrack: (Track) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    var selectedCategory by remember { mutableStateOf(OpenMusicCategory.SHORT_BEATS) }
+    var searchInput by remember { mutableStateOf("") }
+    var activeQuery by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var resolvingId by remember { mutableStateOf<String?>(null) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
+
+    fun loadCatalog(cat: OpenMusicCategory, query: String) {
+        loading = true
+        errorText = null
+        scope.launch {
+            OpenMusicCatalog.fetchCatalog(category = cat, userQuery = query, limit = 24)
+                .onSuccess { list ->
+                    items = list
+                    loading = false
+                    if (list.isEmpty()) {
+                        errorText = "No open-licensed tracks matched. Try another mood or keyword."
+                    }
+                }
+                .onFailure { err ->
+                    loading = false
+                    errorText = "Couldn't reach Internet Archive (${err.message ?: "offline"}). Check connection and retry."
+                }
+        }
+    }
+
+    LaunchedEffect(selectedCategory, activeQuery) {
+        loadCatalog(selectedCategory, activeQuery)
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "OPEN MUSIC · CREATIVE COMMONS & PUBLIC DOMAIN",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp
+                            ),
+                            color = accentColor
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Free Internet Music",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    Text(
+                        text = "Ad-free open-source & short beats streamed from Internet Archive.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+                IconButton(onClick = { loadCatalog(selectedCategory, activeQuery) }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = LiquidColors.TextPrimary)
+                }
+            }
+        }
+
+        item {
+            OutlinedTextField(
+                value = searchInput,
+                onValueChange = { searchInput = it },
+                singleLine = true,
+                placeholder = { Text("Search lo-fi, piano, short beats, ambient…", color = LiquidColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
+                trailingIcon = {
+                    if (searchInput.isNotBlank()) {
+                        Text(
+                            text = "Go",
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier
+                                .clickable { activeQuery = searchInput.trim() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { activeQuery = searchInput.trim() }),
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = Color(0x33FFFFFF),
+                    focusedTextColor = LiquidColors.TextPrimary,
+                    unfocusedTextColor = LiquidColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(OpenMusicCategory.entries) { cat ->
+                    val selected = cat == selectedCategory && activeQuery.isBlank()
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) accentColor else Color(0x22FFFFFF))
+                            .clickable {
+                                activeQuery = ""
+                                searchInput = ""
+                                selectedCategory = cat
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = cat.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        if (loading) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = accentColor)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Loading free open-licensed tracks…", color = LiquidColors.TextSecondary)
+                    }
+                }
+            }
+        } else if (errorText != null) {
+            item {
+                LiquidGlassContainer(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorText.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "Tap to retry",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor,
+                            modifier = Modifier.clickable { loadCatalog(selectedCategory, activeQuery) }
+                        )
+                    }
+                }
+            }
+        } else {
+            items(items, key = { it.identifier }) { item ->
+                val expectedId = remember(item.identifier) { OpenMusicCatalog.deterministicStreamId(item.identifier) }
+                val isPlayingThis = currentTrackId == expectedId
+                val isResolving = resolvingId == item.identifier
+                val isDownloading = downloadingId == item.identifier
+
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isResolving) {
+                            resolvingId = item.identifier
+                            scope.launch {
+                                OpenMusicCatalog.resolvePlayableTrack(item)
+                                    .onSuccess { track -> onPlayStreamTrack(track) }
+                                    .onFailure { err -> errorText = "Stream unavailable: ${err.message}" }
+                                resolvingId = null
+                            }
+                        },
+                    shape = RoundedCornerShape(22.dp),
+                    tint = if (isPlayingThis) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x28FFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = item.artworkUrl,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPlayingThis) accentColor else LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = item.creator,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(accentColor.copy(alpha = 0.18f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = item.licenseBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = accentColor
+                                )
+                            }
+                        }
+                        IconButton(
+                            enabled = !isDownloading,
+                            onClick = {
+                                downloadingId = item.identifier
+                                scope.launch {
+                                    OpenMusicCatalog.resolvePlayableTrack(item)
+                                        .onSuccess { track -> onDownloadStreamTrack(track) }
+                                    downloadingId = null
+                                }
+                            }
+                        ) {
+                            if (isDownloading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accentColor)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Save offline",
+                                    tint = LiquidColors.TextSecondary
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isResolving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LiquidColors.Background
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Stream",
+                                    tint = LiquidColors.Background,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

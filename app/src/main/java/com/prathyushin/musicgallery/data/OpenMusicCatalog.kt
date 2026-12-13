@@ -1,0 +1,323 @@
+package com.prathyushin.musicgallery.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.abs
+
+enum class OpenMusicCategory(
+    val label: String,
+    val queryTerm: String,
+    val subtitle: String
+) {
+    SHORT_BEATS(
+        label = "Short Beats",
+        queryTerm = "(beats OR loop OR instrumental OR short)",
+        subtitle = "Short open-license beats, loops & instrumentals"
+    ),
+    LOFI_CHILL(
+        label = "Lo-Fi & Chill",
+        queryTerm = "(lofi OR chillhop OR chill OR downtempo)",
+        subtitle = "Warm study & late-night Creative Commons beats"
+    ),
+    AMBIENT_FOCUS(
+        label = "Ambient",
+        queryTerm = "(ambient OR drone OR meditation OR soundscape)",
+        subtitle = "Deep atmospheric & focus soundscapes"
+    ),
+    ELECTRONIC(
+        label = "Electronic",
+        queryTerm = "(electronic OR synthwave OR chiptune OR techno)",
+        subtitle = "Netlabel synth, electronic & chiptune tracks"
+    ),
+    ACOUSTIC(
+        label = "Acoustic",
+        queryTerm = "(acoustic OR folk OR guitar OR indie)",
+        subtitle = "Free acoustic, indie & folk recordings"
+    ),
+    CLASSICAL(
+        label = "Classical",
+        queryTerm = "(classical OR piano OR violin OR orchestra)",
+        subtitle = "Public domain & CC classical performances"
+    )
+}
+
+data class OpenMusicItem(
+    val identifier: String,
+    val title: String,
+    val creator: String,
+    val licenseBadge: String,
+    val licenseUrl: String,
+    val artworkUrl: String,
+    val downloads: Long = 0L
+)
+
+data class ResolvedAudioFile(
+    val fileName: String,
+    val streamUrl: String,
+    val durationMs: Long
+)
+
+/**
+ * 100% legal, zero-API-key, ad-free Open-Source & Creative Commons music catalog
+ * powered by Internet Archive's open audio & netlabel collections (CC0 / CC-BY / Public Domain).
+ */
+object OpenMusicCatalog {
+    private const val SEARCH_ENDPOINT = "https://archive.org/advancedsearch.php"
+    private const val METADATA_ENDPOINT = "https://archive.org/metadata"
+    private const val DOWNLOAD_ENDPOINT = "https://archive.org/download"
+    private const val IMAGE_ENDPOINT = "https://archive.org/services/img"
+    private const val USER_AGENT = "MusicGalleryAndroid/6.1 (OpenMusicClient)"
+    private const val TIMEOUT_MS = 8_000
+
+    suspend fun fetchCatalog(
+        category: OpenMusicCategory = OpenMusicCategory.SHORT_BEATS,
+        userQuery: String = "",
+        limit: Int = 20
+    ): Result<List<OpenMusicItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanQuery = userQuery.trim()
+                .replace(Regex("[^A-Za-z0-9\\s\\-]"), " ")
+                .trim()
+            val filterTerm = if (cleanQuery.isNotEmpty()) {
+                "(title:($cleanQuery) OR creator:($cleanQuery) OR subject:($cleanQuery))"
+            } else {
+                category.queryTerm
+            }
+            val fullQuery = "mediatype:audio AND (collection:netlabels OR collection:audio_music OR collection:opensource_audio) " +
+                "AND format:MP3 AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*) AND $filterTerm"
+
+            val urlStr = "$SEARCH_ENDPOINT?q=${urlEncode(fullQuery)}" +
+                "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=downloads" +
+                "&sort[]=downloads+desc&rows=${limit.coerceIn(5, 40)}&page=1&output=json"
+
+            val body = httpGetString(urlStr)
+            parseSearchResponse(body)
+        }
+    }
+
+    suspend fun resolvePlayableTrack(item: OpenMusicItem): Result<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val metaUrl = "$METADATA_ENDPOINT/${urlEncodePathSegment(item.identifier)}/files"
+            val body = httpGetString(metaUrl)
+            val resolved = selectBestAudioFile(item.identifier, body)
+                ?: error("No playable MP3 stream found for '${item.title}'")
+            toStreamTrack(item, resolved)
+        }
+    }
+
+    suspend fun downloadTrackOffline(context: Context, track: Track): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val streamUrl = track.contentUri?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: error("Not a remote open-music stream")
+            val safeTitle = track.title.replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().ifBlank { "OpenMusicTrack" }
+            val fileName = "${safeTitle.take(64)}.mp3"
+
+            val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = TIMEOUT_MS
+                readTimeout = 25_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                if (conn.responseCode !in 200..299) {
+                    error("HTTP ${conn.responseCode} downloading track")
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                        put(MediaStore.Audio.Media.TITLE, track.title)
+                        put(MediaStore.Audio.Media.ARTIST, track.artist)
+                        put(MediaStore.Audio.Media.ALBUM, track.album)
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/MusicGallery")
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Unable to create MusicGallery download entry")
+                    resolver.openOutputStream(uri)?.use { out ->
+                        conn.inputStream.use { input -> input.copyTo(out) }
+                    } ?: error("Unable to open output stream")
+                    values.clear()
+                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    "Saved '$fileName' to Music/MusicGallery"
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                        "MusicGallery"
+                    )
+                    if (!dir.exists()) dir.mkdirs()
+                    val outFile = File(dir, fileName)
+                    outFile.outputStream().use { out ->
+                        conn.inputStream.use { input -> input.copyTo(out) }
+                    }
+                    "Saved '${outFile.name}' to Music/MusicGallery"
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    fun parseSearchResponse(json: String): List<OpenMusicItem> {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val response = root.optJSONObject("response") ?: return emptyList()
+        val docs = response.optJSONArray("docs") ?: return emptyList()
+        val items = mutableListOf<OpenMusicItem>()
+        for (i in 0 until docs.length()) {
+            val doc = docs.optJSONObject(i) ?: continue
+            val id = doc.optString("identifier").trim()
+            if (id.isBlank()) continue
+            val title = extractStringOrFirst(doc, "title").ifBlank { id }
+            val creator = extractStringOrFirst(doc, "creator").ifBlank { "Open Music Artist" }
+            val licenseUrl = extractStringOrFirst(doc, "licenseurl")
+            val downloads = doc.optLong("downloads", 0L)
+            items += OpenMusicItem(
+                identifier = id,
+                title = title,
+                creator = creator,
+                licenseBadge = formatLicenseBadge(licenseUrl),
+                licenseUrl = licenseUrl,
+                artworkUrl = "$IMAGE_ENDPOINT/$id",
+                downloads = downloads
+            )
+        }
+        return items
+    }
+
+    fun selectBestAudioFile(identifier: String, metadataFilesJson: String): ResolvedAudioFile? {
+        val root = runCatching { JSONObject(metadataFilesJson) }.getOrNull() ?: return null
+        val files = root.optJSONArray("result") ?: return null
+        var fallback: ResolvedAudioFile? = null
+        var bestShortOrStandard: ResolvedAudioFile? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (i in 0 until files.length()) {
+            val f = files.optJSONObject(i) ?: continue
+            val name = f.optString("name").trim()
+            if (name.isBlank()) continue
+            val lower = name.lowercase()
+            if (!lower.endsWith(".mp3") && !lower.endsWith(".ogg") && !lower.endsWith(".m4a")) continue
+            if (lower.contains("_vbr") && lower.endsWith(".m3u")) continue
+
+            val durationSec = parseDurationSeconds(f.optString("length"))
+            val durationMs = (durationSec * 1000.0).toLong().coerceAtLeast(0L)
+            val streamUrl = "$DOWNLOAD_ENDPOINT/${urlEncodePathSegment(identifier)}/${encodeRelativePath(name)}"
+            val candidate = ResolvedAudioFile(name, streamUrl, durationMs)
+            if (fallback == null) fallback = candidate
+
+            var score = 0
+            if (lower.endsWith(".mp3")) score += 40
+            if (durationSec in 20.0..360.0) score += 35 // Prefer short & standard music tracks (20s–6m)
+            else if (durationSec in 10.0..600.0) score += 15
+            if (f.optString("source").equals("original", ignoreCase = true)) score += 10
+            if (lower.contains("64kb")) score -= 10
+
+            if (score > bestScore) {
+                bestScore = score
+                bestShortOrStandard = candidate
+            }
+        }
+        return bestShortOrStandard ?: fallback
+    }
+
+    fun toStreamTrack(item: OpenMusicItem, resolved: ResolvedAudioFile): Track {
+        return Track(
+            id = deterministicStreamId(item.identifier),
+            title = item.title,
+            artist = item.creator,
+            album = "Open Music · ${item.licenseBadge}",
+            durationMs = resolved.durationMs.takeIf { it > 0L } ?: 180_000L,
+            artworkUri = item.artworkUrl,
+            contentUri = resolved.streamUrl,
+            albumId = 0L,
+            folderPath = "Open Music (${item.licenseBadge})",
+            folderName = "Open Music",
+            filePath = resolved.streamUrl
+        )
+    }
+
+    fun deterministicStreamId(identifier: String): Long {
+        val positiveHash = abs(identifier.hashCode().toLong()).coerceAtLeast(1L)
+        return -(1_000_000_000L + positiveHash)
+    }
+
+    fun formatLicenseBadge(licenseUrl: String): String {
+        val lower = licenseUrl.lowercase()
+        return when {
+            "publicdomain/zero" in lower || "cc0" in lower -> "CC0"
+            "publicdomain" in lower -> "Public Domain"
+            "by-sa" in lower -> "CC-BY-SA"
+            "by-nc-sa" in lower -> "CC-BY-NC-SA"
+            "by-nc-nd" in lower -> "CC-BY-NC-ND"
+            "by-nc" in lower -> "CC-BY-NC"
+            "by-nd" in lower -> "CC-BY-ND"
+            "licenses/by" in lower -> "CC-BY"
+            "creativecommons" in lower -> "Creative Commons"
+            else -> "Open License"
+        }
+    }
+
+    fun parseDurationSeconds(raw: String): Double {
+        val clean = raw.trim()
+        if (clean.isBlank()) return 0.0
+        clean.toDoubleOrNull()?.let { return it.coerceAtLeast(0.0) }
+        val parts = clean.split(":").mapNotNull { it.toDoubleOrNull() }
+        return when (parts.size) {
+            2 -> parts[0] * 60.0 + parts[1]
+            3 -> parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+            else -> 0.0
+        }.coerceAtLeast(0.0)
+    }
+
+    private fun extractStringOrFirst(obj: JSONObject, key: String): String {
+        val arr = obj.optJSONArray(key)
+        if (arr != null && arr.length() > 0) {
+            return arr.optString(0).trim()
+        }
+        return obj.optString(key).trim()
+    }
+
+    private fun encodeRelativePath(path: String): String {
+        return path.split("/").joinToString("/") { seg -> urlEncodePathSegment(seg) }
+    }
+
+    private fun urlEncodePathSegment(segment: String): String {
+        return URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+    }
+
+    private fun urlEncode(value: String): String {
+        return URLEncoder.encode(value, "UTF-8")
+    }
+
+    private fun httpGetString(urlStr: String): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = TIMEOUT_MS
+            readTimeout = TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "application/json")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) {
+                error("HTTP ${conn.responseCode}")
+            }
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

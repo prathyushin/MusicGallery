@@ -83,6 +83,7 @@ import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
+import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.PlaylistFolderImporter
 import com.prathyushin.musicgallery.data.TasteBlendEngine
 import com.prathyushin.musicgallery.data.TasteCard
@@ -125,6 +126,7 @@ import com.prathyushin.musicgallery.ui.screens.HomeScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryTab
 import com.prathyushin.musicgallery.ui.screens.NowPlayingScreen
+import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
@@ -299,7 +301,8 @@ fun MusicGalleryApp(
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
-    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
+    var streamTracksById by remember { mutableStateOf<Map<Long, Track>>(emptyMap()) }
+    val tracksById = remember(tracks, streamTracksById) { tracks.associateBy { it.id } + streamTracksById }
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
     var userName by remember { mutableStateOf(sessionStore.getUserName()) }
@@ -1200,6 +1203,30 @@ fun MusicGalleryApp(
                                                 "Saved folder '${folder.name}' as playlist (${folder.tracks.size} songs)",
                                                 Toast.LENGTH_SHORT
                                             ).show()
+                                        },
+                                        modifier = screenModifier
+                                    )
+
+                                    AppDestination.DISCOVER -> OpenMusicScreen(
+                                        accentColor = activePalette.accent,
+                                        currentTrackId = currentTrack?.id,
+                                        onPlayStreamTrack = { streamTrack ->
+                                            streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
+                                            playList(listOf(streamTrack), 0)
+                                        },
+                                        onDownloadStreamTrack = { streamTrack ->
+                                            Toast.makeText(context, "Saving '${streamTrack.title}' offline…", Toast.LENGTH_SHORT).show()
+                                            appScope.launch {
+                                                val res = OpenMusicCatalog.downloadTrackOffline(context.applicationContext, streamTrack)
+                                                res.onSuccess { msg ->
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    if ((activity as? MainActivity)?.hasAudioPermission() == true) {
+                                                        libraryViewModel.scanLibrary()
+                                                    }
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, "Save failed: ${err.message ?: "Error"}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         },
                                         modifier = screenModifier
                                     )

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,7 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.ui.LiquidColors
 
-enum class AppDestination { HOME, LIBRARY, STATS, SEARCH }
+enum class AppDestination { HOME, LIBRARY, DISCOVER, STATS, SEARCH }
 
 @Composable
 fun LiquidBottomNav(
@@ -36,6 +37,7 @@ fun LiquidBottomNav(
     val items = listOf(
         AppDestination.HOME to Icons.Rounded.Home,
         AppDestination.LIBRARY to Icons.Rounded.LibraryMusic,
+        AppDestination.DISCOVER to Icons.Rounded.Public,
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
