@@ -1,14 +1,14 @@
 {
-  "latestVersionCode": 60,
-  "latestVersionName": "6.0.0-alpha01",
+  "latestVersionCode": 63,
+  "latestVersionName": "6.2.0 (Soon)",
   "minSupportedVersionCode": 60,
   "forceUpdate": false,
-  "title": "Music Gallery new version is out",
-  "message": "Please update to the latest version for new features, smoother animations, and audio engine improvements.",
+  "title": "Big Update Coming Very Soon!",
+  "message": "We noticed a few UI & visual bugs in this version. A brand-new, bug-fixed update with a redesigned experience is releasing very soon \u2014 wait for it!",
   "releaseNotes": [
-    "Liquid Glass UI & Spatial Glass Carousel player",
-    "Offline Smart-Queue Radio, Moods & Weather Mixes",
-    "Monthly Recap & 7-slide Yearly Wrap-Up"
+    "Bug fixes & smoother performance across the app",
+    "Refreshed dark glass UI/UX & high-contrast design",
+    "Tap 'Maybe later' to keep listening for now"
   ],
-  "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases/latest"
+  "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases"
 }
