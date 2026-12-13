@@ -15,8 +15,9 @@
     <a href="https://github.com/prathyushin/MusicGallery/releases">
       <img alt="GitHub All Releases Downloads" src="https://img.shields.io/github/downloads/prathyushin/MusicGallery/total?style=for-the-badge&color=1DB954&label=Downloads" />
     </a>
+    <img alt="Live Visitors" src="https://komarev.com/ghpvc/?username=prathyushin-MusicGallery&style=for-the-badge&color=3781FC&label=Listeners+%26+Views" />
     <img alt="Android" src="https://img.shields.io/badge/Android-9%20to%2017%20(API%2028–37)-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-    <img alt="APK Size" src="https://img.shields.io/badge/Release%20APK-~5.4%20MB-A855F7?style=for-the-badge" />
+    <img alt="APK Size" src="https://img.shields.io/badge/Release%20APK-~7.8%20MB-A855F7?style=for-the-badge" />
   </p>
 
   <p>

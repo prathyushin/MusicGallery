@@ -13,8 +13,8 @@ data class RestoredMusicSession(
 )
 
 enum class UserRegion(val label: String, val subtitle: String) {
-    GLOBAL("Global", "Standard 4-season weather & holidays"),
-    INDIA_KERALA("India (Kerala)", "Kerala monsoons, Vishu, Onam & Indian festivals")
+    GLOBAL("Global", "Standard international seasons"),
+    INDIA_KERALA("India", "Indian seasons & festival vibes")
 }
 
 class SessionStore(context: Context) {
@@ -54,6 +54,8 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_SHOW_SMART_MIXES, c.showSmartMixes)
             .putBoolean(KEY_SHOW_ALBUMS, c.showAlbumsRail)
             .putBoolean(KEY_SHOW_RECENT, c.showRecentlyAdded)
+            .putBoolean(KEY_LIGHT_MODE, c.isLightMode)
+            .putBoolean(KEY_SEASONAL_ENABLED, c.seasonalEffectsEnabled)
             .apply()
     }
 
@@ -74,7 +76,9 @@ class SessionStore(context: Context) {
             showQuickPicks = prefs.getBoolean(KEY_SHOW_QUICK_PICKS, true),
             showSmartMixes = prefs.getBoolean(KEY_SHOW_SMART_MIXES, true),
             showAlbumsRail = prefs.getBoolean(KEY_SHOW_ALBUMS, true),
-            showRecentlyAdded = prefs.getBoolean(KEY_SHOW_RECENT, true)
+            showRecentlyAdded = prefs.getBoolean(KEY_SHOW_RECENT, true),
+            isLightMode = prefs.getBoolean(KEY_LIGHT_MODE, false),
+            seasonalEffectsEnabled = prefs.getBoolean(KEY_SEASONAL_ENABLED, true)
         )
     }
 
@@ -284,6 +288,8 @@ class SessionStore(context: Context) {
         private const val KEY_USER_REGION = "user_region"
         private const val KEY_ONBOARDING_DONE = "onboarding_completed"
         private const val KEY_ACCENT_PRESET = "cust_accent"
+        private const val KEY_LIGHT_MODE = "cust_light_mode"
+        private const val KEY_SEASONAL_ENABLED = "cust_seasonal_enabled"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"
         private const val KEY_SCRUBBER_STYLE = "cust_scrubber"

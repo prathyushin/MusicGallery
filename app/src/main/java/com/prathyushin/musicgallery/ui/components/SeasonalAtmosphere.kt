@@ -32,15 +32,15 @@ import kotlin.random.Random
 
 enum class SeasonPreference(val label: String) {
     AUTO("Auto (By Date & Region)"),
-    WINTER("Winter Snow / Mist"),
+    WINTER("Winter Mist"),
     CHRISTMAS("Christmas"),
     SPRING("Spring Bloom"),
     SUMMER("Summer Sun"),
     AUTUMN("Autumn Leaves"),
-    MONSOON("Kerala Monsoon Rain"),
+    MONSOON("Monsoon Rain"),
     ONAM("Onam Pookkalam"),
     VISHU("Vishu Kani Konna"),
-    FESTIVE("Diwali / Pooram Sparks"),
+    FESTIVE("Diwali / Festive Sparks"),
     OFF("Off")
 }
 
@@ -81,7 +81,7 @@ fun resolveActiveSeason(
             val day = cal.get(Calendar.DAY_OF_MONTH)
 
             if (region == UserRegion.INDIA_KERALA) {
-                resolveKeralaFestivalOrSeason(year, month, day)
+                resolveIndiaFestivalOrSeason(year, month, day)
             } else {
                 when {
                     month == 12 && day in 20..26 -> ActiveSeason.CHRISTMAS
@@ -95,7 +95,7 @@ fun resolveActiveSeason(
     }
 }
 
-private fun resolveKeralaFestivalOrSeason(year: Int, month: Int, day: Int): ActiveSeason {
+private fun resolveIndiaFestivalOrSeason(year: Int, month: Int, day: Int): ActiveSeason {
     if (month == 4 && day in 14..15) return ActiveSeason.VISHU
 
     val isOnam = when (year) {
@@ -151,9 +151,8 @@ private data class Particle(
 )
 
 /**
- * Minimal, whisper-subtle seasonal ambient background layer.
- * Rendered behind UI content with low particle density, tiny radii, and soft opacity
- * so it enhances mood without ever distracting from text or cards.
+ * First-layer (deep background) whisper-subtle seasonal ambience.
+ * Always drawn behind all UI cards, text, and controls with ultra-low density and opacity.
  */
 @Composable
 fun SeasonalAtmosphereOverlay(
@@ -169,9 +168,9 @@ fun SeasonalAtmosphereOverlay(
     }
 
     val particleCount = when (season) {
-        ActiveSeason.MONSOON -> 16
-        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 12
-        else -> 10
+        ActiveSeason.MONSOON -> 12
+        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 9
+        else -> 7
     }
 
     val particles = remember(season) {
@@ -180,17 +179,17 @@ fun SeasonalAtmosphereOverlay(
             Particle(
                 xFraction = rng.nextFloat(),
                 yOffset = rng.nextFloat(),
-                speed = if (season == ActiveSeason.MONSOON) 0.22f + rng.nextFloat() * 0.14f else 0.022f + rng.nextFloat() * 0.028f,
+                speed = if (season == ActiveSeason.MONSOON) 0.18f + rng.nextFloat() * 0.10f else 0.016f + rng.nextFloat() * 0.020f,
                 radiusDp = when (season) {
-                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 0.9f + rng.nextFloat() * 1.1f
-                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 1.2f + rng.nextFloat() * 1.1f
-                    ActiveSeason.AUTUMN -> 1.4f + rng.nextFloat() * 1.2f
-                    ActiveSeason.FESTIVE -> 1.0f + rng.nextFloat() * 1.0f
-                    else -> 1.1f
+                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 0.7f + rng.nextFloat() * 0.8f
+                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 0.9f + rng.nextFloat() * 0.9f
+                    ActiveSeason.AUTUMN -> 1.1f + rng.nextFloat() * 0.9f
+                    ActiveSeason.FESTIVE -> 0.8f + rng.nextFloat() * 0.8f
+                    else -> 0.9f
                 },
-                driftAmplitude = if (season == ActiveSeason.MONSOON) 1.5f else 6f + rng.nextFloat() * 10f,
+                driftAmplitude = if (season == ActiveSeason.MONSOON) 1.2f else 5f + rng.nextFloat() * 8f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = if (season == ActiveSeason.MONSOON) 0.08f + rng.nextFloat() * 0.10f else 0.08f + rng.nextFloat() * 0.12f,
+                alpha = if (season == ActiveSeason.MONSOON) 0.05f + rng.nextFloat() * 0.07f else 0.05f + rng.nextFloat() * 0.08f,
                 tintIndex = rng.nextInt(3)
             )
         }
@@ -216,32 +215,32 @@ fun SeasonalAtmosphereOverlay(
         particles.forEach { p ->
             val yFrac = (p.yOffset + t * p.speed) % 1.0f
             val y = yFrac * (h + 40f) - 20f
-            val x = (p.xFraction * w + sin(t * 0.7f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val x = (p.xFraction * w + sin(t * 0.6f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
             val radiusPx = p.radiusDp.dp.toPx()
 
             if (season == ActiveSeason.MONSOON) {
                 val rainColor = if (isLightSurface) {
-                    Color(0xFF4A6FA5).copy(alpha = p.alpha)
+                    Color(0xFF4A6FA5).copy(alpha = p.alpha * 1.1f)
                 } else {
                     Color(0xFF90CAF9).copy(alpha = p.alpha)
                 }
-                val dropLen = 12.dp.toPx()
+                val dropLen = 10.dp.toPx()
                 drawLine(
                     color = rainColor,
                     start = Offset(x, y),
-                    end = Offset(x - 2.dp.toPx(), y + dropLen),
-                    strokeWidth = 0.9.dp.toPx(),
+                    end = Offset(x - 1.8.dp.toPx(), y + dropLen),
+                    strokeWidth = 0.8.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 return@forEach
             }
 
             val color = when (season) {
-                ActiveSeason.WINTER -> if (isLightSurface) Color(0xFF90A4AE).copy(alpha = p.alpha * 0.7f) else Color.White.copy(alpha = p.alpha)
+                ActiveSeason.WINTER -> if (isLightSurface) Color(0xFF64748B).copy(alpha = p.alpha * 0.85f) else Color(0xFFCBE9FD).copy(alpha = p.alpha)
                 ActiveSeason.CHRISTMAS -> when (p.tintIndex) {
                     0 -> Color(0xFFFFD54F).copy(alpha = p.alpha * 0.85f)
                     1 -> Color(0xFFFF5252).copy(alpha = p.alpha * 0.65f)
-                    else -> if (isLightSurface) Color(0xFF90A4AE).copy(alpha = p.alpha * 0.7f) else Color.White.copy(alpha = p.alpha)
+                    else -> if (isLightSurface) Color(0xFF64748B).copy(alpha = p.alpha * 0.8f) else Color(0xFFCBE9FD).copy(alpha = p.alpha)
                 }
                 ActiveSeason.SPRING -> when (p.tintIndex) {
                     0 -> Color(0xFFFFB7C5).copy(alpha = p.alpha)
@@ -268,7 +267,7 @@ fun SeasonalAtmosphereOverlay(
             }
 
             if (season == ActiveSeason.AUTUMN || season == ActiveSeason.SPRING || season == ActiveSeason.ONAM || season == ActiveSeason.VISHU) {
-                rotate(degrees = (t * 18f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
+                rotate(degrees = (t * 15f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
                     drawOval(
                         color = color,
                         topLeft = Offset(x - radiusPx, y - radiusPx * 0.6f),
@@ -314,9 +313,9 @@ private fun SummerSunEmblem(
     Canvas(modifier = modifier.fillMaxSize()) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
         val center = Offset(size.width - 34.dp.toPx(), 48.dp.toPx())
-        val baseRadius = 56.dp.toPx() * pulse
-        val glowAlpha = if (isLightSurface) 0.10f else 0.08f
-        val coreAlpha = if (isLightSurface) 0.14f else 0.10f
+        val baseRadius = 52.dp.toPx() * pulse
+        val glowAlpha = if (isLightSurface) 0.08f else 0.06f
+        val coreAlpha = if (isLightSurface) 0.10f else 0.08f
 
         drawCircle(
             brush = Brush.radialGradient(
@@ -336,12 +335,12 @@ private fun SummerSunEmblem(
         for (i in 0 until rayCount) {
             val angleRad = ((rotation + i * (360f / rayCount)) * PI / 180.0).toFloat()
             val inner = 16.dp.toPx()
-            val outer = 28.dp.toPx() * pulse
+            val outer = 26.dp.toPx() * pulse
             drawLine(
                 color = Color(0xFFFFE082).copy(alpha = coreAlpha),
                 start = Offset(center.x + cos(angleRad) * inner, center.y + sin(angleRad) * inner),
                 end = Offset(center.x + cos(angleRad) * outer, center.y + sin(angleRad) * outer),
-                strokeWidth = 1.2.dp.toPx(),
+                strokeWidth = 1.1.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }

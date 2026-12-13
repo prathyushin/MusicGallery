@@ -542,8 +542,9 @@ fun StudioModeToggle(
     modifier: Modifier = Modifier,
     accentColor: Color = com.prathyushin.musicgallery.ui.LiquidColors.Accent
 ) {
-    val containerBg = if (isPodcastMode) StudioLightColors.CardMuted else Color(0xCC14141B)
-    val borderCol = if (isPodcastMode) StudioLightColors.Border else Color(0x26FFFFFF)
+    val isLight = isPodcastMode || com.prathyushin.musicgallery.ui.LiquidColors.isLightMode
+    val containerBg = if (isLight) Color(0xE8FFFFFF) else Color(0xCC101820)
+    val borderCol = if (isLight) Color(0x220F172A) else Color(0x26FFFFFF)
     val onAccent = com.prathyushin.musicgallery.ui.LiquidColors.contentOnAccent(accentColor)
 
     Row(

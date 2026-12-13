@@ -42,11 +42,12 @@ fun LiquidBottomNav(
         AppDestination.SEARCH to Icons.Rounded.Search
     )
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
+    val barTint = if (LiquidColors.isLightMode) Color(0xEBFFFFFF) else Color(0xEB0B1822)
 
     LiquidGlassContainer(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
-        tint = Color(0xEB0B1822)
+        tint = barTint
     ) {
         Row(
             modifier = Modifier

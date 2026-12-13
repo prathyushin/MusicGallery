@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
@@ -119,6 +121,7 @@ import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
+import com.prathyushin.musicgallery.ui.components.ThemeSpreadTransitionOverlay
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
@@ -425,6 +428,7 @@ fun MusicGalleryApp(
     var showSeasonDialog by remember { mutableStateOf(false) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var showQuickToolsSheet by remember { mutableStateOf(false) }
+    var themeSpreadNonce by remember { mutableStateOf(0) }
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
@@ -857,7 +861,7 @@ fun MusicGalleryApp(
         }
     }
 
-    MusicGalleryTheme {
+    MusicGalleryTheme(isLightMode = customization.isLightMode) {
         Box(Modifier.fillMaxSize()) {
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
@@ -878,16 +882,20 @@ fun MusicGalleryApp(
                 } else {
                     Box(Modifier.fillMaxSize()) {
                         LiquidAuraBackground(palette = activePalette)
-                        LivingAtmosphereOverlay(
-                            config = livingAtmosphereConfig,
-                            accentColor = activePalette.accent,
-                            trackChangeNonce = trackChangeNonce,
-                            motionSpeed = glassLabConfig.motionSpeed
-                        )
-                        SeasonalAtmosphereOverlay(
-                            season = activeSeason,
-                            isLightSurface = false
-                        )
+                        if (customization.seasonalEffectsEnabled) {
+                            SeasonalAtmosphereOverlay(
+                                season = activeSeason,
+                                isLightSurface = customization.isLightMode
+                            )
+                        }
+                        if (livingAtmosphereConfig.enabled) {
+                            LivingAtmosphereOverlay(
+                                config = livingAtmosphereConfig,
+                                accentColor = activePalette.accent,
+                                trackChangeNonce = trackChangeNonce,
+                                motionSpeed = glassLabConfig.motionSpeed
+                            )
+                        }
 
                         Scaffold(
                             containerColor = Color.Transparent,
@@ -1576,6 +1584,11 @@ fun MusicGalleryApp(
                 )
             }
 
+            ThemeSpreadTransitionOverlay(
+                isLightMode = customization.isLightMode,
+                transitionNonce = themeSpreadNonce
+            )
+
             AnimatedVisibility(
                 visible = pendingUpdate != null,
                 enter = fadeIn(),
@@ -1640,6 +1653,71 @@ fun MusicGalleryApp(
                             color = LiquidColors.TextSecondary
                         )
                         Spacer(Modifier.height(4.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        val nextLight = !customization.isLightMode
+                                        customization = customization.copy(isLightMode = nextLight)
+                                        sessionStore.saveCustomization(customization)
+                                        themeSpreadNonce++
+                                    },
+                                shape = RoundedCornerShape(16.dp),
+                                tint = LiquidColors.SurfaceElevated
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (customization.isLightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = "Theme Mode",
+                                        tint = activePalette.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (customization.isLightMode) "White Mode" else "Dark Mode",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                }
+                            }
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        val nextOn = !customization.seasonalEffectsEnabled
+                                        customization = customization.copy(seasonalEffectsEnabled = nextOn)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                shape = RoundedCornerShape(16.dp),
+                                tint = LiquidColors.SurfaceElevated
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Seasonal Effects",
+                                        tint = if (customization.seasonalEffectsEnabled) activePalette.accent else LiquidColors.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (customization.seasonalEffectsEnabled) "Effects: On" else "Effects: Off",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
 
                         val quickTools = listOf(
                             Triple(Icons.Rounded.Tune, "Customize Appearance", "Accent colors, card corners, cover style & home sections") to {
@@ -1765,6 +1843,90 @@ fun MusicGalleryApp(
                                     }
                                 }
                             }
+                            Text(
+                                "Theme Mode",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(false to "Dark Mode", true to "White Mode").forEach { (lightOpt, label) ->
+                                    val selected = customization.isLightMode == lightOpt
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (selected) activePalette.accent.copy(alpha = 0.18f) else LiquidColors.SurfaceElevated)
+                                            .border(
+                                                1.dp,
+                                                if (selected) activePalette.accent else Color(0x287394AC),
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable {
+                                                if (customization.isLightMode != lightOpt) {
+                                                    customization = customization.copy(isLightMode = lightOpt)
+                                                    sessionStore.saveCustomization(customization)
+                                                    themeSpreadNonce++
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (lightOpt) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                            contentDescription = label,
+                                            tint = if (selected) LiquidColors.readableAccent(activePalette.accent) else LiquidColors.TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                "Accent Color",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    AccentPreset.ELECTRIC_COBALT,
+                                    AccentPreset.TURQUOISE_SEA,
+                                    AccentPreset.FLUSH_ORANGE,
+                                    AccentPreset.SLATE_MIST,
+                                    AccentPreset.CRIMSON_ROSE,
+                                    AccentPreset.DYNAMIC
+                                ).forEach { preset ->
+                                    val isSel = customization.accentPreset == preset
+                                    val swatchColor = preset.color ?: activePalette.accent
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isSel) 30.dp else 24.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                width = if (isSel) 2.5.dp else 1.dp,
+                                                color = if (isSel) LiquidColors.TextPrimary else Color(0x44FFFFFF),
+                                                shape = CircleShape
+                                            )
+                                            .clickable {
+                                                customization = customization.copy(accentPreset = preset)
+                                                sessionStore.saveCustomization(customization)
+                                            }
+                                    )
+                                }
+                            }
                         }
                     },
                     confirmButton = {
@@ -1817,6 +1979,41 @@ fun MusicGalleryApp(
                             modifier = Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Text("Appearance & Effects", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("White Mode (Light)", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.isLightMode,
+                                    onCheckedChange = {
+                                        customization = customization.copy(isLightMode = it)
+                                        sessionStore.saveCustomization(customization)
+                                        themeSpreadNonce++
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Seasonal Effects", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = customization.seasonalEffectsEnabled,
+                                    onCheckedChange = {
+                                        customization = customization.copy(seasonalEffectsEnabled = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Living Atmosphere", color = LiquidColors.TextPrimary)
+                                Switch(
+                                    checked = livingAtmosphereConfig.enabled,
+                                    onCheckedChange = {
+                                        livingAtmosphereConfig = livingAtmosphereConfig.copy(enabled = it)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
                             Text("Accent Color", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                             AccentPreset.entries.forEach { preset ->
                                 Row(
@@ -2015,7 +2212,18 @@ fun MusicGalleryApp(
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text("Atmosphere", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Seasonal Effects", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                Switch(
+                                    checked = customization.seasonalEffectsEnabled,
+                                    onCheckedChange = {
+                                        customization = customization.copy(seasonalEffectsEnabled = it)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            Text("Atmosphere Style", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                             SeasonPreference.entries.forEach { option ->
                                 Row(
                                     modifier = Modifier

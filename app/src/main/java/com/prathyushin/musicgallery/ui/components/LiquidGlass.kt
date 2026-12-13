@@ -4,6 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.ui.LiquidColors
+import kotlin.math.hypot
 
 /**
  * Optical Liquid Glass AGSL shader (Android 13+ / API 33+):
@@ -106,20 +109,36 @@ fun LiquidGlassContainer(
     opticalRefraction: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    // Ice-mist top specular rim + slate bottom hairline inspired by frosted glassmorphism pills
+    val isLight = LiquidColors.isLightMode
     val specularBorder = Brush.verticalGradient(
-        colors = listOf(
-            LiquidColors.GlassHighlightTop,
-            Color(0x18B8D0DE),
-            LiquidColors.GlassHighlightBottom
-        )
+        colors = if (isLight) {
+            listOf(
+                Color(0xFFFFFFFF),
+                Color(0x220F172A),
+                Color(0x180F172A)
+            )
+        } else {
+            listOf(
+                LiquidColors.GlassHighlightTop,
+                Color(0x18B8D0DE),
+                LiquidColors.GlassHighlightBottom
+            )
+        }
     )
     val innerSheen = Brush.verticalGradient(
-        colors = listOf(
-            Color(0x1ACBE9FD),
-            Color(0x06B8D0DE),
-            Color.Transparent
-        )
+        colors = if (isLight) {
+            listOf(
+                Color(0x66FFFFFF),
+                Color(0x14FFFFFF),
+                Color.Transparent
+            )
+        } else {
+            listOf(
+                Color(0x1ACBE9FD),
+                Color(0x06B8D0DE),
+                Color.Transparent
+            )
+        }
     )
 
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -160,24 +179,36 @@ fun LiquidGlassContainer(
 }
 
 /**
- * Smooth Black Pearl & Slate Blue atmospheric gradient backdrop.
- * Uses full-bleed radial Canvas brushes with zero blur clipping and soft cobalt/slate depth.
+ * Smooth atmospheric gradient backdrop adapting cleanly between
+ * Dark Mode (Black Pearl + Slate Blue) and White Mode (Pearl Ice + airy pastel sky/lavender wash).
  */
 @Composable
 fun LiquidAuraBackground(
     palette: ArtworkPalette,
     modifier: Modifier = Modifier
 ) {
+    val isLight = LiquidColors.isLightMode
     val primaryColor by animateColorAsState(
         targetValue = palette.primaryGlow,
-        animationSpec = tween(900),
+        animationSpec = tween(700),
         label = "primaryGlow"
     )
     val secondaryColor by animateColorAsState(
         targetValue = palette.secondaryGlow,
-        animationSpec = tween(900),
+        animationSpec = tween(700),
         label = "secondaryGlow"
     )
+    val baseBg by animateColorAsState(
+        targetValue = LiquidColors.Background,
+        animationSpec = tween(550),
+        label = "baseBg"
+    )
+    val midBg by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFEDF3FA) else Color(0xFF081824),
+        animationSpec = tween(550),
+        label = "midBg"
+    )
+
     val transition = rememberInfiniteTransition(label = "liquidAura")
     val drift by transition.animateFloat(
         initialValue = -0.035f,
@@ -203,11 +234,7 @@ fun LiquidAuraBackground(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        LiquidColors.Background,
-                        Color(0xFF081824),
-                        LiquidColors.Background
-                    )
+                    colors = listOf(baseBg, midBg, baseBg)
                 )
             )
     ) {
@@ -215,14 +242,16 @@ fun LiquidAuraBackground(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        // Soft top-left luminous cobalt/accent atmospheric glow
+        val primaryAlpha = if (isLight) 0.13f else 0.22f
+        val secondaryAlpha = if (isLight) 0.10f else 0.16f
+
         val topCenter = Offset(w * (0.14f + drift), h * 0.08f)
         val topRadius = (maxOf(w, h) * 0.64f * pulse).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to primaryColor.copy(alpha = 0.22f),
-                    0.42f to primaryColor.copy(alpha = 0.08f),
+                    0.0f to primaryColor.copy(alpha = primaryAlpha),
+                    0.45f to primaryColor.copy(alpha = primaryAlpha * 0.35f),
                     1.0f to Color.Transparent
                 ),
                 center = topCenter,
@@ -232,14 +261,14 @@ fun LiquidAuraBackground(
             center = topCenter
         )
 
-        // Subtle mid-left slate mist sheen (echoing Slate Blue glassmorphism depth)
         val midCenter = Offset(w * (0.08f - drift), h * 0.56f)
         val midRadius = (maxOf(w, h) * 0.48f).coerceAtLeast(1f)
+        val midTint = if (isLight) Color(0xFF818CF8) else LiquidColors.SlateSteel
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to LiquidColors.SlateSteel.copy(alpha = 0.22f),
-                    0.55f to LiquidColors.SlateSteel.copy(alpha = 0.06f),
+                    0.0f to midTint.copy(alpha = if (isLight) 0.09f else 0.22f),
+                    0.55f to midTint.copy(alpha = if (isLight) 0.03f else 0.06f),
                     1.0f to Color.Transparent
                 ),
                 center = midCenter,
@@ -249,14 +278,13 @@ fun LiquidAuraBackground(
             center = midCenter
         )
 
-        // Soft bottom-right secondary glow
         val bottomCenter = Offset(w * (0.88f - drift), h * 0.88f)
         val bottomRadius = (maxOf(w, h) * 0.54f).coerceAtLeast(1f)
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to secondaryColor.copy(alpha = 0.16f),
-                    0.50f to secondaryColor.copy(alpha = 0.05f),
+                    0.0f to secondaryColor.copy(alpha = secondaryAlpha),
+                    0.50f to secondaryColor.copy(alpha = secondaryAlpha * 0.32f),
                     1.0f to Color.Transparent
                 ),
                 center = bottomCenter,
@@ -264,6 +292,60 @@ fun LiquidAuraBackground(
             ),
             radius = bottomRadius,
             center = bottomCenter
+        )
+    }
+}
+
+/**
+ * Smooth full-screen circular spreading wave when switching between White Mode and Dark Mode.
+ * Expands gracefully from the top-right toggle origin across the entire viewport.
+ */
+@Composable
+fun ThemeSpreadTransitionOverlay(
+    isLightMode: Boolean,
+    transitionNonce: Int,
+    modifier: Modifier = Modifier
+) {
+    if (transitionNonce <= 0) return
+
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(transitionNonce) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val p = progress.value
+    if (p >= 0.999f) return
+
+    val waveColor = if (isLightMode) Color(0xFFF4F7FB) else Color(0xFF04141E)
+    val rimColor = if (isLightMode) Color(0xFF3781FC) else Color(0xFF64DBE8)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        val origin = Offset(w * 0.82f, h * 0.07f)
+        val maxRadius = hypot(w.toDouble(), h.toDouble()).toFloat() * 1.15f
+        val currentRadius = (maxRadius * p).coerceAtLeast(1f)
+        val fadeOut = (1f - ((p - 0.55f).coerceAtLeast(0f) / 0.45f)).coerceIn(0f, 1f)
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to waveColor.copy(alpha = 0.0f),
+                    0.68f to waveColor.copy(alpha = 0.52f * fadeOut),
+                    0.92f to rimColor.copy(alpha = 0.28f * fadeOut),
+                    1.0f to Color.Transparent
+                ),
+                center = origin,
+                radius = currentRadius
+            ),
+            radius = currentRadius,
+            center = origin
         )
     }
 }

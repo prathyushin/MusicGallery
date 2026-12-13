@@ -44,5 +44,7 @@ data class AppCustomization(
     val showQuickPicks: Boolean = true,
     val showSmartMixes: Boolean = true,
     val showAlbumsRail: Boolean = true,
-    val showRecentlyAdded: Boolean = true
+    val showRecentlyAdded: Boolean = true,
+    val isLightMode: Boolean = false,
+    val seasonalEffectsEnabled: Boolean = true
 )

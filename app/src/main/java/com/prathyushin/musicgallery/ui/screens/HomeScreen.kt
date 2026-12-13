@@ -100,6 +100,7 @@ fun HomeScreen(
 ) {
     val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
+    val labelAccent = LiquidColors.readableAccent(accentColor)
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }
@@ -120,7 +121,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.6.sp
                     ),
-                    color = accentColor,
+                    color = labelAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -239,7 +240,7 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
                         shape = RoundedCornerShape(22.dp),
-                        tint = Color(0xDE101C28)
+                        tint = LiquidColors.GlassDarkFill
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -254,7 +255,7 @@ fun HomeScreen(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.9.sp
                                     ),
-                                    color = accentColor,
+                                    color = labelAccent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -674,29 +675,57 @@ private fun SmartMixCard(
     radius: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(radius)
     LiquidGlassContainer(
         modifier = Modifier
-            .width(156.dp)
+            .width(164.dp)
+            .height(200.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(radius)
+        shape = cardShape
     ) {
-        Column(Modifier.padding(12.dp)) {
-            TrackArtwork(track = sampleTrack, size = 132.dp, cornerRadius = (radius - 6.dp).coerceAtLeast(10.dp))
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = title,
-                color = LiquidColors.TextPrimary,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Box(modifier = Modifier.fillMaxSize()) {
+            TrackArtwork(
+                track = sampleTrack,
+                size = 200.dp,
+                cornerRadius = radius
             )
-            Text(
-                text = subtitle,
-                color = LiquidColors.TextSecondary,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            // Progressive bottom frosted-scrim inspired by editorial cards for 100% text readability
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.45f to Color(0x2804141E),
+                                0.78f to Color(0xCC04141E),
+                                1.0f to Color(0xEE04141E)
+                            )
+                        )
+                    )
             )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = Color(0xFFF5F8FA),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = Color(0xFFD0DCE6),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
