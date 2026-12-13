@@ -24,8 +24,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
@@ -44,8 +45,8 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 @OptIn(UnstableApi::class)
-class MusicPlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+class MusicPlaybackService : MediaLibraryService() {
+    private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var bitmapExecutor: ListeningExecutorService? = null
     private lateinit var database: MusicGalleryDatabase
@@ -121,12 +122,12 @@ class MusicPlaybackService : MediaSessionService() {
             }
         setMediaNotificationProvider(notificationProvider)
 
-        val callback = object : MediaSession.Callback {
+        val callback = object : MediaLibrarySession.Callback {
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                     .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_EQ_ENABLED, Bundle.EMPTY))
@@ -198,10 +199,90 @@ class MusicPlaybackService : MediaSessionService() {
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
+
+            override fun onGetLibraryRoot(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<MediaItem>> {
+                return Futures.immediateFuture(
+                    LibraryResult.ofItem(AndroidAutoLibraryBrowser.rootItem(), params)
+                )
+            }
+
+            override fun onGetChildren(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                parentId: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
+                val all = AndroidAutoLibraryBrowser.getChildren(parentId, tracks, favs, playlists)
+                val safePage = page.coerceAtLeast(0)
+                val safeSize = pageSize.coerceAtLeast(1)
+                val from = (safePage * safeSize).coerceAtMost(all.size)
+                val to = (from + safeSize).coerceAtMost(all.size)
+                return Futures.immediateFuture(
+                    LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
+                )
+            }
+
+            override fun onGetItem(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                mediaId: String
+            ): ListenableFuture<LibraryResult<MediaItem>> {
+                val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
+                val item = AndroidAutoLibraryBrowser.getItem(mediaId, tracks, favs, playlists)
+                    ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+                return Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            }
+
+            override fun onSearch(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<Void>> {
+                val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                val count = AndroidAutoLibraryBrowser.search(query, tracks).size
+                session.notifySearchResultChanged(browser, query, count, params)
+                return Futures.immediateFuture(LibraryResult.ofVoid(params))
+            }
+
+            override fun onGetSearchResult(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                val results = AndroidAutoLibraryBrowser.search(query, tracks)
+                val safePage = page.coerceAtLeast(0)
+                val safeSize = pageSize.coerceAtLeast(1)
+                val from = (safePage * safeSize).coerceAtMost(results.size)
+                val to = (from + safeSize).coerceAtMost(results.size)
+                return Futures.immediateFuture(
+                    LibraryResult.ofItemList(ImmutableList.copyOf(results.subList(from, to)), params)
+                )
+            }
+
+            override fun onAddMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>
+            ): ListenableFuture<MutableList<MediaItem>> {
+                val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                val resolved = AndroidAutoLibraryBrowser.resolvePlayableItems(mediaItems, tracks).toMutableList()
+                return Futures.immediateFuture(resolved)
+            }
         }
 
-        mediaSession = MediaSession.Builder(this, player)
-            .setCallback(callback)
+        mediaSession = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(sessionActivity)
             .setBitmapLoader(ScopedArtworkBitmapLoader(executor))
             .build()
@@ -352,7 +433,7 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
