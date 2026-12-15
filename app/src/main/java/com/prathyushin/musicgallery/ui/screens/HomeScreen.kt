@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SpatialAudio
@@ -31,17 +35,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
@@ -59,6 +68,13 @@ import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
+
+private enum class HomeFilterChip(val label: String) {
+    ALL("All"),
+    RECENT("Recent"),
+    FAVORITES("Favorites"),
+    ALBUMS("Albums")
+}
 
 @Composable
 fun HomeScreen(
@@ -102,6 +118,8 @@ fun HomeScreen(
     val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
+    var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
+
     val favoriteTracks = remember(tracks, favorites) {
         tracks.filter { it.id in favorites }
     }
@@ -111,12 +129,20 @@ fun HomeScreen(
     val quickPicks = remember(favoriteTracks, recentlyAdded, tracks) {
         (favoriteTracks + recentlyAdded + tracks).distinctBy { it.id }.take(4)
     }
+    val featuredQueue = remember(daylistMix, mostPlayed, favoriteTracks, tracks) {
+        daylistMix?.tracks?.takeIf { it.isNotEmpty() }
+            ?: mostPlayed.takeIf { it.isNotEmpty() }
+            ?: favoriteTracks.takeIf { it.isNotEmpty() }
+            ?: tracks
+    }
+    val featuredTrack = featuredQueue.firstOrNull()
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
+        contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {
+        // Two-tone personalized greeting header (inspired by modern editorial & monochrome audio players)
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -129,19 +155,29 @@ fun HomeScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
+                val trimmedName = userName.trim()
                 Text(
-                    text = "Listen Now",
+                    text = buildAnnotatedString {
+                        if (trimmedName.isNotEmpty()) {
+                            withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
+                                append("Hey, ")
+                            }
+                            withStyle(SpanStyle(color = labelAccent)) {
+                                append(trimmedName)
+                            }
+                        } else {
+                            withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
+                                append("Good Music Today.")
+                            }
+                        }
+                    },
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.8).sp,
-                        shadow = Shadow(
-                            color = accentColor.copy(alpha = 0.28f),
-                            offset = Offset(0f, 4f),
-                            blurRadius = 16f
-                        )
+                        letterSpacing = (-0.8).sp
                     ),
-                    color = LiquidColors.TextPrimary
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -156,130 +192,34 @@ fun HomeScreen(
             }
         }
 
-        if (lastCollection != null && onResumeLastCollection != null) {
+        // Clean horizontal filter chips (All / Recent / Favorites / Albums)
+        if (tracks.isNotEmpty()) {
             item {
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onResumeLastCollection),
-                    shape = RoundedCornerShape(20.dp),
-                    tint = LiquidColors.GlassDarkFill
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "CONTINUE LISTENING",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.1.sp
-                                ),
-                                color = accentColor
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = lastCollection.first,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LiquidColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (lastCollection.second.isNotBlank()) {
-                                Spacer(Modifier.height(1.dp))
-                                Text(
-                                    text = lastCollection.second,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LiquidColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                    items(HomeFilterChip.entries) { chip ->
+                        val active = selectedFilter == chip
+                        val chipBg = if (active) accentColor else LiquidColors.GlassDarkFill
+                        val chipBorder = if (active) accentColor else LiquidColors.GlassBorder
+                        val chipText = if (active) onAccentColor else LiquidColors.TextPrimary
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(accentColor),
+                                .background(chipBg)
+                                .border(1.dp, chipBorder, CircleShape)
+                                .clickable { selectedFilter = chip }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = "Resume",
-                                tint = onAccentColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (isFullStudio && daylistMix != null && daylistMix.tracks.isNotEmpty()) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    // Subtle tilted luminous backing card peeking behind frosted glass
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .padding(horizontal = 16.dp)
-                            .graphicsLayer {
-                                translationY = -7.dp.toPx()
-                                rotationZ = -1.6f
-                            }
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        accentColor.copy(alpha = 0.55f),
-                                        LiquidColors.CobaltDeep.copy(alpha = 0.45f)
-                                    )
+                            Text(
+                                text = chip.label,
+                                color = chipText,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             )
-                    )
-                    LiquidGlassContainer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
-                        shape = RoundedCornerShape(22.dp),
-                        tint = LiquidColors.GlassDarkFill
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.9.sp
-                                    ),
-                                    color = labelAccent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = daylistMix.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LiquidColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LiquidColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
                 }
@@ -288,7 +228,268 @@ fun HomeScreen(
 
         if (tracks.isEmpty()) {
             item { EmptyLibraryState() }
+        } else if (selectedFilter == HomeFilterChip.RECENT) {
+            val recentList = (recentlyPlayed + recentlyAdded).distinctBy { it.id }
+            item {
+                SectionHeader("Recently Played & Added", "${recentList.size} recent tracks")
+            }
+            items(recentList, key = { "filter-recent-${it.id}" }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlayingCurrent = track.id == currentTrackId,
+                    isFavorite = track.id in favorites,
+                    onClick = {
+                        val idx = recentList.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        onPlayTracks(recentList, idx)
+                    },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    onStartRadio = { onStartRadio(track) },
+                    onPlayNext = { onPlayNext(track) },
+                    onAddToQueue = { onAddToQueue(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onInspectTrack = { onInspectTrack(track) }
+                )
+            }
+        } else if (selectedFilter == HomeFilterChip.FAVORITES) {
+            item {
+                SectionHeader("Favorites", "${favoriteTracks.size} liked tracks")
+            }
+            if (favoriteTracks.isEmpty()) {
+                item {
+                    EmptyLibraryState(
+                        title = "No favorites yet",
+                        subtitle = "Tap the heart on any song to build your personal favorites collection."
+                    )
+                }
+            } else {
+                items(favoriteTracks, key = { "filter-fav-${it.id}" }) { track ->
+                    TrackRow(
+                        track = track,
+                        isPlayingCurrent = track.id == currentTrackId,
+                        isFavorite = true,
+                        onClick = {
+                            val idx = favoriteTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            onPlayTracks(favoriteTracks, idx)
+                        },
+                        onToggleFavorite = { onToggleFavorite(track.id) },
+                        onStartRadio = { onStartRadio(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onInspectTrack = { onInspectTrack(track) }
+                    )
+                }
+            }
+        } else if (selectedFilter == HomeFilterChip.ALBUMS) {
+            item {
+                SectionHeader("Albums", "${albums.size} albums in your library")
+            }
+            items(albums, key = { "filter-album-${it.id}-${it.name}" }) { album ->
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAlbum(album) },
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TrackArtwork(
+                            track = album.tracks.firstOrNull(),
+                            size = 56.dp,
+                            cornerRadius = 14.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = album.name,
+                                color = LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${album.artist} · ${album.tracks.size} songs",
+                                color = LiquidColors.TextSecondary,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Open album",
+                                tint = labelAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
         } else {
+            // Featured editorial "Soundtrack of Today" hero card (inspired by 1000075091.jpg)
+            if (featuredTrack != null) {
+                item {
+                    SectionHeader("Inspired for you", "Curated offline from your listening")
+                }
+                item {
+                    SoundtrackHeroCard(
+                        title = daylistMix?.title ?: "Soundtrack of the day",
+                        subtitle = daylistMix?.subtitle ?: "Fresh picks · Bold vibes. Made for your mood.",
+                        featuredTrack = featuredTrack,
+                        trackCount = featuredQueue.size,
+                        isFavorite = featuredTrack.id in favorites,
+                        accentColor = accentColor,
+                        onPlay = { onPlayTracks(featuredQueue, 0) },
+                        onToggleFavorite = { onToggleFavorite(featuredTrack.id) },
+                        onOpen = {
+                            onOpenMix(
+                                daylistMix?.title ?: "Soundtrack of the day",
+                                daylistMix?.subtitle ?: "Curated from your offline library",
+                                featuredQueue
+                            )
+                        }
+                    )
+                }
+            }
+
+            if (lastCollection != null && onResumeLastCollection != null) {
+                item {
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onResumeLastCollection),
+                        shape = RoundedCornerShape(20.dp),
+                        tint = LiquidColors.GlassDarkFill
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "CONTINUE LISTENING",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.1.sp
+                                    ),
+                                    color = labelAccent
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = lastCollection.first,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (lastCollection.second.isNotBlank()) {
+                                    Spacer(Modifier.height(1.dp))
+                                    Text(
+                                        text = lastCollection.second,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = "Resume",
+                                    tint = onAccentColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isFullStudio && daylistMix != null && daylistMix.tracks.isNotEmpty()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(horizontal = 16.dp)
+                                .graphicsLayer {
+                                    translationY = -7.dp.toPx()
+                                    rotationZ = -1.6f
+                                }
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            accentColor.copy(alpha = 0.55f),
+                                            LiquidColors.CobaltDeep.copy(alpha = 0.45f)
+                                        )
+                                    )
+                                )
+                        )
+                        LiquidGlassContainer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenMix(daylistMix.title, daylistMix.subtitle, daylistMix.tracks) },
+                            shape = RoundedCornerShape(22.dp),
+                            tint = LiquidColors.GlassDarkFill
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "YOUR DAYLIST · ${daylistMix.refreshCountdown.uppercase()}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.9.sp
+                                        ),
+                                        color = labelAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = daylistMix.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "${daylistMix.tracks.size} tracks · ${daylistMix.subtitle}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 val allAvailableMixes = buildList {
                     similarMix?.takeIf { it.tracks.isNotEmpty() }?.let { add(it) }
@@ -304,69 +505,69 @@ fun HomeScreen(
                 val pinned = allAvailableMixes.filter { it.title in pinnedMixTitles }
 
                 if (!isPurePlayer) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isFullStudio) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isFullStudio) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .clickable(onClick = onSurpriseMe)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Surprise Me",
+                                        color = onAccentColor,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
                         item {
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(accentColor)
-                                    .clickable(onClick = onSurpriseMe)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            LiquidGlassContainer(
+                                modifier = Modifier.clickable(onClick = onOpenStudioHub),
+                                shape = CircleShape
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Surprise Me",
-                                    color = onAccentColor,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.SpatialAudio, null, tint = labelAccent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (mode == ExperienceMode.AUDIOPHILE) "Audio DSP & Studio" else "Liquid Studio",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+                        items(pinned, key = { "pin-${it.title}" }) { mix ->
+                            LiquidGlassContainer(
+                                modifier = Modifier.clickable { onOpenMix(mix.title, mix.subtitle, mix.tracks) },
+                                shape = CircleShape
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.PushPin, null, tint = labelAccent, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = mix.title,
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
                             }
                         }
                     }
-                    item {
-                        LiquidGlassContainer(
-                            modifier = Modifier.clickable(onClick = onOpenStudioHub),
-                            shape = CircleShape
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.SpatialAudio, null, tint = labelAccent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (mode == ExperienceMode.AUDIOPHILE) "Audio DSP & Studio" else "Liquid Studio",
-                                    color = LiquidColors.TextPrimary,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                            }
-                        }
-                    }
-                    items(pinned, key = { "pin-${it.title}" }) { mix ->
-                        LiquidGlassContainer(
-                            modifier = Modifier.clickable { onOpenMix(mix.title, mix.subtitle, mix.tracks) },
-                            shape = CircleShape
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.PushPin, null, tint = accentColor, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = mix.title,
-                                    color = LiquidColors.TextPrimary,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
-                }
                 }
             }
 
@@ -672,6 +873,126 @@ fun HomeScreen(
                     onAddToPlaylist = { onAddToPlaylist(track) },
                     onInspectTrack = { onInspectTrack(track) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoundtrackHeroCard(
+    title: String,
+    subtitle: String,
+    featuredTrack: Track,
+    trackCount: Int,
+    isFavorite: Boolean,
+    accentColor: Color,
+    onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val shape = RoundedCornerShape(24.dp)
+    val startBg = if (LiquidColors.isLightMode) Color(0xFF102030) else Color(0xFF0A1824)
+    val endBg = accentColor.copy(alpha = 0.85f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(colors = listOf(startBg, endBg)))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+            .clickable(onClick = onOpen)
+    ) {
+        // Right-aligned artwork framed cleanly inside the editorial hero card
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(154.dp)
+                .fillMaxHeight()
+        ) {
+            TrackArtwork(
+                track = featuredTrack,
+                size = 176.dp,
+                cornerRadius = 0.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                startBg,
+                                startBg.copy(alpha = 0.45f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth(0.68f)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 25.sp
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "$subtitle · $trackCount tracks",
+                    color = Color.White.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(onClick = onPlay),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play Soundtrack",
+                        tint = Color(0xFF0A141E),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable(onClick = onToggleFavorite),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorite) LiquidColors.CrimsonGlow else Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ object LiquidColors {
     val GlassDarkFill: Color get() = if (isLightMode) Color(0xE0FFFFFF) else Color(0xD9101820)
     val GlassHighlightTop: Color get() = if (isLightMode) Color(0xD9FFFFFF) else Color(0x38B8D0DE)
     val GlassHighlightBottom: Color get() = if (isLightMode) Color(0x1F0F172A) else Color(0x127394AC)
+    val GlassBorder: Color get() = if (isLightMode) Color(0x1F0F172A) else Color(0x28B8D0DE)
 
     // Guaranteed high-contrast typography tokens in both Dark and White modes
     val TextPrimary: Color get() = if (isLightMode) Color(0xFF0F172A) else Color(0xFFF0F5F7)
