@@ -117,6 +117,31 @@ object InputSanitizer {
             .trim()
             .take(maxLength)
     }
+
+    /**
+     * Validates external streaming/catalog URLs against SSRF and private-network leakage.
+     * Public catalogs strictly require https:// and non-private hosts.
+     */
+    fun isSafePublicHttpsUrl(rawUrl: String, allowHttpStream: Boolean = false): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || CONTROL_CHARS.containsMatchIn(trimmed)) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme != "https" && !(allowHttpStream && scheme == "http")) return false
+        val host = uri.host?.lowercase()?.trim().orEmpty()
+        if (host.isEmpty()) return false
+        if (host == "localhost" || host == "::1" || host.endsWith(".local")) return false
+        if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("169.254.") ||
+            host.startsWith("192.168.") || host == "0.0.0.0"
+        ) {
+            return false
+        }
+        if (host.startsWith("172.")) {
+            val second = host.removePrefix("172.").substringBefore('.').toIntOrNull()
+            if (second != null && second in 16..31) return false
+        }
+        return true
+    }
 }
 
 /**

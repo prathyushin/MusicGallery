@@ -22,6 +22,8 @@ enum class RadioGenre(val label: String, val tag: String) {
     JAZZ("Jazz", "jazz"),
     AMBIENT("Ambient", "ambient"),
     INDIAN("Indian", "indian"),
+    MALAYALAM("Malayalam", "malayalam"),
+    ALL_INDIA_RADIO("All India Radio", "all india radio"),
     CLASSICAL("Classical", "classical"),
     INDIE("Indie", "indie"),
     ELECTRONIC("Electronic", "electronic")
@@ -34,7 +36,8 @@ data class RadioStation(
     val country: String = "",
     val tags: String = "",
     val bitrate: Int = 0,
-    val favicon: String = ""
+    val favicon: String = "",
+    val isHls: Boolean = false
 )
 
 enum class ServerProtocol(val label: String, val subtitle: String) {
@@ -163,6 +166,37 @@ object RadioBrowserClient {
     )
     private const val USER_AGENT = "MusicGalleryAndroid/6.2 (RadioBrowserClient)"
     private const val TIMEOUT_MS = 8_000
+    private val cachedStationUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun peekCachedStreamUrl(stationUuid: String): String? = cachedStationUrls[stationUuid]
+
+    suspend fun resolveStationClickUrl(stationUuid: String): String? = withContext(Dispatchers.IO) {
+        val cleanId = stationUuid.trim()
+        if (cleanId.isEmpty()) return@withContext null
+        for (mirror in MIRRORS.shuffled()) {
+            val resolved = runCatching {
+                val conn = (URL("$mirror/json/url/${URLEncoder.encode(cleanId, "UTF-8")}").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = TIMEOUT_MS
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", USER_AGENT)
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        JSONObject(body).optString("url").trim().takeIf { it.startsWith("http") }
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+            if (!resolved.isNullOrBlank()) {
+                cachedStationUrls[cleanId] = resolved
+                return@withContext resolved
+            }
+        }
+        cachedStationUrls[cleanId]
+    }
 
     suspend fun searchStations(
         genre: RadioGenre? = null,
@@ -182,7 +216,7 @@ object RadioBrowserClient {
             "/json/stations/bytag/$tag?hidebroken=true&order=votes&reverse=true&limit=$limit"
         }
 
-        for (mirror in MIRRORS) {
+        for (mirror in MIRRORS.shuffled()) {
             try {
                 val conn = (URL("$mirror$path").openConnection() as HttpURLConnection).apply {
                     connectTimeout = TIMEOUT_MS
@@ -226,8 +260,9 @@ object RadioBrowserClient {
                         country = o.optString("country").trim(),
                         tags = o.optString("tags").trim(),
                         bitrate = o.optInt("bitrate", 0),
-                        favicon = o.optString("favicon").trim()
-                    )
+                        favicon = o.optString("favicon").trim(),
+                        isHls = o.optInt("hls", 0) == 1 || streamUrl.contains(".m3u8", ignoreCase = true)
+                    ).also { st -> cachedStationUrls[st.stationUuid] = st.streamUrl }
                 )
             }
         }
@@ -326,6 +361,21 @@ object SelfHostedMusicClient {
                 }
             }
         }
+
+    fun buildSubsonicStreamUrl(config: SelfHostedServerConfig, itemId: String): String? {
+        val baseUrl = normalizeServerUrl(config.serverUrl)
+        if (baseUrl.isEmpty() || itemId.isBlank()) return null
+        val auth = subsonicAuthParams(config.username, config.password, generateSalt())
+        return "$baseUrl/rest/stream.view?id=${URLEncoder.encode(itemId, "UTF-8")}&$auth"
+    }
+
+    fun buildJellyfinStreamUrl(config: SelfHostedServerConfig, itemId: String): String? {
+        val baseUrl = normalizeServerUrl(config.serverUrl)
+        if (baseUrl.isEmpty() || itemId.isBlank() || config.jellyfinAccessToken.isBlank()) return null
+        val encodedToken = URLEncoder.encode(config.jellyfinAccessToken, "UTF-8")
+        val encodedUser = URLEncoder.encode(config.jellyfinUserId, "UTF-8")
+        return "$baseUrl/Audio/${URLEncoder.encode(itemId, "UTF-8")}/universal?UserId=$encodedUser&api_key=$encodedToken&Container=opus,mp3,aac,m4a,flac,wav&AudioCodec=aac"
+    }
 
     suspend fun fetchTracks(
         config: SelfHostedServerConfig,

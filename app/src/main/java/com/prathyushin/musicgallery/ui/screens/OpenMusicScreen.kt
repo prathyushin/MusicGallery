@@ -52,6 +52,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.ui.platform.LocalContext
+import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.CcMixterCatalogClient
+import com.prathyushin.musicgallery.data.LegalCatalogTrack
+import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
+import com.prathyushin.musicgallery.data.LicensingReportStore
+import com.prathyushin.musicgallery.data.MusopenCommonsClient
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.data.OpenMusicItem
@@ -59,6 +67,14 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import kotlinx.coroutines.launch
+
+private enum class OpenCatalogProvider(val label: String) {
+    ARCHIVE("Archive & FMA"),
+    AUDIUS("Audius"),
+    CCMIXTER("ccMixter"),
+    MUSOPEN("Musopen"),
+    LIBRIVOX("LibriVox")
+}
 
 @Composable
 fun OpenMusicScreen(
@@ -68,37 +84,64 @@ fun OpenMusicScreen(
     onDownloadStreamTrack: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val reportStore = remember(context) { LicensingReportStore(context) }
     val scope = rememberCoroutineScope()
+    var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.ARCHIVE) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.SHORT_BEATS) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
+    var directTracks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
+    var hiddenKeys by remember { mutableStateOf(reportStore.getHiddenIds()) }
     var loading by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
 
-    fun loadCatalog(cat: OpenMusicCategory, query: String) {
+    fun loadCatalog(cat: OpenMusicCategory, query: String, provider: OpenCatalogProvider = selectedProvider) {
         loading = true
         errorText = null
         scope.launch {
-            OpenMusicCatalog.fetchCatalog(category = cat, userQuery = query, limit = 24)
-                .onSuccess { list ->
-                    items = list
-                    loading = false
-                    if (list.isEmpty()) {
-                        errorText = "No open-licensed tracks matched. Try another mood or keyword."
+            if (provider == OpenCatalogProvider.ARCHIVE) {
+                directTracks = emptyList()
+                OpenMusicCatalog.fetchCatalog(category = cat, userQuery = query, limit = 24)
+                    .onSuccess { list ->
+                        items = list.filterNot { "${provider.name}:${it.identifier}" in hiddenKeys }
+                        loading = false
+                        if (items.isEmpty()) {
+                            errorText = "No open-licensed tracks matched. Try another mood or keyword."
+                        }
                     }
+                    .onFailure { err ->
+                        loading = false
+                        errorText = "Couldn't reach Internet Archive (${err.message ?: "offline"}). Check connection and retry."
+                    }
+            } else {
+                items = emptyList()
+                val res = when (provider) {
+                    OpenCatalogProvider.AUDIUS -> AudiusCatalogClient.searchTracks(query, 24)
+                    OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(query, 24)
+                    OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(query.ifBlank { "Musopen" }, 20)
+                    OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(query, 15)
+                    OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
                 }
-                .onFailure { err ->
+                res.onSuccess { list ->
+                    directTracks = list.filterNot { "${provider.name}:${it.id}" in hiddenKeys }
                     loading = false
-                    errorText = "Couldn't reach Internet Archive (${err.message ?: "offline"}). Check connection and retry."
+                    if (directTracks.isEmpty()) {
+                        errorText = "No tracks matched in ${provider.label}. Try another keyword."
+                    }
+                }.onFailure { err ->
+                    loading = false
+                    errorText = "Couldn't reach ${provider.label} (${err.message ?: "offline"}). Check connection and retry."
                 }
+            }
         }
     }
 
-    LaunchedEffect(selectedCategory, activeQuery) {
-        loadCatalog(selectedCategory, activeQuery)
+    LaunchedEffect(selectedProvider, selectedCategory, activeQuery) {
+        loadCatalog(selectedCategory, activeQuery, selectedProvider)
     }
 
     LazyColumn(
@@ -184,6 +227,28 @@ fun OpenMusicScreen(
 
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(OpenCatalogProvider.entries) { prov ->
+                    val selected = prov == selectedProvider
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill)
+                            .clickable { selectedProvider = prov }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = prov.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) accentColor else LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        if (selectedProvider == OpenCatalogProvider.ARCHIVE) {
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(OpenMusicCategory.entries) { cat ->
                     val selected = cat == selectedCategory && activeQuery.isBlank()
                     Box(
@@ -205,6 +270,7 @@ fun OpenMusicScreen(
                     }
                 }
             }
+        }
         }
 
         if (loading) {
@@ -243,6 +309,107 @@ fun OpenMusicScreen(
                             color = accentColor,
                             modifier = Modifier.clickable { loadCatalog(selectedCategory, activeQuery) }
                         )
+                    }
+                }
+            }
+        } else if (selectedProvider != OpenCatalogProvider.ARCHIVE) {
+            items(directTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
+                val trackObj = remember(catTrack) { catTrack.toTrack() }
+                val isPlayingThis = currentTrackId == trackObj.id
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlayStreamTrack(trackObj) },
+                    shape = RoundedCornerShape(22.dp),
+                    tint = if (isPlayingThis) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x28FFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = catTrack.artworkUrl,
+                                contentDescription = catTrack.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = catTrack.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPlayingThis) accentColor else LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = catTrack.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(accentColor.copy(alpha = 0.18f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${catTrack.provider} · ${catTrack.licenseBadge}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = accentColor
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                val key = "${selectedProvider.name}:${catTrack.id}"
+                                reportStore.hideItem(key)
+                                hiddenKeys = reportStore.getHiddenIds()
+                                directTracks = directTracks.filterNot { it.id == catTrack.id }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = "Hide / Report licensing issue",
+                                tint = LiquidColors.TextSecondary
+                            )
+                        }
+                        if (catTrack.downloadAllowed) {
+                            IconButton(onClick = { onDownloadStreamTrack(trackObj) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Save offline",
+                                    tint = LiquidColors.TextSecondary
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Stream",
+                                tint = LiquidColors.Background,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

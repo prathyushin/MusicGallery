@@ -117,6 +117,7 @@ private enum class SettingsPage {
     ATMOSPHERE,
     BACKUP,
     NETWORK_AUDIO,
+    COMMERCIAL_REMOTES,
     UPDATES,
     FEEDBACK
 }
@@ -285,6 +286,11 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
 
+            SettingsPage.COMMERCIAL_REMOTES -> CommercialRemotesSettingsPage(
+                accentColor = accentColor,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
             SettingsPage.UPDATES -> UpdatesSettingsPage(
                 updateStatusText = updateStatusText,
                 accentColor = accentColor,
@@ -411,6 +417,14 @@ private fun SettingsHomeList(
                 subtitle = "Optional · Navidrome, Jellyfin, Subsonic & Live Radio",
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.NETWORK_AUDIO) }
+            )
+            Spacer(Modifier.height(8.dp))
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Hub,
+                title = "Commercial Remotes (Experimental)",
+                subtitle = "Optional · Spotify Soloist LAN & Foreground YouTube Watch",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
             )
         }
 

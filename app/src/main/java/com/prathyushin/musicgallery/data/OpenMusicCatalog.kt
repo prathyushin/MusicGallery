@@ -54,6 +54,16 @@ enum class OpenMusicCategory(
         label = "Classical",
         queryTerm = "(classical OR piano OR violin OR orchestra)",
         subtitle = "Public domain & CC classical performances"
+    ),
+    CARNATIC_CLASSICAL(
+        label = "Carnatic",
+        queryTerm = "(carnatic OR raga OR veena OR mridangam OR thyagaraja)",
+        subtitle = "Public Domain & CC Carnatic classical recordings"
+    ),
+    HINDUSTANI_CLASSICAL(
+        label = "Hindustani",
+        queryTerm = "(hindustani OR sitar OR tabla OR sarod OR khayal)",
+        subtitle = "Public Domain & CC Hindustani classical recordings"
     )
 }
 
@@ -120,6 +130,14 @@ object OpenMusicCatalog {
             val body = httpGetString(urlStr)
             parseSearchResponse(body)
         }
+    }
+
+    suspend fun resolveFirstPlayableUrl(identifier: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val metaUrl = "$METADATA_ENDPOINT/${urlEncodePathSegment(identifier)}/files"
+            val body = httpGetString(metaUrl)
+            selectBestAudioFile(identifier, body)?.streamUrl
+        }.getOrNull()
     }
 
     suspend fun resolvePlayableTrack(item: OpenMusicItem): Result<Track> = withContext(Dispatchers.IO) {

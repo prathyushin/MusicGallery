@@ -15,13 +15,24 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import androidx.annotation.OptIn
+import android.media.LoudnessCodecController
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.metadata.icy.IcyInfo
+import java.nio.ByteBuffer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
@@ -59,6 +70,13 @@ class MusicPlaybackService : MediaLibraryService() {
     private val hapticsEngine = MusicHapticsEngine()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var crossfadeRunnable: Runnable? = null
+    private var loudnessCodecController: Any? = null
+
+    @Volatile
+    private var latestTeePeakAmplitude: Float = 0f
+
+    @Volatile
+    private var latestIcyTitle: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -68,7 +86,58 @@ class MusicPlaybackService : MediaLibraryService() {
         val executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
         bitmapExecutor = executor
 
-        val player = ExoPlayer.Builder(this).build().apply {
+        val teeBufferSink = object : TeeAudioProcessor.AudioBufferSink {
+            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) = Unit
+            override fun handleBuffer(buffer: ByteBuffer) {
+                // Zero-allocation peak telemetry tap for visualizers/DSP
+                if (!buffer.hasRemaining()) return
+                val dup = buffer.duplicate()
+                var maxSample = 0
+                val step = 16
+                var i = dup.position()
+                val limit = dup.limit() - 1
+                while (i < limit) {
+                    val lo = dup.get(i).toInt() and 0xFF
+                    val hi = dup.get(i + 1).toInt()
+                    val sample = kotlin.math.abs((hi shl 8) or lo)
+                    if (sample > maxSample) maxSample = sample
+                    i += step
+                }
+                latestTeePeakAmplitude = (maxSample / 32768f).coerceIn(0f, 1f)
+            }
+        }
+
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(TeeAudioProcessor(teeBufferSink)))
+                    .build()
+            }
+        }
+
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("MusicGalleryAndroid/6.2")
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
+
+        val resolvingFactory = ResolvingDataSource.Factory(
+            httpFactory,
+            MgStreamUriResolver(applicationContext)
+        )
+        val cachedFactory = DualAudioCacheManager.buildPlaybackCacheDataSourceFactory(
+            applicationContext,
+            resolvingFactory
+        )
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cachedFactory))
+            .build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -88,6 +157,24 @@ class MusicPlaybackService : MediaLibraryService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 effectsEngine.attachToAudioSession(audioSessionId)
                 hapticsEngine.attachToAudioSession(audioSessionId, sessionStore.isMusicHapticsEnabled())
+                if (Build.VERSION.SDK_INT >= 35 && audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+                    runCatching {
+                        (loudnessCodecController as? LoudnessCodecController)?.close()
+                        loudnessCodecController = LoudnessCodecController.create(audioSessionId)
+                    }
+                }
+            }
+
+            override fun onMetadata(metadata: Metadata) {
+                for (i in 0 until metadata.length()) {
+                    val entry = metadata[i]
+                    if (entry is IcyInfo) {
+                        val title = entry.title?.trim().orEmpty()
+                        if (title.isNotEmpty() && title != latestIcyTitle) {
+                            latestIcyTitle = title
+                        }
+                    }
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -221,7 +308,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
                 val all = AndroidAutoLibraryBrowser.getChildren(parentId, tracks, favs, playlists)
                 val safePage = page.coerceAtLeast(0)
-                val safeSize = pageSize.coerceAtLeast(1)
+                val safeSize = pageSize.coerceIn(1, 50)
                 val from = (safePage * safeSize).coerceAtMost(all.size)
                 val to = (from + safeSize).coerceAtMost(all.size)
                 return Futures.immediateFuture(
@@ -263,7 +350,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
                 val results = AndroidAutoLibraryBrowser.search(query, tracks)
                 val safePage = page.coerceAtLeast(0)
-                val safeSize = pageSize.coerceAtLeast(1)
+                val safeSize = pageSize.coerceIn(1, 50)
                 val from = (safePage * safeSize).coerceAtMost(results.size)
                 val to = (from + safeSize).coerceAtMost(results.size)
                 return Futures.immediateFuture(
@@ -446,6 +533,10 @@ class MusicPlaybackService : MediaLibraryService() {
         stopCrossfadeMonitor()
         effectsEngine.release()
         hapticsEngine.release()
+        if (Build.VERSION.SDK_INT >= 35) {
+            runCatching { (loudnessCodecController as? LoudnessCodecController)?.close() }
+        }
+        loudnessCodecController = null
         mediaSession?.run {
             player.release()
             release()
