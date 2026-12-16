@@ -67,19 +67,9 @@ Music Gallery v6.1.0 is built for listeners who own their audio libraries and wa
 | Platform | Kotlin `2.2.20`, AGP `9.1.1`, Gradle `9.3.1`, `minSdk 28`, `compileSdk 37`, `targetSdk 37` |
 | Ecosystem | Android `NsdManager` mDNS (`_musicgallery._tcp.`), NTP Speaker Mesh sync, `desktop-companion/` spec |
 
-## Build from Source
-
-```bash
-git clone https://github.com/prathyushin/MusicGallery.git
-cd MusicGallery
-git checkout 6.0.0
-
-# Run full unit test suite (14 suites, 51 tests)
-gradle --no-daemon testDebugUnitTest
 
 # Build R8-optimized release APK (~5.4 MB)
-gradle --no-daemon assembleRelease
-```
+gradl
 
 ---
 
