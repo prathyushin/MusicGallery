@@ -71,8 +71,8 @@ object PlaylistFolderImporter {
         uri: Uri,
         libraryTracks: List<Track>
     ): ImportedPlaylistResult {
-        val rawText = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-            it.readText()
+        val rawText = context.contentResolver.openInputStream(uri)?.use {
+            InputSanitizer.readBoundedUtf8(it, maxBytes = 5 * 1024 * 1024)
         }.orEmpty()
         val fallbackName = uri.lastPathSegment
             ?.substringAfterLast('/')

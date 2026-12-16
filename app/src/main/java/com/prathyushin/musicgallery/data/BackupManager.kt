@@ -125,7 +125,7 @@ object BackupManager {
         sessionStore: SessionStore
     ): Result<BackupSummary> = runCatching {
         val json = context.contentResolver.openInputStream(uri)?.use { input ->
-            input.bufferedReader(Charsets.UTF_8).readText()
+            InputSanitizer.readBoundedUtf8(input, maxBytes = 5 * 1024 * 1024)
         } ?: error("Unable to read backup file")
         val snapshot = parseFromJson(json)
         applySnapshot(snapshot, db, sessionStore)

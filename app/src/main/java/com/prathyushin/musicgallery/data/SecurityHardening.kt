@@ -142,6 +142,54 @@ object InputSanitizer {
         }
         return true
     }
+
+    /**
+     * Reads UTF-8 text from a user-selected file with a strict byte cap (default 5 MB)
+     * to prevent out-of-memory denial-of-service from oversized or malformed imports.
+     */
+    fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int = 5 * 1024 * 1024): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Import file exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB)")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    /**
+     * Strips tokens, API keys, passwords, emails, and local user paths before writing
+     * crash reports or diagnostic logs.
+     */
+    fun redactSensitiveForLogs(raw: String): String {
+        return raw
+            .replace(Regex("""(?i)(authorization\s*:\s*(bearer|token|basic)\s+)\S+"""), "$1[REDACTED]")
+            .replace(Regex("""(?i)([?&](?:token|api[_-]?key|client_id|password|pass|secret|p)=)[^&\s]+"""), "$1[REDACTED]")
+            .replace(Regex("""(github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+|sk-[A-Za-z0-9\-_]{16,})"""), "[REDACTED_TOKEN]")
+            .replace(Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""), "[REDACTED_EMAIL]")
+            .replace(Regex("""/storage/emulated/[0-9]+/[^\s"']+"""), "/storage/[REDACTED_PATH]")
+    }
+
+    /**
+     * Allowlist check for isolated WebView embed navigation (blocks file://, javascript:, and off-domain redirects).
+     */
+    fun isAllowedWebEmbedUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase()?.trim().orEmpty()
+        return host == "www.youtube-nocookie.com" ||
+            host == "youtube-nocookie.com" ||
+            host == "www.youtube.com" ||
+            host == "youtube.com" ||
+            host == "m.youtube.com" ||
+            host == "youtu.be"
+    }
 }
 
 /**

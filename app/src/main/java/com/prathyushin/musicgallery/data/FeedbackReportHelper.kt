@@ -42,7 +42,7 @@ object FeedbackReportHelper {
             runCatching {
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
-                val trace = sw.toString().take(2400)
+                val trace = InputSanitizer.redactSensitiveForLogs(sw.toString()).take(2400)
                 val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                 appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()

@@ -2,7 +2,10 @@ package com.prathyushin.musicgallery.ui.screens
 
 import android.annotation.SuppressLint
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebViewClient
+import com.prathyushin.musicgallery.data.InputSanitizer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -325,8 +328,20 @@ fun CommercialRemotesSettingsPage(
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.safeBrowsingEnabled = true
+                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                         settings.mediaPlaybackRequiresUserGesture = false
-                                        webViewClient = WebViewClient()
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean {
+                                                val target = request?.url?.toString().orEmpty()
+                                                return !InputSanitizer.isAllowedWebEmbedUrl(target)
+                                            }
+                                        }
                                         ytWebView = this
                                         loadDataWithBaseURL(
                                             WebVideoCompanionHelper.EMBED_BASE_URL,
