@@ -2,7 +2,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <bitmap
-            android:gravity="center"
-            android:src="@drawable/ic_launcher_tree" />
+            android:gravity="fill"
+            android:src="@drawable/ic_launcher_fg_glass" />
     </item>
 </layer-list>
