@@ -69,9 +69,9 @@ class NetworkAudioStore(context: Context) {
             protocol = proto,
             serverUrl = prefs.getString(KEY_URL, "").orEmpty(),
             username = prefs.getString(KEY_USER, "").orEmpty(),
-            password = prefs.getString(KEY_PASS, "").orEmpty(),
+            password = SecureCredentialCipher.decrypt(prefs.getString(KEY_PASS, "").orEmpty()),
             jellyfinUserId = prefs.getString(KEY_JF_UID, "").orEmpty(),
-            jellyfinAccessToken = prefs.getString(KEY_JF_TOKEN, "").orEmpty()
+            jellyfinAccessToken = SecureCredentialCipher.decrypt(prefs.getString(KEY_JF_TOKEN, "").orEmpty())
         )
     }
 
@@ -80,9 +80,9 @@ class NetworkAudioStore(context: Context) {
             .putString(KEY_PROTOCOL, config.protocol.name)
             .putString(KEY_URL, config.serverUrl.trim())
             .putString(KEY_USER, config.username.trim())
-            .putString(KEY_PASS, config.password)
+            .putString(KEY_PASS, SecureCredentialCipher.encrypt(config.password))
             .putString(KEY_JF_UID, config.jellyfinUserId)
-            .putString(KEY_JF_TOKEN, config.jellyfinAccessToken)
+            .putString(KEY_JF_TOKEN, SecureCredentialCipher.encrypt(config.jellyfinAccessToken))
             .apply()
     }
 
@@ -169,8 +169,11 @@ object RadioBrowserClient {
         query: String = "",
         limit: Int = 25
     ): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
+        if (!NetworkRateLimiter.allowRequest("radio_browser", minIntervalMs = 450L)) {
+            return@withContext Result.failure(IllegalStateException("Please wait a moment before searching again"))
+        }
         var lastError: Throwable? = null
-        val q = query.trim()
+        val q = InputSanitizer.sanitizeSearchQuery(query)
         val path = if (q.isNotEmpty()) {
             val encoded = URLEncoder.encode(q, "UTF-8")
             "/json/stations/search?name=$encoded&hidebroken=true&order=votes&reverse=true&limit=$limit"
@@ -258,15 +261,8 @@ object SelfHostedMusicClient {
     private const val SUBSONIC_CLIENT_NAME = "MusicGallery"
     private const val TIMEOUT_MS = 10_000
 
-    fun normalizeServerUrl(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return ""
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
+    fun normalizeServerUrl(raw: String): String =
+        InputSanitizer.validateServerUrl(raw).getOrDefault("")
 
     fun md5Hex(input: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
