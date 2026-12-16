@@ -72,14 +72,15 @@ fun LiquidBottomNav(
         AppDestination.SEARCH to Icons.Rounded.Search
     )
     val isGalleryStudio = uiDesignStyle == UiDesignStyle.GALLERY_STUDIO
-    val visibleDestinations = if (isGalleryStudio) {
+    val isMusicUi = uiDesignStyle == UiDesignStyle.MUSIC_UI
+    val visibleDestinations = if (isGalleryStudio || isMusicUi) {
         listOf(AppDestination.HOME, AppDestination.DISCOVER, AppDestination.LIBRARY, AppDestination.SEARCH)
     } else {
         destinationsForMode(experienceMode)
     }
     val labelMap = mapOf(
         AppDestination.HOME to "Home",
-        AppDestination.DISCOVER to "Explore",
+        AppDestination.DISCOVER to if (isMusicUi) "Browse" else "Explore",
         AppDestination.LIBRARY to "Library",
         AppDestination.STATS to "Stats",
         AppDestination.SEARCH to "Search"
@@ -94,7 +95,8 @@ fun LiquidBottomNav(
     LiquidGlassContainer(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
-        tint = barTint
+        tint = barTint,
+        opticalRefraction = isMusicUi
     ) {
         Row(
             modifier = Modifier
@@ -106,7 +108,7 @@ fun LiquidBottomNav(
             visibleDestinations.forEach { item ->
                 val icon = iconMap.getValue(item)
                 val selected = destination == item
-                if (isGalleryStudio) {
+                if (isGalleryStudio || isMusicUi) {
                     Column(
                         modifier = Modifier
                             .weight(1f)

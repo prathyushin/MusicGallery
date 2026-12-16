@@ -59,6 +59,7 @@ class SessionStore(context: Context) {
             .putString(KEY_EXPERIENCE_MODE, c.experienceMode.name)
             .putString(KEY_UI_DESIGN_STYLE, c.uiDesignStyle.name)
             .putString(KEY_GLASS_SHADER_PRESET, c.glassShaderPreset.name)
+            .putFloat(KEY_GLASS_INTENSITY, c.glassIntensity.coerceIn(0.25f, 1.0f))
             .apply()
     }
 
@@ -90,7 +91,8 @@ class SessionStore(context: Context) {
             }.getOrDefault(UiDesignStyle.LIQUID_GLASS),
             glassShaderPreset = runCatching {
                 GlassShaderPreset.valueOf(prefs.getString(KEY_GLASS_SHADER_PRESET, GlassShaderPreset.AURORA_SILK.name)!!)
-            }.getOrDefault(GlassShaderPreset.AURORA_SILK)
+            }.getOrDefault(GlassShaderPreset.AURORA_SILK),
+            glassIntensity = prefs.getFloat(KEY_GLASS_INTENSITY, 0.72f).coerceIn(0.25f, 1.0f)
         )
     }
 
@@ -304,6 +306,7 @@ class SessionStore(context: Context) {
         private const val KEY_SEASONAL_ENABLED = "cust_seasonal_enabled"
         private const val KEY_EXPERIENCE_MODE = "cust_experience_mode"
         private const val KEY_GLASS_SHADER_PRESET = "custom_glass_shader_preset"
+        private const val KEY_GLASS_INTENSITY = "custom_glass_intensity"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"

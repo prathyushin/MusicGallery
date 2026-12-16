@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.components.LiquidGlassShaderLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -47,5 +48,21 @@ class LiquidGlassShadersTest {
 
         val restored = store.loadCustomization()
         assertEquals(GlassShaderPreset.PRISM_CAUSTICS, restored.glassShaderPreset)
+    }
+
+    @Test
+    fun musicUserInterfaceStyleAndGlassIntensity_persistCleanly() {
+        assertEquals("Music User Interface", UiDesignStyle.MUSIC_UI.label)
+        val ctx = RuntimeEnvironment.getApplication()
+        val store = SessionStore(ctx)
+        store.saveCustomization(
+            AppCustomization(
+                uiDesignStyle = UiDesignStyle.MUSIC_UI,
+                glassIntensity = 0.45f
+            )
+        )
+        val restored = store.loadCustomization()
+        assertEquals(UiDesignStyle.MUSIC_UI, restored.uiDesignStyle)
+        assertEquals(0.45f, restored.glassIntensity, 0.01f)
     }
 }

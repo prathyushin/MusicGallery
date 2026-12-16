@@ -69,6 +69,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,6 +126,7 @@ import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
+import com.prathyushin.musicgallery.ui.components.LocalGlassIntensity
 import com.prathyushin.musicgallery.ui.components.ThemeSpreadTransitionOverlay
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
@@ -892,6 +894,7 @@ fun MusicGalleryApp(
     }
 
     MusicGalleryTheme(isLightMode = customization.isLightMode) {
+        CompositionLocalProvider(LocalGlassIntensity provides customization.glassIntensity) {
         Box(Modifier.fillMaxSize()) {
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
@@ -2403,6 +2406,8 @@ fun MusicGalleryApp(
                     }
                 )
             }
+        }
+    
         }
     }
 }

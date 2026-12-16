@@ -12,6 +12,10 @@ enum class UiDesignStyle(val label: String, val subtitle: String) {
     GALLERY_STUDIO(
         label = "Music Gallery Studio",
         subtitle = "Warm charcoal, artwork-first player, live quality & output pills, quiet Listen Now"
+    ),
+    MUSIC_UI(
+        label = "Music User Interface",
+        subtitle = "Content-first two-layer hierarchy, quiet solid rows, concentric geometry & Liquid Glass strictly on floating controls"
     )
 }
 
@@ -115,5 +119,6 @@ data class AppCustomization(
     val seasonalEffectsEnabled: Boolean = true,
     val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
     val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
-    val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK
+    val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK,
+    val glassIntensity: Float = 0.72f
 )

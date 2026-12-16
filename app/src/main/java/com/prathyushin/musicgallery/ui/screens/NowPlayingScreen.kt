@@ -242,7 +242,25 @@ fun NowPlayingScreen(
     }
 
     Box(Modifier.fillMaxSize().background(LiquidColors.Background)) {
-        if (customization.uiDesignStyle == UiDesignStyle.GALLERY_STUDIO) {
+        if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
+            MusicUiNowPlayingStage(
+                track = track,
+                playing = playing,
+                positionMs = positionMs,
+                durationMs = effectiveDuration,
+                isFavorite = isFavorite,
+                palette = palette,
+                onClose = onClose,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeekTo = onSeekTo,
+                onToggleFavorite = onToggleFavorite,
+                onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
+                onOpenEq = { activeSheet = PlayerSheet.EQ },
+                modifier = Modifier.fillMaxSize().zIndex(5f)
+            )
+        } else if (customization.uiDesignStyle == UiDesignStyle.GALLERY_STUDIO) {
             GalleryStudioNowPlayingStage(
                 track = track,
                 playing = playing,

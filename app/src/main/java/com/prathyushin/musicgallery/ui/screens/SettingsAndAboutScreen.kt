@@ -528,6 +528,40 @@ private fun AppearanceSettingsPage(
         }
 
         item {
+            SettingsGroupCard("GLASS INTENSITY", accentColor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Controls translucency & legibility on floating chrome",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${(customization.glassIntensity * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                }
+                Slider(
+                    value = customization.glassIntensity,
+                    onValueChange = { v ->
+                        onUpdateCustomization(customization.copy(glassIntensity = v.coerceIn(0.25f, 1.0f)))
+                    },
+                    valueRange = 0.25f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor
+                    )
+                )
+            }
+        }
+
+        item {
             SettingsGroupCard("ANIMATED LIQUID GLASS SHADER", accentColor) {
                 Text(
                     text = "Live GPU-accelerated AGSL backdrop shaders tuned to your album art & audio.",

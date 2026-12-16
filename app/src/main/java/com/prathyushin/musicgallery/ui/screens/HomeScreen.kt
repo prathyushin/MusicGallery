@@ -138,6 +138,24 @@ fun HomeScreen(
     }
     val featuredTrack = featuredQueue.firstOrNull()
 
+    if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
+        MusicUiHomeScreen(
+            tracks = tracks,
+            albums = albums,
+            recentlyPlayed = recentlyPlayed,
+            recentlyAdded = recentlyAdded,
+            currentTrackId = currentTrackId,
+            accentColor = accentColor,
+            userName = userName,
+            greeting = greeting,
+            onPlayTracks = onPlayTracks,
+            onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
+            onOpenAlbum = onOpenAlbum,
+            modifier = modifier
+        )
+        return
+    }
+
     if (customization.uiDesignStyle == UiDesignStyle.GALLERY_STUDIO) {
         val listenNowRecents = remember(recentlyPlayed, recentlyAdded, tracks) {
             (recentlyPlayed + recentlyAdded + tracks).distinctBy { it.id }.take(10)

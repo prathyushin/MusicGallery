@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,10 @@ fun Modifier.liquidGlassPressScale(
     }
 }
 
+val LocalGlassIntensity = compositionLocalOf { 0.72f }
+
+fun concentricInnerRadius(outerRadius: Dp, padding: Dp): Dp = (outerRadius - padding).coerceAtLeast(4.dp)
+
 @Composable
 fun LiquidGlassContainer(
     modifier: Modifier = Modifier,
@@ -111,6 +116,8 @@ fun LiquidGlassContainer(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isLight = LiquidColors.isLightMode
+    val glassIntensity = LocalGlassIntensity.current.coerceIn(0.25f, 1.0f)
+    val effectiveTint = tint.copy(alpha = (tint.alpha * (1.22f - 0.36f * glassIntensity)).coerceIn(0.25f, 0.96f))
     val specularBorder = Brush.verticalGradient(
         colors = if (isLight) {
             listOf(
@@ -172,7 +179,7 @@ fun LiquidGlassContainer(
             .onSizeChanged { boxSize = it }
             .then(opticalModifier)
             .clip(shape)
-            .background(tint)
+            .background(effectiveTint)
             .background(innerSheen)
             .border(borderWidth, specularBorder, shape),
         content = content
