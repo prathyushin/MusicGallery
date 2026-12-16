@@ -1,5 +1,6 @@
 package com.prathyushin.musicgallery.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -36,5 +37,17 @@ class UpdateNotificationManagerTest {
             UpdateNotificationManager.announcementFingerprint(updated)
         )
         assertTrue(UpdateNotificationManager.shouldNotify(ctx, updated))
+    }
+
+    @Test
+    fun formatPersonalizedTitle_prependsHeyUserNameWhenPresent() {
+        assertEquals(
+            "Hey Pratyush — Big Pre-Christmas Update Coming Soon!",
+            UpdateNotificationManager.formatPersonalizedTitle("Pratyush", "Big Pre-Christmas Update Coming Soon!")
+        )
+        assertEquals(
+            "Big Pre-Christmas Update Coming Soon!",
+            UpdateNotificationManager.formatPersonalizedTitle("   ", "Big Pre-Christmas Update Coming Soon!")
+        )
     }
 }

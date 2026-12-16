@@ -35,6 +35,11 @@ object UpdateNotificationManager {
     private const val KEY_LAST_FINGERPRINT = "last_notified_fingerprint"
     private const val WORK_NAME = "music_gallery_periodic_update_check"
 
+    fun formatPersonalizedTitle(userName: String, rawTitle: String): String {
+        val cleanName = userName.trim()
+        return if (cleanName.isNotEmpty()) "Hey $cleanName — $rawTitle" else rawTitle
+    }
+
     fun announcementFingerprint(prompt: UpdatePromptState): String {
         return "${prompt.latestVersionCode}:${prompt.title.hashCode()}:${prompt.message.hashCode()}"
     }
@@ -100,7 +105,7 @@ object UpdateNotificationManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notification)
-            .setContentTitle(prompt.title)
+            .setContentTitle(formatPersonalizedTitle(SessionStore(context).getUserName(), prompt.title))
             .setContentText(prompt.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(prompt.message))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
