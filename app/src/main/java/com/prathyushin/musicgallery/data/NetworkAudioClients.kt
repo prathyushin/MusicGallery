@@ -164,7 +164,7 @@ object RadioBrowserClient {
         "https://at1.api.radio-browser.info",
         "https://nl1.api.radio-browser.info"
     )
-    private const val USER_AGENT = "MusicGalleryAndroid/6.2 (RadioBrowserClient)"
+    private val USER_AGENT get() = com.prathyushin.musicgallery.AppVersion.USER_AGENT
     private const val TIMEOUT_MS = 8_000
     private val cachedStationUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
 

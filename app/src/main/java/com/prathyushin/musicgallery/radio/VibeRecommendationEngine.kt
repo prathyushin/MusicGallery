@@ -96,7 +96,8 @@ object VibeRecommendationEngine {
         radioEvents: List<PlaybackEventRecord>,
         favoriteIds: Set<Long>,
         nowMs: Long,
-        limit: Int = 25
+        limit: Int = 25,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE
     ): CuratedMix {
         if (tracks.isEmpty()) return CuratedMix(mood.label, mood.subtitle, emptyList())
         val engagementByTrackId = computeRadioEngagement(radioEvents, nowMs)
@@ -128,7 +129,7 @@ object VibeRecommendationEngine {
         return CuratedMix(
             title = "${mood.label} Mix",
             subtitle = mood.subtitle,
-            tracks = enforceArtistDiversity(scored.map { it.first }, limit)
+            tracks = enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow)
         )
     }
 
@@ -137,7 +138,8 @@ object VibeRecommendationEngine {
         tracks: List<Track>,
         indexedByMediaId: Map<Long, IndexedTrack>,
         favoriteIds: Set<Long>,
-        limit: Int = 25
+        limit: Int = 25,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE
     ): CuratedMix {
         val (title, subtitle, targetEnergy, targetRms, keywords) = when (season) {
             ActiveSeason.WINTER -> WeatherTarget(
@@ -212,7 +214,7 @@ object VibeRecommendationEngine {
             track to score
         }.sortedByDescending { it.second }
 
-        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit))
+        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow))
     }
 
     fun buildTimeOfDayHabitMix(
@@ -220,7 +222,8 @@ object VibeRecommendationEngine {
         tracks: List<Track>,
         playEvents: List<MusicGalleryDatabase.PlayEventRow>,
         indexedByMediaId: Map<Long, IndexedTrack>,
-        limit: Int = 25
+        limit: Int = 25,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE
     ): CuratedMix {
         val (title, subtitle) = when (currentHour24) {
             in 5..11 -> "Morning Momentum" to "What you play to start the day"
@@ -257,7 +260,7 @@ object VibeRecommendationEngine {
             track to (hits.toFloat() + acousticFit * 0.5f)
         }.sortedByDescending { it.second }
 
-        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit))
+        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow))
     }
 
     fun buildRediscoverMix(
@@ -265,7 +268,8 @@ object VibeRecommendationEngine {
         playEvents: List<MusicGalleryDatabase.PlayEventRow>,
         favoriteIds: Set<Long>,
         nowMs: Long,
-        limit: Int = 25
+        limit: Int = 25,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE
     ): CuratedMix {
         val title = "Rediscover Gems"
         val subtitle = "Favorites & past repeats you haven't played lately"
@@ -291,7 +295,7 @@ object VibeRecommendationEngine {
             track to score
         }.sortedByDescending { it.second }
 
-        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit))
+        return CuratedMix(title, subtitle, enforceArtistDiversity(scored.map { it.first }, limit, diversityWindow))
     }
 
 
@@ -502,7 +506,8 @@ object VibeRecommendationEngine {
         playEvents: List<MusicGalleryDatabase.PlayEventRow>,
         indexedByMediaId: Map<Long, IndexedTrack>,
         nowMs: Long = System.currentTimeMillis(),
-        limit: Int = 20
+        limit: Int = 20,
+        diversityWindow: Int = ARTIST_WINDOW_SIZE
     ): DaylistMix {
         val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
         val hour = cal.get(Calendar.HOUR_OF_DAY)

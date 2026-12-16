@@ -45,6 +45,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
+import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
@@ -103,7 +104,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     if (sample > maxSample) maxSample = sample
                     i += step
                 }
-                latestTeePeakAmplitude = (maxSample / 32768f).coerceIn(0f, 1f)
+                val amp = (maxSample / 32768f).coerceIn(0f, 1f)
+                latestTeePeakAmplitude = amp
+                PlaybackTelemetryBus.updatePeakAmplitude(amp)
             }
         }
 
@@ -122,7 +125,7 @@ class MusicPlaybackService : MediaLibraryService() {
         }
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("MusicGalleryAndroid/6.2")
+            .setUserAgent(AppVersion.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
 
@@ -172,12 +175,15 @@ class MusicPlaybackService : MediaLibraryService() {
                         val title = entry.title?.trim().orEmpty()
                         if (title.isNotEmpty() && title != latestIcyTitle) {
                             latestIcyTitle = title
+                            PlaybackTelemetryBus.updateIcyTitle(title)
                         }
                     }
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                latestIcyTitle = null
+                PlaybackTelemetryBus.updateIcyTitle(null)
                 runCatching { refreshCustomLayout() }
                 targetTrackVolume = computeNormalizedVolume(mediaItem?.mediaId?.toLongOrNull())
                 fadeInIfNeeded(player)
@@ -224,6 +230,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     .add(SessionCommand(CMD_SET_VIRTUALIZER, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_CROSSFADE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_SET_MUSIC_HAPTICS, Bundle.EMPTY))
                     .build()
 
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -454,8 +461,6 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private fun scheduleCrossfadeMonitor() {
         stopCrossfadeMonitor()
-        audioDeviceCallback?.let { cb -> audioManager?.unregisterAudioDeviceCallback(cb) }
-        audioDeviceCallback = null
         val monitor = object : Runnable {
             override fun run() {
                 val player = exoPlayer ?: return
@@ -531,6 +536,10 @@ class MusicPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         stopCrossfadeMonitor()
+        audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
+        audioDeviceCallback = null
+        PlaybackTelemetryBus.reset()
+        DualAudioCacheManager.release()
         effectsEngine.release()
         hapticsEngine.release()
         if (Build.VERSION.SDK_INT >= 35) {

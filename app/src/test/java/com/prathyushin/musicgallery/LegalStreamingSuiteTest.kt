@@ -23,6 +23,11 @@ import com.prathyushin.musicgallery.data.YouTubeCompanionHelper
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.playback.MgStreamUriResolver
+import com.prathyushin.musicgallery.playback.PlaybackTelemetryBus
+import com.prathyushin.musicgallery.radio.AlgorithmConfig
+import com.prathyushin.musicgallery.radio.IndexedTrack
+import com.prathyushin.musicgallery.radio.RadioEngineMode
+import com.prathyushin.musicgallery.radio.RadioQueueRanker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -189,5 +194,34 @@ class LegalStreamingSuiteTest {
         assertTrue(RadioGenre.entries.contains(RadioGenre.MALAYALAM))
         assertTrue(RadioGenre.entries.contains(RadioGenre.ALL_INDIA_RADIO))
         assertNotNull(OpenMusicCatalog.buildCatalogQuery(OpenMusicCategory.CARNATIC_CLASSICAL))
+    }
+
+    @Test
+    fun coreSynchronization_telemetryBus_userAgent_and_favoriteRadioBoost() {
+        assertTrue(AppVersion.USER_AGENT.contains(AppVersion.NAME))
+
+        PlaybackTelemetryBus.updatePeakAmplitude(0.72f)
+        PlaybackTelemetryBus.updateIcyTitle("  AIR Kochi Live  ")
+        assertEquals(0.72f, PlaybackTelemetryBus.livePeakAmplitude.value, 0.001f)
+        assertEquals("AIR Kochi Live", PlaybackTelemetryBus.liveIcyTitle.value)
+        PlaybackTelemetryBus.reset()
+        assertEquals(0f, PlaybackTelemetryBus.livePeakAmplitude.value, 0.001f)
+        assertNull(PlaybackTelemetryBus.liveIcyTitle.value)
+
+        val seed = IndexedTrack(1L, "k1", 10L, 200_000L, "artist a", "album 1", -12f, 0.5f, 1L)
+        val c1 = IndexedTrack(2L, "k2", 20L, 200_000L, "artist b", "album 2", -12f, 0.5f, 1L)
+        val c2 = IndexedTrack(3L, "k3", 30L, 200_000L, "artist c", "album 3", -12f, 0.5f, 1L)
+        val ranked = RadioQueueRanker.rankRadioQueue(
+            seed = seed,
+            candidates = listOf(c1, c2),
+            embeddings = emptyMap(),
+            events = emptyList(),
+            sessionPenalties = emptyMap(),
+            nowMs = 1_000_000L,
+            limit = 5,
+            config = AlgorithmConfig(radioMode = RadioEngineMode.BALANCED),
+            favoriteIds = setOf(30L)
+        )
+        assertEquals(30L, ranked.first().mediaStoreId)
     }
 }

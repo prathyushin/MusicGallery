@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -58,7 +59,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.data.FederatedPodClient
+import com.prathyushin.musicgallery.data.LegalCatalogCredStore
+import com.prathyushin.musicgallery.data.MusicBrainzClient
 import com.prathyushin.musicgallery.data.NetworkAudioStore
+import com.prathyushin.musicgallery.data.ScrobbleQueueEngine
 import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.RadioGenre
 import com.prathyushin.musicgallery.data.RadioStation
@@ -74,8 +79,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class NetworkAudioTab(val label: String) {
-    INTERNET_RADIO("Internet Radio"),
-    SELF_HOSTED("Self-Hosted Server")
+    INTERNET_RADIO("Radio"),
+    SELF_HOSTED("Servers"),
+    PODS_AND_KEYS("Pods & Keys")
 }
 
 @Composable
@@ -86,6 +92,7 @@ fun NetworkAudioSettingsPage(
 ) {
     val context = LocalContext.current
     val store = remember(context) { NetworkAudioStore(context) }
+    val credStore = remember(context) { LegalCatalogCredStore(context) }
     val scope = rememberCoroutineScope()
     val labelAccent = LiquidColors.readableAccent(accentColor)
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
@@ -98,6 +105,14 @@ fun NetworkAudioSettingsPage(
     var radioStations by remember { mutableStateOf<List<RadioStation>>(emptyList()) }
     var favoriteStations by remember { mutableStateOf(store.loadFavoriteStations()) }
     var radioLoading by remember { mutableStateOf(false) }
+    var jamendoClientId by rememberSaveable { mutableStateOf(credStore.getJamendoClientId()) }
+    var piKey by rememberSaveable { mutableStateOf(credStore.getPodcastIndexKey()) }
+    var piSecret by rememberSaveable { mutableStateOf(credStore.getPodcastIndexSecret()) }
+    var lbToken by rememberSaveable { mutableStateOf(credStore.getListenBrainzToken()) }
+    var podUrl by rememberSaveable { mutableStateOf("") }
+    var podStatus by remember { mutableStateOf<String?>(null) }
+    var podTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var keysStatus by remember { mutableStateOf<String?>(null) }
     var radioError by remember { mutableStateOf<String?>(null) }
 
     // Self-Hosted Server state
@@ -217,7 +232,11 @@ fun NetworkAudioSettingsPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (tab == NetworkAudioTab.INTERNET_RADIO) Icons.Rounded.Radio else Icons.Rounded.Dns,
+                            imageVector = when (tab) {
+                                NetworkAudioTab.INTERNET_RADIO -> Icons.Rounded.Radio
+                                NetworkAudioTab.SELF_HOSTED -> Icons.Rounded.Dns
+                                NetworkAudioTab.PODS_AND_KEYS -> Icons.Rounded.Hub
+                            },
                             contentDescription = null,
                             tint = if (selected) onAccentColor else LiquidColors.TextSecondary,
                             modifier = Modifier.size(17.dp)
@@ -235,7 +254,156 @@ fun NetworkAudioSettingsPage(
             }
         }
 
-        if (selectedTab == NetworkAudioTab.INTERNET_RADIO) {
+        if (selectedTab == NetworkAudioTab.PODS_AND_KEYS) {
+            item {
+                LiquidGlassContainer(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Optional BYOK Catalog Keys & ListenBrainz",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "All keys are encrypted locally via Android Keystore AES-256-GCM.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = jamendoClientId,
+                            onValueChange = { jamendoClientId = it },
+                            label = { Text("Jamendo v3 Client ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = piKey,
+                            onValueChange = { piKey = it },
+                            label = { Text("Podcast Index API Key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = piSecret,
+                            onValueChange = { piSecret = it },
+                            label = { Text("Podcast Index API Secret") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = lbToken,
+                            onValueChange = { lbToken = it },
+                            label = { Text("ListenBrainz User Token") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accentColor)
+                                    .clickable {
+                                        credStore.saveJamendoClientId(jamendoClientId)
+                                        credStore.savePodcastIndexKeys(piKey, piSecret)
+                                        credStore.saveListenBrainzToken(lbToken)
+                                        keysStatus = "Saved encrypted catalog keys"
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Save Keys", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LiquidColors.GlassDarkFill)
+                                    .border(1.dp, LiquidColors.GlassBorder, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        scope.launch {
+                                            keysStatus = ScrobbleQueueEngine.syncPendingToListenBrainz(context)
+                                                .fold(
+                                                    onSuccess = { "Synced $it ListenBrainz scrobble(s)" },
+                                                    onFailure = { it.message ?: "Sync failed" }
+                                                )
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Sync Scrobbles (${ScrobbleQueueEngine.pendingCount()})", color = LiquidColors.TextPrimary)
+                            }
+                        }
+                        keysStatus?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = labelAccent)
+                        }
+                    }
+                }
+            }
+            item {
+                LiquidGlassContainer(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Federated Pods (Funkwhale / PeerTube Audio)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        OutlinedTextField(
+                            value = podUrl,
+                            onValueChange = { podUrl = it },
+                            label = { Text("Instance URL (e.g. https://open.audio)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accentColor)
+                                    .clickable {
+                                        scope.launch {
+                                            val isFw = FederatedPodClient.detectFunkwhalePod(podUrl)
+                                            if (isFw) {
+                                                podStatus = "Funkwhale pod detected — connect via Subsonic API in Servers tab"
+                                            } else {
+                                                FederatedPodClient.fetchPeerTubeAudioTracks(podUrl)
+                                                    .onSuccess { list ->
+                                                        podTracks = list.map { it.toTrack() }
+                                                        podStatus = "Loaded ${list.size} PeerTube HLS audio items"
+                                                    }
+                                                    .onFailure { err ->
+                                                        val caa = MusicBrainzClient.findCoverArtUrl("Various", podUrl)
+                                                        podStatus = err.message ?: (if (caa != null) "Reachable" else "Unable to query pod")
+                                                    }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Inspect / Load Pod", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        podStatus?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = labelAccent)
+                        }
+                    }
+                }
+            }
+            items(podTracks, key = { "pod_${it.id}" }) { track ->
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlayTracks(podTracks, podTracks.indexOf(track).coerceAtLeast(0)) },
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = LiquidColors.TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = LiquidColors.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = accentColor)
+                    }
+                }
+            }
+        } else if (selectedTab == NetworkAudioTab.INTERNET_RADIO) {
             if (favoriteStations.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

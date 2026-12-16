@@ -16,7 +16,8 @@ object RadioQueueRanker {
         sessionPenalties: Map<Long, Float>,
         nowMs: Long,
         limit: Int = 30,
-        config: AlgorithmConfig = AlgorithmConfig()
+        config: AlgorithmConfig = AlgorithmConfig(),
+        favoriteIds: Set<Long> = emptySet()
     ): List<IndexedTrack> {
         val pool = candidates.filter { it.id != seed.id && it.contentKey != seed.contentKey }
         if (pool.isEmpty() || limit <= 0) return emptyList()
@@ -59,7 +60,8 @@ object RadioQueueRanker {
                 seed.artistNorm.isNotBlank() &&
                 candidate.artistNorm == seed.artistNorm
             ) 0.18f else 0f
-            val totalScore = simScore + historyBoost + discoveryBonus + artistFocusBonus - sessionPenalty
+            val favoriteBonus = if (mode.discoveryBoost < 0.15f && candidate.mediaStoreId in favoriteIds) 0.08f else 0f
+            val totalScore = simScore + historyBoost + discoveryBonus + artistFocusBonus + favoriteBonus - sessionPenalty
             candidate to totalScore
         }.sortedByDescending { it.second }
 

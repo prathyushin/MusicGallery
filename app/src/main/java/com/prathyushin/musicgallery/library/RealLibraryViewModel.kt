@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.prathyushin.musicgallery.data.MonthlyRecap
+import com.prathyushin.musicgallery.data.IndicSearchDatabase
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.DuplicateGroup
 import com.prathyushin.musicgallery.data.LibraryHygiene
@@ -43,6 +44,7 @@ import java.io.File
 class RealLibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MusicGalleryDatabase(application.applicationContext)
     private val smartQueueDb = SmartQueueDatabase(application.applicationContext)
+    private val indicSearchDb = IndicSearchDatabase(application.applicationContext)
     private val sessionPenalties = mutableMapOf<Long, Float>()
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
@@ -165,6 +167,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 _tracks.value = scanned
                 buildGroups(scanned)
                 refreshUserData(scanned)
+                runCatching { indicSearchDb.indexTracks(scanned) }
                 syncSmartQueueIndex(scanned)
             } finally {
                 _isScanning.value = false
@@ -233,6 +236,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 } else t
             }
             _tracks.value = updated
+            runCatching { indicSearchDb.indexTracks(updated) }
             buildGroups(updated)
             refreshUserData(updated)
         }
@@ -297,7 +301,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     sessionPenalties = sessionPenalties.toMap(),
                     nowMs = System.currentTimeMillis(),
                     limit = limit,
-                    config = sessionStore.loadAlgorithmConfig()
+                    config = sessionStore.loadAlgorithmConfig(),
+                    favoriteIds = _favorites.value
                 ).mapNotNull { tracksById[it.mediaStoreId] }
             } else {
                 emptyList()
@@ -337,7 +342,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     sessionPenalties = sessionPenalties.toMap(),
                     nowMs = System.currentTimeMillis(),
                     limit = limit,
-                    config = sessionStore.loadAlgorithmConfig()
+                    config = sessionStore.loadAlgorithmConfig(),
+                    favoriteIds = _favorites.value
                 ).mapNotNull { tracksById[it.mediaStoreId] }
             } else {
                 emptyList()
@@ -414,6 +420,21 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             val seed = candidates.randomOrNull() ?: current.random()
             startRadio(seed, limit = 30, onReady = onReady)
         }
+    }
+
+    fun searchTracksUnified(query: String): List<Track> {
+        val all = _tracks.value
+        if (query.isBlank()) return emptyList()
+        val ftsIds = runCatching { indicSearchDb.searchTrackIds(query, 80) }.getOrDefault(emptyList())
+        val direct = all.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.artist.contains(query, ignoreCase = true) ||
+                it.album.contains(query, ignoreCase = true) ||
+                it.folderName.contains(query, ignoreCase = true)
+        }
+        if (ftsIds.isEmpty()) return direct
+        val byId = all.associateBy { it.id }
+        return (ftsIds.mapNotNull { byId[it] } + direct).distinctBy { it.id }
     }
 
     fun refreshAlgorithmMixes() {
@@ -495,30 +516,33 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             indexedTracks = indexedList
         )
 
+        val algoConfig = sessionStore.loadAlgorithmConfig()
         val nowMs = System.currentTimeMillis()
         val hour24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         _habitMix.value = VibeRecommendationEngine.buildTimeOfDayHabitMix(
             currentHour24 = hour24,
             tracks = scanned,
             playEvents = yearEvents,
-            indexedByMediaId = indexedByMediaId
+            indexedByMediaId = indexedByMediaId,
+            diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
 
         _daylistMix.value = VibeRecommendationEngine.buildDaylistMix(
             tracks = scanned,
             playEvents = yearEvents,
             indexedByMediaId = indexedByMediaId,
-            nowMs = nowMs
+            nowMs = nowMs,
+            diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
 
         _rediscoverMix.value = VibeRecommendationEngine.buildRediscoverMix(
             tracks = scanned,
             playEvents = yearEvents,
             favoriteIds = favIds,
-            nowMs = nowMs
+            nowMs = nowMs,
+            diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
 
-        val algoConfig = sessionStore.loadAlgorithmConfig()
         val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
         _indexedTrackCount.value = indexedList.count { it.energyProxy != null }
 
@@ -557,7 +581,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 season = season,
                 tracks = scanned,
                 indexedByMediaId = indexedByMediaId,
-                favoriteIds = _favorites.value
+                favoriteIds = _favorites.value,
+                diversityWindow = sessionStore.loadAlgorithmConfig().artistDiversityWindow
             )
             _weatherMix.value = mix.takeIf { it.tracks.isNotEmpty() }
         }

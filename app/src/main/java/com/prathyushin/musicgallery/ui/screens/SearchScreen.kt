@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import com.prathyushin.musicgallery.data.IndicSearchDatabase
 import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.data.LyricsSearchHit
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
@@ -63,19 +62,11 @@ fun SearchScreen(
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
     onPlayTrackAtTimestamp: ((Track, Long) -> Unit)? = null,
+    onSearchTracks: ((String) -> List<Track>)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val indicDb = remember(context) { IndicSearchDatabase(context) }
     var lyricHits by remember { mutableStateOf<List<LyricsSearchHit>>(emptyList()) }
-
-    LaunchedEffect(tracks) {
-        if (tracks.isNotEmpty()) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { indicDb.indexTracks(tracks) }
-            }
-        }
-    }
 
     LaunchedEffect(query, tracks) {
         lyricHits = if (query.trim().length >= 3) {
@@ -85,21 +76,11 @@ fun SearchScreen(
 
     val results = remember(query, tracks) {
         if (query.isBlank()) emptyList()
-        else {
-            val ftsIds = runCatching { indicDb.searchTrackIds(query, 80) }.getOrDefault(emptyList())
-            val direct = tracks.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true) ||
-                    it.album.contains(query, ignoreCase = true) ||
-                    it.folderName.contains(query, ignoreCase = true)
-            }
-            if (ftsIds.isEmpty()) {
-                direct
-            } else {
-                val byId = tracks.associateBy { it.id }
-                val ftsTracks = ftsIds.mapNotNull { byId[it] }
-                (ftsTracks + direct).distinctBy { it.id }
-            }
+        else onSearchTracks?.invoke(query) ?: tracks.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.artist.contains(query, ignoreCase = true) ||
+                it.album.contains(query, ignoreCase = true) ||
+                it.folderName.contains(query, ignoreCase = true)
         }
     }
 

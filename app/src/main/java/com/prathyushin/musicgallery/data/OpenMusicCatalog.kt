@@ -92,7 +92,7 @@ object OpenMusicCatalog {
     private const val METADATA_ENDPOINT = "https://archive.org/metadata"
     private const val DOWNLOAD_ENDPOINT = "https://archive.org/download"
     private const val IMAGE_ENDPOINT = "https://archive.org/services/img"
-    private const val USER_AGENT = "MusicGalleryAndroid/6.1 (OpenMusicClient)"
+    private val USER_AGENT get() = com.prathyushin.musicgallery.AppVersion.USER_AGENT
     private const val TIMEOUT_MS = 8_000
 
     internal fun buildCatalogQuery(

@@ -448,7 +448,7 @@ object PodcastIndexClient {
             "X-Auth-Date" to epochSec.toString(),
             "X-Auth-Key" to apiKey,
             "Authorization" to sha1,
-            "User-Agent" to "MusicGalleryAndroid/6.2"
+            "User-Agent" to com.prathyushin.musicgallery.AppVersion.USER_AGENT
         )
     }
 
@@ -596,8 +596,8 @@ private fun httpGet(urlStr: String, extraHeaders: Map<String, String> = emptyMap
         connectTimeout = 8_000
         readTimeout = 10_000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "MusicGalleryAndroid/6.2 (https://github.com/prathyushin/MusicGallery)")
-        setRequestProperty("Api-User-Agent", "MusicGalleryAndroid/6.2 (https://github.com/prathyushin/MusicGallery)")
+        setRequestProperty("User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
+        setRequestProperty("Api-User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
         setRequestProperty("Accept", "application/json")
         extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
     }

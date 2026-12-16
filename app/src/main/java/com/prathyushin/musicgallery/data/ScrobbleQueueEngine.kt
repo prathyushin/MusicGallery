@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
+import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,5 +72,36 @@ object ScrobbleQueueEngine {
                 "\"release_name\":\"${esc(item.album)}\"}}"
         }
         return "{\"listen_type\":\"import\",\"payload\":[$entries]}"
+    }
+
+    suspend fun syncPendingToListenBrainz(context: Context): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = LegalCatalogCredStore(context).getListenBrainzToken()
+            require(token.isNotBlank()) { "Add your ListenBrainz user token first" }
+            val items = snapshotQueue()
+            if (items.isEmpty()) return@runCatching 0
+            if (!NetworkRateLimiter.allowRequest("listenbrainz_submit", 1_000L)) {
+                error("ListenBrainz rate limit active, retry shortly")
+            }
+            val payload = buildListenBrainzPayload(items)
+            val conn = (URL(ScrobbleService.LISTENBRAINZ.endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Authorization", "Token $token")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("User-Agent", AppVersion.USER_AGENT)
+            }
+            try {
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) error("ListenBrainz HTTP $code")
+                clearQueue()
+                items.size
+            } finally {
+                conn.disconnect()
+            }
+        }
     }
 }

@@ -55,6 +55,8 @@ import coil.compose.AsyncImage
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.platform.LocalContext
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.JamendoCatalogClient
+import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
@@ -73,7 +75,9 @@ private enum class OpenCatalogProvider(val label: String) {
     AUDIUS("Audius"),
     CCMIXTER("ccMixter"),
     MUSOPEN("Musopen"),
-    LIBRIVOX("LibriVox")
+    LIBRIVOX("LibriVox"),
+    JAMENDO("Jamendo"),
+    PODCASTS("Podcasts")
 }
 
 @Composable
@@ -124,6 +128,8 @@ fun OpenMusicScreen(
                     OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(query, 24)
                     OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(query.ifBlank { "Musopen" }, 20)
                     OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(query, 15)
+                    OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, query, 30)
+                    OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, query)
                     OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
                 }
                 res.onSuccess { list ->

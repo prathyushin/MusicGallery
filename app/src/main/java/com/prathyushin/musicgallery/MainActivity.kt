@@ -107,6 +107,7 @@ import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
+import com.prathyushin.musicgallery.data.ScrobbleQueueEngine
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.library.RealLibraryViewModel
@@ -608,6 +609,9 @@ fun MusicGalleryApp(
                 when {
                     playedMs in 1L..9_999L -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.EARLY_SKIP, playedMs)
                     durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
+                }
+                libraryViewModel.tracks.value.firstOrNull { it.id == prevId }?.let { prevTrack ->
+                    ScrobbleQueueEngine.enqueueIfQualified(prevTrack, playedMs)
                 }
             }
             lastTrackedId = startedTrackId
@@ -1268,6 +1272,7 @@ fun MusicGalleryApp(
                                         query = searchQuery,
                                         onQueryChange = { searchQuery = it },
                                         tracks = tracks,
+                                        onSearchTracks = libraryViewModel::searchTracksUnified,
                                         currentTrackId = currentTrack?.id,
                                         favorites = favorites,
                                         onPlayTracks = ::playList,
