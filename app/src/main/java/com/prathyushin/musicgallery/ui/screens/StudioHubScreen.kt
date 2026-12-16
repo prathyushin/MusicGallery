@@ -102,6 +102,7 @@ import kotlin.math.roundToInt
 
 private enum class StudioTab(val label: String) {
     STAGE("Stage & Air"),
+    WORLD("World & Globe"),
     REMIX("Remix & Glass"),
     AUDIOPHILE("Audiophile"),
     ECOSYSTEM("LAN & OS")
@@ -171,7 +172,7 @@ fun StudioHubScreen(
                     color = LiquidColors.TextPrimary
                 )
                 Text(
-                    "Spatial · Remix · Audiophile · LAN Mesh",
+                    "Spatial · Sonic Globe · Remix · Audiophile · LAN",
                     style = MaterialTheme.typography.labelMedium,
                     color = LiquidColors.TextSecondary
                 )
@@ -258,6 +259,16 @@ fun StudioHubScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             when (activeTab) {
+                StudioTab.WORLD -> {
+                    item {
+                        WorldStudioSection(
+                            localTracks = tracks,
+                            accentColor = accentColor,
+                            onPlayTrack = onPlayTrack,
+                            onStatusMessage = { statusBanner = it }
+                        )
+                    }
+                }
                 StudioTab.STAGE -> {
                     item {
                         StudioCard("3D SPATIAL AUDIO & HEAD TRACKING", accentColor) {

@@ -23,10 +23,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,18 +50,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.ui.platform.LocalContext
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
-import com.prathyushin.musicgallery.data.JamendoCatalogClient
-import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
+import com.prathyushin.musicgallery.data.JamendoCatalogClient
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
 import com.prathyushin.musicgallery.data.LicensingReportStore
@@ -65,12 +67,18 @@ import com.prathyushin.musicgallery.data.MusopenCommonsClient
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.data.OpenMusicItem
+import com.prathyushin.musicgallery.data.OpenverseAudioClient
+import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import kotlinx.coroutines.launch
 
+private val TurquoiseSea = Color(0xFF64DBE8)
+private val ElectricCobalt = Color(0xFF3781FC)
+
 private enum class OpenCatalogProvider(val label: String) {
+    OPENVERSE("Openverse"),
     ARCHIVE("Archive & FMA"),
     AUDIUS("Audius"),
     CCMIXTER("ccMixter"),
@@ -91,7 +99,7 @@ fun OpenMusicScreen(
     val context = LocalContext.current
     val reportStore = remember(context) { LicensingReportStore(context) }
     val scope = rememberCoroutineScope()
-    var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.ARCHIVE) }
+    var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.OPENVERSE) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.SHORT_BEATS) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
@@ -102,6 +110,7 @@ fun OpenMusicScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
+    var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
 
     fun loadCatalog(cat: OpenMusicCategory, query: String, provider: OpenCatalogProvider = selectedProvider) {
         loading = true
@@ -124,6 +133,8 @@ fun OpenMusicScreen(
             } else {
                 items = emptyList()
                 val res = when (provider) {
+                    OpenCatalogProvider.OPENVERSE -> OpenverseAudioClient.searchAudio(query.ifBlank { "ambient lofi piano" }, 20)
+                        .map { list -> list.map { it.toLegalCatalogTrack() } }
                     OpenCatalogProvider.AUDIUS -> AudiusCatalogClient.searchTracks(query, 24)
                     OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(query, 24)
                     OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(query.ifBlank { "Musopen" }, 20)
@@ -148,6 +159,50 @@ fun OpenMusicScreen(
 
     LaunchedEffect(selectedProvider, selectedCategory, activeQuery) {
         loadCatalog(selectedCategory, activeQuery, selectedProvider)
+    }
+
+    attributionTrack?.let { infoTrack ->
+        AlertDialog(
+            onDismissRequest = { attributionTrack = null },
+            title = { Text("License & Attribution", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(infoTrack.title, fontWeight = FontWeight.SemiBold)
+                    Text("Creator: ${infoTrack.artist}", style = MaterialTheme.typography.bodySmall)
+                    Text("Source: ${infoTrack.provider} · ${infoTrack.licenseBadge}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        infoTrack.attributionText.ifBlank {
+                            "\"${infoTrack.title}\" by ${infoTrack.artist} (${infoTrack.licenseBadge})"
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        if (infoTrack.downloadAllowed) "Offline saving is permitted under this track's license."
+                        else "Streaming only — offline download is disabled to honor this license.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (infoTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { attributionTrack = null }) {
+                    Text("Done")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val key = "${selectedProvider.name}:${infoTrack.id}"
+                        reportStore.hideItem(key, "Reported via Attribution sheet")
+                        hiddenKeys = reportStore.getHiddenIds()
+                        directTracks = directTracks.filterNot { it.id == infoTrack.id }
+                        attributionTrack = null
+                    }
+                ) {
+                    Text("Report & Hide")
+                }
+            }
+        )
     }
 
     LazyColumn(
@@ -188,7 +243,7 @@ fun OpenMusicScreen(
                         color = LiquidColors.TextPrimary
                     )
                     Text(
-                        text = "Ad-free open-source & short beats streamed from Internet Archive.",
+                        text = "Ad-free open-licensed music, field recordings, audiobooks & podcasts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
@@ -204,7 +259,7 @@ fun OpenMusicScreen(
                 value = searchInput,
                 onValueChange = { searchInput = it },
                 singleLine = true,
-                placeholder = { Text("Search lo-fi, piano, short beats, ambient…", color = LiquidColors.TextSecondary) },
+                placeholder = { Text("Search lo-fi, piano, rain, carnatic, ambient…", color = LiquidColors.TextSecondary) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
                 trailingIcon = {
                     if (searchInput.isNotBlank()) {
@@ -253,30 +308,30 @@ fun OpenMusicScreen(
         }
 
         if (selectedProvider == OpenCatalogProvider.ARCHIVE) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(OpenMusicCategory.entries) { cat ->
-                    val selected = cat == selectedCategory && activeQuery.isBlank()
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) accentColor else Color(0x22FFFFFF))
-                            .clickable {
-                                activeQuery = ""
-                                searchInput = ""
-                                selectedCategory = cat
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = cat.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
-                        )
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(OpenMusicCategory.entries) { cat ->
+                        val selected = cat == selectedCategory && activeQuery.isBlank()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (selected) accentColor else Color(0x22FFFFFF))
+                                .clickable {
+                                    activeQuery = ""
+                                    searchInput = ""
+                                    selectedCategory = cat
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                            )
+                        }
                     }
                 }
             }
-        }
         }
 
         if (loading) {
@@ -322,6 +377,9 @@ fun OpenMusicScreen(
             items(directTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
+                val pillColor = if (catTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
+                val pillLabel = if (catTrack.downloadAllowed) "Offline Ready" else "Stream Only"
+
                 LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -366,30 +424,41 @@ fun OpenMusicScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accentColor.copy(alpha = 0.18f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "${catTrack.provider} · ${catTrack.licenseBadge}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = accentColor
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(pillColor.copy(alpha = 0.18f))
+                                        .clickable { attributionTrack = catTrack }
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = pillLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = pillColor
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(accentColor.copy(alpha = 0.14f))
+                                        .clickable { attributionTrack = catTrack }
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = catTrack.licenseBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = accentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                        IconButton(
-                            onClick = {
-                                val key = "${selectedProvider.name}:${catTrack.id}"
-                                reportStore.hideItem(key)
-                                hiddenKeys = reportStore.getHiddenIds()
-                                directTracks = directTracks.filterNot { it.id == catTrack.id }
-                            }
-                        ) {
+                        IconButton(onClick = { attributionTrack = catTrack }) {
                             Icon(
-                                imageVector = Icons.Rounded.VisibilityOff,
-                                contentDescription = "Hide / Report licensing issue",
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "License & Attribution",
                                 tint = LiquidColors.TextSecondary
                             )
                         }
@@ -398,7 +467,7 @@ fun OpenMusicScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Download,
                                     contentDescription = "Save offline",
-                                    tint = LiquidColors.TextSecondary
+                                    tint = TurquoiseSea
                                 )
                             }
                         }
@@ -478,18 +547,46 @@ fun OpenMusicScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accentColor.copy(alpha = 0.18f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = item.licenseBadge,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = accentColor
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(TurquoiseSea.copy(alpha = 0.18f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Offline Ready",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = TurquoiseSea
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(accentColor.copy(alpha = 0.14f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = item.licenseBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = accentColor
+                                    )
+                                }
                             }
+                        }
+                        IconButton(
+                            onClick = {
+                                val key = "${selectedProvider.name}:${item.identifier}"
+                                reportStore.hideItem(key)
+                                hiddenKeys = reportStore.getHiddenIds()
+                                items = items.filterNot { it.identifier == item.identifier }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = "Hide / Report licensing issue",
+                                tint = LiquidColors.TextSecondary
+                            )
                         }
                         IconButton(
                             enabled = !isDownloading,
@@ -503,12 +600,12 @@ fun OpenMusicScreen(
                             }
                         ) {
                             if (isDownloading) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accentColor)
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = TurquoiseSea)
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Download,
                                     contentDescription = "Save offline",
-                                    tint = LiquidColors.TextSecondary
+                                    tint = TurquoiseSea
                                 )
                             }
                         }
