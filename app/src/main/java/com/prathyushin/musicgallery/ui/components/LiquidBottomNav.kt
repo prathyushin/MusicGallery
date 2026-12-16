@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,10 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.ExperienceMode
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.LiquidColors
 
 enum class AppDestination { HOME, LIBRARY, DISCOVER, STATS, SEARCH }
@@ -55,6 +61,7 @@ fun LiquidBottomNav(
     destination: AppDestination,
     accentColor: Color,
     experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
+    uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
     onDestination: (AppDestination) -> Unit
 ) {
     val iconMap = mapOf(
@@ -64,9 +71,25 @@ fun LiquidBottomNav(
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
-    val visibleDestinations = destinationsForMode(experienceMode)
+    val isBitChord = uiDesignStyle == UiDesignStyle.BITCHORD_GLASS
+    val visibleDestinations = if (isBitChord) {
+        listOf(AppDestination.HOME, AppDestination.DISCOVER, AppDestination.LIBRARY, AppDestination.SEARCH)
+    } else {
+        destinationsForMode(experienceMode)
+    }
+    val labelMap = mapOf(
+        AppDestination.HOME to "Home",
+        AppDestination.DISCOVER to "Explore",
+        AppDestination.LIBRARY to "Library",
+        AppDestination.STATS to "Stats",
+        AppDestination.SEARCH to "Search"
+    )
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
-    val barTint = if (LiquidColors.isLightMode) Color(0xEBFFFFFF) else Color(0xEB0B1822)
+    val barTint = when {
+        isBitChord && !LiquidColors.isLightMode -> Color(0xEB151519)
+        LiquidColors.isLightMode -> Color(0xEBFFFFFF)
+        else -> Color(0xEB0B1822)
+    }
 
     LiquidGlassContainer(
         modifier = Modifier.fillMaxWidth(),
@@ -83,21 +106,50 @@ fun LiquidBottomNav(
             visibleDestinations.forEach { item ->
                 val icon = iconMap.getValue(item)
                 val selected = destination == item
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) accentColor else Color.Transparent)
-                        .clickable { onDestination(item) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = item.name,
-                        tint = if (selected) selectedContentTint else LiquidColors.TextSecondary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                if (isBitChord) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable { onDestination(item) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = labelMap[item] ?: item.name,
+                            tint = if (selected) LiquidColors.readableAccent(accentColor) else LiquidColors.TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = labelMap[item] ?: item.name,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (selected) LiquidColors.readableAccent(accentColor) else LiquidColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) accentColor else Color.Transparent)
+                            .clickable { onDestination(item) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = item.name,
+                            tint = if (selected) selectedContentTint else LiquidColors.TextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }

@@ -57,6 +57,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_LIGHT_MODE, c.isLightMode)
             .putBoolean(KEY_SEASONAL_ENABLED, c.seasonalEffectsEnabled)
             .putString(KEY_EXPERIENCE_MODE, c.experienceMode.name)
+            .putString(KEY_UI_DESIGN_STYLE, c.uiDesignStyle.name)
             .apply()
     }
 
@@ -82,7 +83,10 @@ class SessionStore(context: Context) {
             seasonalEffectsEnabled = prefs.getBoolean(KEY_SEASONAL_ENABLED, true),
             experienceMode = runCatching {
                 ExperienceMode.valueOf(prefs.getString(KEY_EXPERIENCE_MODE, ExperienceMode.FULL_STUDIO.name)!!)
-            }.getOrDefault(ExperienceMode.FULL_STUDIO)
+            }.getOrDefault(ExperienceMode.FULL_STUDIO),
+            uiDesignStyle = runCatching {
+                UiDesignStyle.valueOf(prefs.getString(KEY_UI_DESIGN_STYLE, UiDesignStyle.LIQUID_GLASS.name)!!)
+            }.getOrDefault(UiDesignStyle.LIQUID_GLASS)
         )
     }
 
@@ -295,6 +299,7 @@ class SessionStore(context: Context) {
         private const val KEY_LIGHT_MODE = "cust_light_mode"
         private const val KEY_SEASONAL_ENABLED = "cust_seasonal_enabled"
         private const val KEY_EXPERIENCE_MODE = "cust_experience_mode"
+        private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"
         private const val KEY_SCRUBBER_STYLE = "cust_scrubber"

@@ -4,6 +4,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+enum class UiDesignStyle(val label: String, val subtitle: String) {
+    LIQUID_GLASS(
+        label = "Liquid Glass",
+        subtitle = "Music Gallery's signature spatial glass, vibrant mixes & tactile decks"
+    ),
+    BITCHORD_GLASS(
+        label = "BitChord Glass",
+        subtitle = "Apple Music-inspired warm charcoal, artwork-first player, live quality & output pills, quiet Listen Now"
+    )
+}
+
 enum class ExperienceMode(val label: String, val shortLabel: String, val subtitle: String) {
     PURE_PLAYER(
         label = "Pure Player",
@@ -65,5 +76,6 @@ data class AppCustomization(
     val showRecentlyAdded: Boolean = true,
     val isLightMode: Boolean = false,
     val seasonalEffectsEnabled: Boolean = true,
-    val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO
+    val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
+    val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS
 )

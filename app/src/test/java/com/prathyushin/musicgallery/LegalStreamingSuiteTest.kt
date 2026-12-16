@@ -2,7 +2,12 @@ package com.prathyushin.musicgallery
 
 import android.net.Uri
 import org.robolectric.RuntimeEnvironment
+import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.AudioTechnicalInfo
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.ui.screens.BitChordPlayerHelpers
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
 import com.prathyushin.musicgallery.data.FederatedPodClient
@@ -223,5 +228,26 @@ class LegalStreamingSuiteTest {
             favoriteIds = setOf(30L)
         )
         assertEquals(30L, ranked.first().mediaStoreId)
+    }
+
+    @Test
+    fun bitChordDesignStyle_persistsAndFormatsQualityAndOutput() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val store = SessionStore(ctx)
+        store.saveCustomization(AppCustomization(uiDesignStyle = UiDesignStyle.BITCHORD_GLASS))
+        assertEquals(UiDesignStyle.BITCHORD_GLASS, store.loadCustomization().uiDesignStyle)
+
+        val hiRes = AudioTechnicalInfo("FLAC (Lossless)", "audio/flac", 2840, 96_000, 2, 10_000L, "/a.flac")
+        assertEquals("Hi-Res Lossless", BitChordPlayerHelpers.formatQualityChip(hiRes))
+        assertTrue(BitChordPlayerHelpers.formatStatsForNerds(hiRes).contains("96 kHz"))
+
+        val cdLossless = AudioTechnicalInfo("FLAC (Lossless)", "audio/flac", 980, 44_100, 2, 10_000L, "/b.flac")
+        assertEquals("Lossless", BitChordPlayerHelpers.formatQualityChip(cdLossless))
+
+        val mp3 = AudioTechnicalInfo("MP3", "audio/mpeg", 320, 44_100, 2, 5_000L, "/c.mp3")
+        assertEquals("High Quality · 320 kbps", BitChordPlayerHelpers.formatQualityChip(mp3))
+
+        val (outLabel, _) = BitChordPlayerHelpers.resolveOutputDeviceLabel(ctx, "Pratyush")
+        assertTrue(outLabel.isNotBlank())
     }
 }

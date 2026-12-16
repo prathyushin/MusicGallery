@@ -1025,6 +1025,7 @@ fun MusicGalleryApp(
                                             destination = destination,
                                             accentColor = activePalette.accent,
                                             experienceMode = customization.experienceMode,
+                    uiDesignStyle = customization.uiDesignStyle,
                                             onDestination = { next ->
                                                 activeDetail = null
                                                 destination = next

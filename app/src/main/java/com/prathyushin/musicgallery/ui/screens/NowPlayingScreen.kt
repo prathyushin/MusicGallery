@@ -118,6 +118,7 @@ import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.AudioEffectsState
@@ -241,6 +242,25 @@ fun NowPlayingScreen(
     }
 
     Box(Modifier.fillMaxSize().background(LiquidColors.Background)) {
+        if (customization.uiDesignStyle == UiDesignStyle.BITCHORD_GLASS) {
+            BitChordNowPlayingStage(
+                track = track,
+                playing = playing,
+                positionMs = positionMs,
+                durationMs = effectiveDuration,
+                isFavorite = isFavorite,
+                palette = palette,
+                onClose = onClose,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeekTo = onSeekTo,
+                onToggleFavorite = onToggleFavorite,
+                onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
+                onOpenEq = { activeSheet = PlayerSheet.EQ },
+                modifier = Modifier.fillMaxSize().zIndex(5f)
+            )
+        }
         if (backdropBitmap != null) {
             Image(
                 bitmap = backdropBitmap!!.asImageBitmap(),

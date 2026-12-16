@@ -89,6 +89,7 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.data.FeedbackCategory
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
@@ -501,6 +502,26 @@ private fun AppearanceSettingsPage(
     ) {
         item {
             SettingsPageTopBar("Appearance & Player", "Theme, Now Playing style & Home layout", onBack)
+        }
+
+        item {
+            SettingsGroupCard("UI / UX DESIGN STYLE", accentColor) {
+                UiDesignStyle.entries.forEach { design ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        RadioRow(
+                            label = design.label,
+                            selected = customization.uiDesignStyle == design,
+                            onClick = { onUpdateCustomization(customization.copy(uiDesignStyle = design)) }
+                        )
+                        Text(
+                            text = design.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            modifier = Modifier.padding(start = 48.dp, bottom = 6.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item {

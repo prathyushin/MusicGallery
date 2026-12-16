@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.ExperienceMode
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.radio.CuratedMix
@@ -136,6 +137,165 @@ fun HomeScreen(
             ?: tracks
     }
     val featuredTrack = featuredQueue.firstOrNull()
+
+    if (customization.uiDesignStyle == UiDesignStyle.BITCHORD_GLASS) {
+        val listenNowRecents = remember(recentlyPlayed, recentlyAdded, tracks) {
+            (recentlyPlayed + recentlyAdded + tracks).distinctBy { it.id }.take(10)
+        }
+        LazyColumn(
+            modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
+        ) {
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Listen Now",
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.8).sp
+                        ),
+                        color = LiquidColors.TextPrimary
+                    )
+                    if (userName.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = greeting,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (tracks.isEmpty()) {
+                item { EmptyLibraryState() }
+            } else {
+                if (listenNowRecents.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Recents",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextPrimary
+                        )
+                    }
+                    items(listenNowRecents.take(6), key = { "bc_rec_${it.id}" }) { track ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    val idx = listenNowRecents.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    onPlayTracks(listenNowRecents, idx)
+                                }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(track = track, size = 48.dp, cornerRadius = 10.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (track.id == currentTrackId) labelAccent else LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = if (track.id in favorites) Icons.Rounded.Favorite else Icons.Rounded.PlayArrow,
+                                contentDescription = "Play",
+                                tint = if (track.id in favorites) labelAccent else LiquidColors.TextSecondary.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (albums.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Albums",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(albums.take(18), key = { "bc_alb_${it.id}" }) { album ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(146.dp)
+                                            .clickable { onOpenAlbum(album) }
+                                    ) {
+                                        album.tracks.firstOrNull()?.let { lead ->
+                                            TrackArtwork(track = lead, size = 146.dp, cornerRadius = 16.dp)
+                                        }
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            text = album.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = album.artist,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiquidColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (favoriteTracks.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Favorites",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(favoriteTracks.take(12), key = { "bc_fav_${it.id}" }) { fav ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(124.dp)
+                                            .clickable {
+                                                val idx = favoriteTracks.indexOfFirst { it.id == fav.id }.coerceAtLeast(0)
+                                                onPlayTracks(favoriteTracks, idx)
+                                            }
+                                    ) {
+                                        TrackArtwork(track = fav, size = 124.dp, cornerRadius = 14.dp)
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = fav.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
