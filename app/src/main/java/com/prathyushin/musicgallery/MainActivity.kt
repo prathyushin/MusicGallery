@@ -1591,6 +1591,7 @@ fun MusicGalleryApp(
                             downloadUrl = "https://github.com/prathyushin/MusicGallery/releases/latest"
                         )
                     },
+                    onPlayNetworkTracks = ::playList,
                     onOpenAbout = { showAbout = true }
                 )
             }

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
@@ -88,6 +89,7 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.data.FeedbackCategory
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.CornerStyle
@@ -114,6 +116,7 @@ private enum class SettingsPage {
     ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
+    NETWORK_AUDIO,
     UPDATES,
     FEEDBACK
 }
@@ -172,6 +175,7 @@ fun SettingsScreen(
     onOpenProfile: () -> Unit,
     onCheckUpdates: () -> Unit,
     onPreviewUpdateBubble: () -> Unit,
+    onPlayNetworkTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     onOpenAbout: () -> Unit
 ) {
     var activePage by remember { mutableStateOf(SettingsPage.HOME) }
@@ -272,6 +276,12 @@ fun SettingsScreen(
                 accentColor = accentColor,
                 onExportBackup = onExportBackup,
                 onImportBackup = onImportBackup,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.NETWORK_AUDIO -> NetworkAudioSettingsPage(
+                accentColor = accentColor,
+                onPlayTracks = onPlayNetworkTracks,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -388,6 +398,19 @@ private fun SettingsHomeList(
                 subtitle = userRegion.label,
                 accentColor = accentColor,
                 onClick = onOpenProfile
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            SettingsSectionLabel("OPTIONAL NETWORK & SERVERS")
+            Spacer(Modifier.height(6.dp))
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Radio,
+                title = "Network Audio & Radio",
+                subtitle = "Optional · Navidrome, Jellyfin, Subsonic & Live Radio",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.NETWORK_AUDIO) }
             )
         }
 

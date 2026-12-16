@@ -1,0 +1,507 @@
+package com.prathyushin.musicgallery.data
+
+import android.content.Context
+import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.UUID
+import kotlin.math.abs
+
+enum class RadioGenre(val label: String, val tag: String) {
+    LOFI("Lo-Fi", "lofi"),
+    CHILL("Chill", "chillout"),
+    JAZZ("Jazz", "jazz"),
+    AMBIENT("Ambient", "ambient"),
+    INDIAN("Indian", "indian"),
+    CLASSICAL("Classical", "classical"),
+    INDIE("Indie", "indie"),
+    ELECTRONIC("Electronic", "electronic")
+}
+
+data class RadioStation(
+    val stationUuid: String,
+    val name: String,
+    val streamUrl: String,
+    val country: String = "",
+    val tags: String = "",
+    val bitrate: Int = 0,
+    val favicon: String = ""
+)
+
+enum class ServerProtocol(val label: String, val subtitle: String) {
+    SUBSONIC("Navidrome / Subsonic", "Navidrome, Subsonic, Gonic, Airsonic"),
+    JELLYFIN("Jellyfin", "Personal Jellyfin Media Server")
+}
+
+data class SelfHostedServerConfig(
+    val protocol: ServerProtocol = ServerProtocol.SUBSONIC,
+    val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val jellyfinUserId: String = "",
+    val jellyfinAccessToken: String = ""
+) {
+    val isConfigured: Boolean
+        get() = serverUrl.isNotBlank() && username.isNotBlank() &&
+            (password.isNotBlank() || jellyfinAccessToken.isNotBlank())
+}
+
+/**
+ * Persists optional self-hosted server credentials and starred Internet Radio stations locally.
+ */
+class NetworkAudioStore(context: Context) {
+    private val prefs = context.getSharedPreferences("music_gallery_network_audio", Context.MODE_PRIVATE)
+
+    fun loadServerConfig(): SelfHostedServerConfig {
+        val proto = runCatching {
+            ServerProtocol.valueOf(prefs.getString(KEY_PROTOCOL, ServerProtocol.SUBSONIC.name) ?: ServerProtocol.SUBSONIC.name)
+        }.getOrDefault(ServerProtocol.SUBSONIC)
+        return SelfHostedServerConfig(
+            protocol = proto,
+            serverUrl = prefs.getString(KEY_URL, "").orEmpty(),
+            username = prefs.getString(KEY_USER, "").orEmpty(),
+            password = prefs.getString(KEY_PASS, "").orEmpty(),
+            jellyfinUserId = prefs.getString(KEY_JF_UID, "").orEmpty(),
+            jellyfinAccessToken = prefs.getString(KEY_JF_TOKEN, "").orEmpty()
+        )
+    }
+
+    fun saveServerConfig(config: SelfHostedServerConfig) {
+        prefs.edit()
+            .putString(KEY_PROTOCOL, config.protocol.name)
+            .putString(KEY_URL, config.serverUrl.trim())
+            .putString(KEY_USER, config.username.trim())
+            .putString(KEY_PASS, config.password)
+            .putString(KEY_JF_UID, config.jellyfinUserId)
+            .putString(KEY_JF_TOKEN, config.jellyfinAccessToken)
+            .apply()
+    }
+
+    fun clearServerConfig() {
+        prefs.edit()
+            .remove(KEY_URL)
+            .remove(KEY_USER)
+            .remove(KEY_PASS)
+            .remove(KEY_JF_UID)
+            .remove(KEY_JF_TOKEN)
+            .apply()
+    }
+
+    fun loadFavoriteStations(): List<RadioStation> {
+        val raw = prefs.getString(KEY_FAV_RADIO, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val url = o.optString("streamUrl").trim()
+                    val name = o.optString("name").trim()
+                    if (url.isNotEmpty() && name.isNotEmpty()) {
+                        add(
+                            RadioStation(
+                                stationUuid = o.optString("uuid", url.hashCode().toString()),
+                                name = name,
+                                streamUrl = url,
+                                country = o.optString("country"),
+                                tags = o.optString("tags"),
+                                bitrate = o.optInt("bitrate", 0),
+                                favicon = o.optString("favicon")
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveFavoriteStations(stations: List<RadioStation>) {
+        val arr = JSONArray()
+        stations.forEach { st ->
+            arr.put(
+                JSONObject().apply {
+                    put("uuid", st.stationUuid)
+                    put("name", st.name)
+                    put("streamUrl", st.streamUrl)
+                    put("country", st.country)
+                    put("tags", st.tags)
+                    put("bitrate", st.bitrate)
+                    put("favicon", st.favicon)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FAV_RADIO, arr.toString()).apply()
+    }
+
+    companion object {
+        private const val KEY_PROTOCOL = "server_protocol"
+        private const val KEY_URL = "server_url"
+        private const val KEY_USER = "server_user"
+        private const val KEY_PASS = "server_pass"
+        private const val KEY_JF_UID = "jf_user_id"
+        private const val KEY_JF_TOKEN = "jf_access_token"
+        private const val KEY_FAV_RADIO = "favorite_radio_stations"
+    }
+}
+
+/**
+ * Zero-API-key client for the community-maintained Radio Browser open directory.
+ */
+object RadioBrowserClient {
+    private val MIRRORS = listOf(
+        "https://de1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info"
+    )
+    private const val USER_AGENT = "MusicGalleryAndroid/6.2 (RadioBrowserClient)"
+    private const val TIMEOUT_MS = 8_000
+
+    suspend fun searchStations(
+        genre: RadioGenre? = null,
+        query: String = "",
+        limit: Int = 25
+    ): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
+        var lastError: Throwable? = null
+        val q = query.trim()
+        val path = if (q.isNotEmpty()) {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            "/json/stations/search?name=$encoded&hidebroken=true&order=votes&reverse=true&limit=$limit"
+        } else {
+            val tag = URLEncoder.encode(genre?.tag ?: "lofi", "UTF-8")
+            "/json/stations/bytag/$tag?hidebroken=true&order=votes&reverse=true&limit=$limit"
+        }
+
+        for (mirror in MIRRORS) {
+            try {
+                val conn = (URL("$mirror$path").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = TIMEOUT_MS
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "application/json")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    lastError = IllegalStateException("HTTP $code")
+                    continue
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                return@withContext Result.success(parseStationsJson(body))
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        Result.failure(lastError ?: IllegalStateException("Radio directory unavailable"))
+    }
+
+    internal fun parseStationsJson(json: String): List<RadioStation> {
+        val arr = JSONArray(json)
+        val seen = HashSet<String>()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val streamUrl = o.optString("url_resolved").ifBlank { o.optString("url") }.trim()
+                val name = o.optString("name").trim()
+                if (streamUrl.isEmpty() || name.isEmpty()) continue
+                if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) continue
+                if (!seen.add(streamUrl)) continue
+                add(
+                    RadioStation(
+                        stationUuid = o.optString("stationuuid").ifBlank { streamUrl.hashCode().toString() },
+                        name = name,
+                        streamUrl = streamUrl,
+                        country = o.optString("country").trim(),
+                        tags = o.optString("tags").trim(),
+                        bitrate = o.optInt("bitrate", 0),
+                        favicon = o.optString("favicon").trim()
+                    )
+                )
+            }
+        }
+    }
+
+    fun toTrack(station: RadioStation): Track {
+        val stableId = -2_000_000_000L - (abs(station.stationUuid.hashCode().toLong()) % 900_000_000L)
+        val bitrateLabel = if (station.bitrate > 0) "${station.bitrate} kbps" else "Live"
+        return Track(
+            id = stableId,
+            title = station.name,
+            artist = station.country.ifBlank { "Internet Radio" },
+            album = "Live Radio · $bitrateLabel",
+            albumId = abs(station.stationUuid.hashCode().toLong()),
+            durationMs = 0L,
+            contentUri = station.streamUrl,
+            artworkUri = station.favicon.ifBlank { null },
+            dateAdded = System.currentTimeMillis() / 1000L,
+            folderPath = "Internet Radio",
+            folderName = "Internet Radio",
+            filePath = station.streamUrl
+        )
+    }
+}
+
+/**
+ * Standard open-protocol client for self-hosted Navidrome / Subsonic / OpenSubsonic & Jellyfin servers.
+ */
+object SelfHostedMusicClient {
+    private const val SUBSONIC_API_VERSION = "1.16.1"
+    private const val SUBSONIC_CLIENT_NAME = "MusicGallery"
+    private const val TIMEOUT_MS = 10_000
+
+    fun normalizeServerUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    }
+
+    fun md5Hex(input: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun subsonicAuthParams(username: String, password: String, salt: String = generateSalt()): String {
+        val token = md5Hex(password + salt)
+        val u = URLEncoder.encode(username, "UTF-8")
+        val s = URLEncoder.encode(salt, "UTF-8")
+        return "u=$u&t=$token&s=$s&v=$SUBSONIC_API_VERSION&c=$SUBSONIC_CLIENT_NAME&f=json"
+    }
+
+    private fun generateSalt(): String = UUID.randomUUID().toString().replace("-", "").take(10)
+
+    suspend fun testAndConnect(config: SelfHostedServerConfig): Result<SelfHostedServerConfig> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = normalizeServerUrl(config.serverUrl)
+                require(baseUrl.isNotEmpty()) { "Enter your server URL" }
+                require(config.username.isNotBlank()) { "Enter your username" }
+
+                when (config.protocol) {
+                    ServerProtocol.SUBSONIC -> {
+                        val auth = subsonicAuthParams(config.username, config.password)
+                        val body = httpGet("$baseUrl/rest/ping.view?$auth")
+                        val root = JSONObject(body).optJSONObject("subsonic-response")
+                            ?: error("Not a valid Subsonic / Navidrome server response")
+                        if (root.optString("status") != "ok") {
+                            val errMsg = root.optJSONObject("error")?.optString("message")
+                                ?: "Authentication failed"
+                            error(errMsg)
+                        }
+                        config.copy(serverUrl = baseUrl)
+                    }
+
+                    ServerProtocol.JELLYFIN -> {
+                        val authHeader =
+                            "MediaBrowser Client=\"MusicGallery\", Device=\"Android\", DeviceId=\"mg-android\", Version=\"6.2.0\""
+                        val payload = JSONObject().apply {
+                            put("Username", config.username)
+                            put("Pw", config.password)
+                        }.toString()
+                        val body = httpPostJson(
+                            url = "$baseUrl/Users/AuthenticateByName",
+                            jsonBody = payload,
+                            extraHeaders = mapOf("X-Emby-Authorization" to authHeader)
+                        )
+                        val root = JSONObject(body)
+                        val accessToken = root.optString("AccessToken")
+                        val userId = root.optJSONObject("User")?.optString("Id").orEmpty()
+                        require(accessToken.isNotBlank() && userId.isNotBlank()) {
+                            "Jellyfin sign-in succeeded without a session token"
+                        }
+                        config.copy(
+                            serverUrl = baseUrl,
+                            jellyfinUserId = userId,
+                            jellyfinAccessToken = accessToken
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun fetchTracks(
+        config: SelfHostedServerConfig,
+        query: String = "",
+        limit: Int = 40
+    ): Result<List<Track>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = normalizeServerUrl(config.serverUrl)
+            require(baseUrl.isNotEmpty()) { "Server not configured" }
+            when (config.protocol) {
+                ServerProtocol.SUBSONIC -> {
+                    val salt = generateSalt()
+                    val auth = subsonicAuthParams(config.username, config.password, salt)
+                    val trimmed = query.trim()
+                    val endpoint = if (trimmed.isNotEmpty()) {
+                        val q = URLEncoder.encode(trimmed, "UTF-8")
+                        "$baseUrl/rest/search3.view?$auth&query=$q&songCount=$limit&albumCount=0&artistCount=0"
+                    } else {
+                        "$baseUrl/rest/getRandomSongs.view?$auth&size=$limit"
+                    }
+                    val body = httpGet(endpoint)
+                    parseSubsonicSongsJson(body, baseUrl, auth)
+                }
+
+                ServerProtocol.JELLYFIN -> {
+                    val active = if (config.jellyfinAccessToken.isBlank() || config.jellyfinUserId.isBlank()) {
+                        testAndConnect(config).getOrThrow()
+                    } else {
+                        config.copy(serverUrl = baseUrl)
+                    }
+                    val qParam = query.trim().takeIf { it.isNotEmpty() }?.let {
+                        "&SearchTerm=${URLEncoder.encode(it, "UTF-8")}"
+                    }.orEmpty()
+                    val endpoint =
+                        "${active.serverUrl}/Users/${active.jellyfinUserId}/Items?IncludeItemTypes=Audio&Recursive=true&Limit=$limit&SortBy=DateCreated&SortOrder=Descending$qParam"
+                    val body = httpGet(
+                        url = endpoint,
+                        extraHeaders = mapOf("X-Emby-Token" to active.jellyfinAccessToken)
+                    )
+                    parseJellyfinItemsJson(body, active.serverUrl, active.jellyfinUserId, active.jellyfinAccessToken)
+                }
+            }
+        }
+    }
+
+    internal fun parseSubsonicSongsJson(json: String, baseUrl: String, authParams: String): List<Track> {
+        val resp = JSONObject(json).optJSONObject("subsonic-response") ?: return emptyList()
+        if (resp.optString("status") != "ok") return emptyList()
+        val songs = resp.optJSONObject("searchResult3")?.optJSONArray("song")
+            ?: resp.optJSONObject("randomSongs")?.optJSONArray("song")
+            ?: return emptyList()
+
+        return buildList {
+            for (i in 0 until songs.length()) {
+                val s = songs.optJSONObject(i) ?: continue
+                val id = s.optString("id").trim()
+                val title = s.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val coverId = s.optString("coverArt").trim()
+                val encodedId = URLEncoder.encode(id, "UTF-8")
+                val streamUrl = "$baseUrl/rest/stream.view?id=$encodedId&$authParams"
+                val artUrl = if (coverId.isNotEmpty()) {
+                    "$baseUrl/rest/getCoverArt.view?id=${URLEncoder.encode(coverId, "UTF-8")}&size=512&$authParams"
+                } else {
+                    null
+                }
+                val stableId = -3_000_000_000L - (abs(id.hashCode().toLong()) % 900_000_000L)
+                add(
+                    Track(
+                        id = stableId,
+                        title = title,
+                        artist = s.optString("artist", "Unknown Artist").ifBlank { "Unknown Artist" },
+                        album = s.optString("album", "Navidrome").ifBlank { "Navidrome" },
+                        albumId = abs(s.optString("albumId", id).hashCode().toLong()),
+                        durationMs = s.optLong("duration", 0L) * 1000L,
+                        contentUri = streamUrl,
+                        artworkUri = artUrl,
+                        dateAdded = System.currentTimeMillis() / 1000L,
+                        folderPath = "Self-Hosted · Subsonic",
+                        folderName = "Self-Hosted",
+                        filePath = streamUrl
+                    )
+                )
+            }
+        }
+    }
+
+    internal fun parseJellyfinItemsJson(
+        json: String,
+        baseUrl: String,
+        userId: String,
+        accessToken: String
+    ): List<Track> {
+        val items = JSONObject(json).optJSONArray("Items") ?: return emptyList()
+        val encodedToken = URLEncoder.encode(accessToken, "UTF-8")
+        val encodedUser = URLEncoder.encode(userId, "UTF-8")
+        return buildList {
+            for (i in 0 until items.length()) {
+                val o = items.optJSONObject(i) ?: continue
+                val id = o.optString("Id").trim()
+                val title = o.optString("Name").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val artistsArr = o.optJSONArray("Artists")
+                val artist = artistsArr?.optString(0)?.takeIf { it.isNotBlank() }
+                    ?: o.optString("AlbumArtist", "Unknown Artist").ifBlank { "Unknown Artist" }
+                val album = o.optString("Album", "Jellyfin").ifBlank { "Jellyfin" }
+                val ticks = o.optLong("RunTimeTicks", 0L)
+                val durationMs = if (ticks > 0L) ticks / 10_000L else 0L
+                val streamUrl =
+                    "$baseUrl/Audio/$id/universal?UserId=$encodedUser&api_key=$encodedToken&Container=opus,mp3,aac,m4a,flac,wav&AudioCodec=aac"
+                val artUrl = "$baseUrl/Items/$id/Images/Primary?maxWidth=512&api_key=$encodedToken"
+                val stableId = -4_000_000_000L - (abs(id.hashCode().toLong()) % 900_000_000L)
+                add(
+                    Track(
+                        id = stableId,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        albumId = abs(o.optString("AlbumId", id).hashCode().toLong()),
+                        durationMs = durationMs,
+                        contentUri = streamUrl,
+                        artworkUri = artUrl,
+                        dateAdded = System.currentTimeMillis() / 1000L,
+                        folderPath = "Self-Hosted · Jellyfin",
+                        folderName = "Jellyfin",
+                        filePath = streamUrl
+                    )
+                )
+            }
+        }
+    }
+
+    private fun httpGet(url: String, extraHeaders: Map<String, String> = emptyMap()): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = TIMEOUT_MS
+            readTimeout = TIMEOUT_MS
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("HTTP $code: ${body.take(120)}")
+            body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun httpPostJson(
+        url: String,
+        jsonBody: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = TIMEOUT_MS
+            readTimeout = TIMEOUT_MS
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("HTTP $code: ${body.take(120)}")
+            body
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
