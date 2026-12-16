@@ -57,15 +57,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
-import com.prathyushin.musicgallery.data.SpotifySoloistRemoteClient
-import com.prathyushin.musicgallery.data.YouTubeCompanionHelper
+import com.prathyushin.musicgallery.data.DesktopLanRemoteClient
+import com.prathyushin.musicgallery.data.WebVideoCompanionHelper
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import kotlinx.coroutines.launch
 
 private enum class CommercialRemoteTab(val label: String) {
-    SOLOIST_LAN("Spotify Soloist (LAN)"),
-    YOUTUBE_COMPANION("YouTube Watch")
+    SOLOIST_LAN("Desktop LAN"),
+    YOUTUBE_COMPANION("Web Video")
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -137,7 +137,7 @@ fun CommercialRemotesSettingsPage(
                 Spacer(Modifier.width(4.dp))
                 Column {
                     Text(
-                        text = "Commercial Remotes",
+                        text = "Desktop & Web Companion",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = LiquidColors.TextPrimary
                     )
@@ -190,19 +190,19 @@ fun CommercialRemotesSettingsPage(
                             Icon(Icons.Rounded.CastConnected, null, tint = labelAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Spotify Soloist LAN Mesh Remote",
+                                text = "Music Gallery LAN Desktop Remote",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
                         Text(
-                            text = "Connects strictly to your own desktop Soloist LAN instance. Zero audio scraping; keys expire every 90 days.",
+                            text = "Connects strictly to your own desktop LAN companion. Zero scraping; keys rotate every 90 days.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
                         if (initialSoloist.isTokenExpiringSoon()) {
                             Text(
-                                text = "Reminder: Your Soloist token is approaching the 90-day rotation window.",
+                                text = "Reminder: Your Desktop LAN token is approaching the 90-day rotation window.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFFF6D04)
                             )
@@ -217,7 +217,7 @@ fun CommercialRemotesSettingsPage(
                         OutlinedTextField(
                             value = soloistKey,
                             onValueChange = { soloistKey = it },
-                            label = { Text("Soloist API Key (stored encrypted)") },
+                            label = { Text("Desktop LAN API Key (stored encrypted)") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -229,7 +229,7 @@ fun CommercialRemotesSettingsPage(
                                     .background(accentColor)
                                     .clickable {
                                         store.saveSoloistConfig(soloistHost, soloistKey)
-                                        soloistStatus = "Saved encrypted Soloist LAN credentials"
+                                        soloistStatus = "Saved encrypted Desktop LAN credentials"
                                     }
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
@@ -242,15 +242,15 @@ fun CommercialRemotesSettingsPage(
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             listOf(
-                                SpotifySoloistRemoteClient.TransportCommand.PREVIOUS to Icons.Rounded.SkipPrevious,
-                                SpotifySoloistRemoteClient.TransportCommand.PLAY_PAUSE to Icons.Rounded.PlayArrow,
-                                SpotifySoloistRemoteClient.TransportCommand.NEXT to Icons.Rounded.SkipNext
+                                DesktopLanRemoteClient.TransportCommand.PREVIOUS to Icons.Rounded.SkipPrevious,
+                                DesktopLanRemoteClient.TransportCommand.PLAY_PAUSE to Icons.Rounded.PlayArrow,
+                                DesktopLanRemoteClient.TransportCommand.NEXT to Icons.Rounded.SkipNext
                             ).forEach { (cmd, icon) ->
                                 IconButton(
                                     onClick = {
                                         scope.launch {
                                             val cfg = store.loadSoloistConfig()
-                                            soloistStatus = SpotifySoloistRemoteClient.sendCommand(cfg, cmd)
+                                            soloistStatus = DesktopLanRemoteClient.sendCommand(cfg, cmd)
                                                 .fold(onSuccess = { it }, onFailure = { it.message ?: "LAN error" })
                                         }
                                     },
@@ -287,20 +287,20 @@ fun CommercialRemotesSettingsPage(
                             Icon(Icons.Rounded.SmartDisplay, null, tint = labelAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Foreground YouTube Watch Companion",
+                                text = "Music Gallery Web Video Companion",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
                         Text(
-                            text = "Uses the official YouTube IFrame Player API and automatically pauses when you leave the screen.",
+                            text = "Plays foreground-only embedded web video and automatically pauses when you leave the screen.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
                         OutlinedTextField(
                             value = ytUrlInput,
                             onValueChange = { ytUrlInput = it },
-                            label = { Text("Paste YouTube URL or 11-char Video ID") },
+                            label = { Text("Paste Video URL or 11-char Video ID") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -309,7 +309,7 @@ fun CommercialRemotesSettingsPage(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(accentColor)
                                 .clickable {
-                                    activeVideoId = YouTubeCompanionHelper.extractVideoId(ytUrlInput)
+                                    activeVideoId = WebVideoCompanionHelper.extractVideoId(ytUrlInput)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
@@ -329,8 +329,8 @@ fun CommercialRemotesSettingsPage(
                                         webViewClient = WebViewClient()
                                         ytWebView = this
                                         loadDataWithBaseURL(
-                                            YouTubeCompanionHelper.EMBED_BASE_URL,
-                                            YouTubeCompanionHelper.buildIFrameHtml(vid),
+                                            WebVideoCompanionHelper.EMBED_BASE_URL,
+                                            WebVideoCompanionHelper.buildIFrameHtml(vid),
                                             "text/html",
                                             "utf-8",
                                             null
@@ -340,8 +340,8 @@ fun CommercialRemotesSettingsPage(
                                 update = { wv ->
                                     ytWebView = wv
                                     wv.loadDataWithBaseURL(
-                                        YouTubeCompanionHelper.EMBED_BASE_URL,
-                                        YouTubeCompanionHelper.buildIFrameHtml(vid),
+                                        WebVideoCompanionHelper.EMBED_BASE_URL,
+                                        WebVideoCompanionHelper.buildIFrameHtml(vid),
                                         "text/html",
                                         "utf-8",
                                         null

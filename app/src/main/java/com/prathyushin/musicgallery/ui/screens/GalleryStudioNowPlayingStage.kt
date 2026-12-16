@@ -85,9 +85,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Pure, testable audio-quality badge & output-device resolvers for BitChord Glass UI.
+ * Pure, testable audio-quality badge & output-device resolvers for Music Gallery Studio UI.
  */
-object BitChordPlayerHelpers {
+object GalleryStudioPlayerHelpers {
     fun formatQualityChip(info: AudioTechnicalInfo?): String? {
         if (info == null) return null
         val c = info.codec.uppercase()
@@ -150,16 +150,16 @@ object BitChordPlayerHelpers {
 }
 
 /**
- * BitChord Glass Now Playing Stage:
+ * Music Gallery Studio Now Playing Stage:
  * - Warm charcoal surface subtly tinted by artwork dominant color with crisp readability scrim
- * - Artwork-first oversized cover that flips in-place into full-bleed Apple Music-style lyrics
+ * - Artwork-first oversized cover that flips in-place into full-bleed full-screen synced lyrics
  * - Live verified quality chip (tap to inspect Stats for Nerds)
  * - Quiet thin timeline (elapsed + remaining)
  * - Centered Prev / Play-Pause / Next main axis + off-axis secondary icons
  * - Translucent named output device pill ("Pratyush's Phone", DAC, Bluetooth)
  */
 @Composable
-fun BitChordNowPlayingStage(
+fun GalleryStudioNowPlayingStage(
     track: Track,
     playing: Boolean,
     positionMs: Long,
@@ -179,7 +179,7 @@ fun BitChordNowPlayingStage(
     val context = LocalContext.current
     val userName = remember(context) { SessionStore(context).getUserName() }
     val (outputLabel, isExternalOutput) = remember(context, track.id, userName) {
-        BitChordPlayerHelpers.resolveOutputDeviceLabel(context, userName)
+        GalleryStudioPlayerHelpers.resolveOutputDeviceLabel(context, userName)
     }
 
     var showLyricsStage by remember(track.id) { mutableStateOf(false) }
@@ -214,14 +214,14 @@ fun BitChordNowPlayingStage(
     val tintedTop by animateColorAsState(
         targetValue = lerp(warmCharcoal, palette.primaryGlow, 0.32f),
         animationSpec = tween(420),
-        label = "bitchordTopBg"
+        label = "galleryStudioTopBg"
     )
     val accentTint by animateColorAsState(
         targetValue = if (palette.accent == Color.Unspecified) Color(0xFFF6A623) else palette.accent,
         animationSpec = tween(360),
-        label = "bitchordAccent"
+        label = "galleryStudioAccent"
     )
-    val qualityChip = remember(techInfo) { BitChordPlayerHelpers.formatQualityChip(techInfo) }
+    val qualityChip = remember(techInfo) { GalleryStudioPlayerHelpers.formatQualityChip(techInfo) }
 
     Box(
         modifier = modifier
@@ -301,7 +301,7 @@ fun BitChordNowPlayingStage(
                             )
                         }
                     } else {
-                        BitChordInlineLyricsStage(
+                        GalleryStudioInlineLyricsStage(
                             lines = lyricsLines,
                             positionMs = displayPosMs,
                             providerCredit = lyricsSource,
@@ -405,7 +405,7 @@ fun BitChordNowPlayingStage(
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = if (showNerdsStats) BitChordPlayerHelpers.formatStatsForNerds(techInfo) else qualityChip,
+                            text = if (showNerdsStats) GalleryStudioPlayerHelpers.formatStatsForNerds(techInfo) else qualityChip,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White.copy(alpha = 0.84f),
                             maxLines = 1,
@@ -513,7 +513,7 @@ fun BitChordNowPlayingStage(
 }
 
 @Composable
-private fun BitChordInlineLyricsStage(
+private fun GalleryStudioInlineLyricsStage(
     lines: List<LyricLine>,
     positionMs: Long,
     providerCredit: String,

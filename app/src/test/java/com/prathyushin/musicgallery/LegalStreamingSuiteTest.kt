@@ -7,7 +7,7 @@ import com.prathyushin.musicgallery.data.AudioTechnicalInfo
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.UiDesignStyle
-import com.prathyushin.musicgallery.ui.screens.BitChordPlayerHelpers
+import com.prathyushin.musicgallery.ui.screens.GalleryStudioPlayerHelpers
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
 import com.prathyushin.musicgallery.data.FederatedPodClient
@@ -24,7 +24,7 @@ import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.RadioGenre
 import com.prathyushin.musicgallery.data.SoloistConfig
-import com.prathyushin.musicgallery.data.YouTubeCompanionHelper
+import com.prathyushin.musicgallery.data.WebVideoCompanionHelper
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.playback.MgStreamUriResolver
@@ -169,9 +169,9 @@ class LegalStreamingSuiteTest {
         assertEquals("Hello world", enhanced[0].text)
         assertEquals(2, enhanced[0].words.size)
 
-        assertEquals("dQw4w9WgXcQ", YouTubeCompanionHelper.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertEquals("dQw4w9WgXcQ", YouTubeCompanionHelper.extractVideoId("https://youtu.be/dQw4w9WgXcQ"))
-        assertTrue(YouTubeCompanionHelper.buildIFrameHtml("dQw4w9WgXcQ").contains("strict-origin-when-cross-origin"))
+        assertEquals("dQw4w9WgXcQ", WebVideoCompanionHelper.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", WebVideoCompanionHelper.extractVideoId("https://youtu.be/dQw4w9WgXcQ"))
+        assertTrue(WebVideoCompanionHelper.buildIFrameHtml("dQw4w9WgXcQ").contains("strict-origin-when-cross-origin"))
 
         val oldCfg = SoloistConfig("http://192.168.1.5:8765", "abc", savedAtEpochMs = 1L)
         assertTrue(oldCfg.isTokenExpiringSoon(nowMs = 90L * 24L * 3600L * 1000L))
@@ -231,23 +231,23 @@ class LegalStreamingSuiteTest {
     }
 
     @Test
-    fun bitChordDesignStyle_persistsAndFormatsQualityAndOutput() {
+    fun galleryStudioDesignStyle_persistsAndFormatsQualityAndOutput() {
         val ctx = RuntimeEnvironment.getApplication()
         val store = SessionStore(ctx)
-        store.saveCustomization(AppCustomization(uiDesignStyle = UiDesignStyle.BITCHORD_GLASS))
-        assertEquals(UiDesignStyle.BITCHORD_GLASS, store.loadCustomization().uiDesignStyle)
+        store.saveCustomization(AppCustomization(uiDesignStyle = UiDesignStyle.GALLERY_STUDIO))
+        assertEquals(UiDesignStyle.GALLERY_STUDIO, store.loadCustomization().uiDesignStyle)
 
         val hiRes = AudioTechnicalInfo("FLAC (Lossless)", "audio/flac", 2840, 96_000, 2, 10_000L, "/a.flac")
-        assertEquals("Hi-Res Lossless", BitChordPlayerHelpers.formatQualityChip(hiRes))
-        assertTrue(BitChordPlayerHelpers.formatStatsForNerds(hiRes).contains("96 kHz"))
+        assertEquals("Hi-Res Lossless", GalleryStudioPlayerHelpers.formatQualityChip(hiRes))
+        assertTrue(GalleryStudioPlayerHelpers.formatStatsForNerds(hiRes).contains("96 kHz"))
 
         val cdLossless = AudioTechnicalInfo("FLAC (Lossless)", "audio/flac", 980, 44_100, 2, 10_000L, "/b.flac")
-        assertEquals("Lossless", BitChordPlayerHelpers.formatQualityChip(cdLossless))
+        assertEquals("Lossless", GalleryStudioPlayerHelpers.formatQualityChip(cdLossless))
 
         val mp3 = AudioTechnicalInfo("MP3", "audio/mpeg", 320, 44_100, 2, 5_000L, "/c.mp3")
-        assertEquals("High Quality · 320 kbps", BitChordPlayerHelpers.formatQualityChip(mp3))
+        assertEquals("High Quality · 320 kbps", GalleryStudioPlayerHelpers.formatQualityChip(mp3))
 
-        val (outLabel, _) = BitChordPlayerHelpers.resolveOutputDeviceLabel(ctx, "Pratyush")
+        val (outLabel, _) = GalleryStudioPlayerHelpers.resolveOutputDeviceLabel(ctx, "Pratyush")
         assertTrue(outLabel.isNotBlank())
     }
 }

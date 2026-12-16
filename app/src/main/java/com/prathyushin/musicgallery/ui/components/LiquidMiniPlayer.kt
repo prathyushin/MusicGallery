@@ -87,7 +87,7 @@ fun LiquidMiniPlayer(
             .border(1.dp, borderColor, shape)
             .clickable(onClick = onOpen)
     ) {
-        // Metrolist-inspired full-bleed artwork backdrop with dark readability scrim
+        // Music Gallery full-bleed artwork backdrop with dark readability scrim
         when {
             backdropBitmap != null -> {
                 Image(

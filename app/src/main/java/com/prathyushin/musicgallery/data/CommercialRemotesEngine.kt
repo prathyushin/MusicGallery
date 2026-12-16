@@ -22,7 +22,7 @@ data class SoloistConfig(
 
 /**
  * Quarantined, strictly opt-in storage & transport helpers for optional Commercial Remotes
- * (Spotify Soloist LAN Mesh Remote & Foreground-Only YouTube IFrame Watch Companion).
+ * (Music Gallery LAN Desktop Remote & Foreground Web Video Companion).
  * Completely isolated from MusicGallery's Open Zero-Cost Core and local playback queues.
  */
 class CommercialRemotesStore(context: Context) {
@@ -59,7 +59,7 @@ class CommercialRemotesStore(context: Context) {
     }
 }
 
-object SpotifySoloistRemoteClient {
+object DesktopLanRemoteClient {
     enum class TransportCommand(val path: String, val label: String) {
         PLAY_PAUSE("/v1/transport/playpause", "Play / Pause"),
         NEXT("/v1/transport/next", "Next"),
@@ -70,7 +70,7 @@ object SpotifySoloistRemoteClient {
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = InputSanitizer.validateServerUrl(config.hostUrl).getOrThrow()
-                require(config.apiKey.isNotBlank()) { "Soloist API key is required" }
+                require(config.apiKey.isNotBlank()) { "Desktop LAN API key is required" }
                 val conn = (URL("$base${cmd.path}").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
                     readTimeout = 5_000
@@ -80,7 +80,7 @@ object SpotifySoloistRemoteClient {
                 }
                 try {
                     val code = conn.responseCode
-                    if (code !in 200..299) error("Soloist LAN HTTP $code")
+                    if (code !in 200..299) error("Desktop LAN HTTP $code")
                     "${cmd.label} sent to desktop"
                 } finally {
                     conn.disconnect()
@@ -89,7 +89,7 @@ object SpotifySoloistRemoteClient {
         }
 }
 
-object YouTubeCompanionHelper {
+object WebVideoCompanionHelper {
     const val EMBED_BASE_URL = "https://musicgallery.app/"
     private val YT_ID_REGEX = Regex("""(?:v=|youtu\.be/|embed/)([A-Za-z0-9_-]{11})""")
 

@@ -242,8 +242,8 @@ fun NowPlayingScreen(
     }
 
     Box(Modifier.fillMaxSize().background(LiquidColors.Background)) {
-        if (customization.uiDesignStyle == UiDesignStyle.BITCHORD_GLASS) {
-            BitChordNowPlayingStage(
+        if (customization.uiDesignStyle == UiDesignStyle.GALLERY_STUDIO) {
+            GalleryStudioNowPlayingStage(
                 track = track,
                 playing = playing,
                 positionMs = positionMs,

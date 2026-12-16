@@ -71,8 +71,8 @@ fun LiquidBottomNav(
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
-    val isBitChord = uiDesignStyle == UiDesignStyle.BITCHORD_GLASS
-    val visibleDestinations = if (isBitChord) {
+    val isGalleryStudio = uiDesignStyle == UiDesignStyle.GALLERY_STUDIO
+    val visibleDestinations = if (isGalleryStudio) {
         listOf(AppDestination.HOME, AppDestination.DISCOVER, AppDestination.LIBRARY, AppDestination.SEARCH)
     } else {
         destinationsForMode(experienceMode)
@@ -86,7 +86,7 @@ fun LiquidBottomNav(
     )
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
     val barTint = when {
-        isBitChord && !LiquidColors.isLightMode -> Color(0xEB151519)
+        isGalleryStudio && !LiquidColors.isLightMode -> Color(0xEB151519)
         LiquidColors.isLightMode -> Color(0xEBFFFFFF)
         else -> Color(0xEB0B1822)
     }
@@ -106,7 +106,7 @@ fun LiquidBottomNav(
             visibleDestinations.forEach { item ->
                 val icon = iconMap.getValue(item)
                 val selected = destination == item
-                if (isBitChord) {
+                if (isGalleryStudio) {
                     Column(
                         modifier = Modifier
                             .weight(1f)

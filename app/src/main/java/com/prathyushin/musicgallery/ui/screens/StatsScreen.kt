@@ -420,7 +420,7 @@ private fun MonthlyRecapSection(
     val monthWord = recap.monthLabel.substringBefore(' ').ifBlank { "this month" }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Apple Music Replay-inspired horizontal month selector pills
+        // Music Gallery horizontal month selector pills
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -480,7 +480,7 @@ private fun MonthlyRecapSection(
             }
         }
 
-        // Bold Apple Music Replay-style listening time headline
+        // Bold Music Gallery listening time headline
         Text(
             text = buildAnnotatedString {
                 withStyle(SpanStyle(color = LiquidColors.TextSecondary, fontWeight = FontWeight.Medium)) {

@@ -6,12 +6,12 @@ import androidx.compose.ui.unit.dp
 
 enum class UiDesignStyle(val label: String, val subtitle: String) {
     LIQUID_GLASS(
-        label = "Liquid Glass",
+        label = "Music Gallery Liquid",
         subtitle = "Music Gallery's signature spatial glass, vibrant mixes & tactile decks"
     ),
-    BITCHORD_GLASS(
-        label = "BitChord Glass",
-        subtitle = "Apple Music-inspired warm charcoal, artwork-first player, live quality & output pills, quiet Listen Now"
+    GALLERY_STUDIO(
+        label = "Music Gallery Studio",
+        subtitle = "Warm charcoal, artwork-first player, live quality & output pills, quiet Listen Now"
     )
 }
 

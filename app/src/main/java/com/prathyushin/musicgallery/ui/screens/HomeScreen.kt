@@ -138,7 +138,7 @@ fun HomeScreen(
     }
     val featuredTrack = featuredQueue.firstOrNull()
 
-    if (customization.uiDesignStyle == UiDesignStyle.BITCHORD_GLASS) {
+    if (customization.uiDesignStyle == UiDesignStyle.GALLERY_STUDIO) {
         val listenNowRecents = remember(recentlyPlayed, recentlyAdded, tracks) {
             (recentlyPlayed + recentlyAdded + tracks).distinctBy { it.id }.take(10)
         }

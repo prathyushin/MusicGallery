@@ -422,8 +422,8 @@ private fun SettingsHomeList(
             Spacer(Modifier.height(8.dp))
             SettingsCategoryCard(
                 icon = Icons.Rounded.Hub,
-                title = "Commercial Remotes (Experimental)",
-                subtitle = "Optional · Spotify Soloist LAN & Foreground YouTube Watch",
+                title = "Desktop & Web Companion",
+                subtitle = "Optional · LAN Desktop Remote & Foreground Web Video",
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
             )
