@@ -911,7 +911,7 @@ fun MusicGalleryApp(
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        LiquidAuraBackground(palette = activePalette)
+                        LiquidAuraBackground(palette = activePalette, preset = customization.glassShaderPreset, audioEnergy = com.prathyushin.musicgallery.playback.PlaybackTelemetryBus.livePeakAmplitude.collectAsState().value)
                         if (customization.seasonalEffectsEnabled) {
                             SeasonalAtmosphereOverlay(
                                 season = activeSeason,

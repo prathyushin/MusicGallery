@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,6 +91,7 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.data.FeedbackCategory
@@ -519,6 +522,62 @@ private fun AppearanceSettingsPage(
                             color = LiquidColors.TextSecondary,
                             modifier = Modifier.padding(start = 48.dp, bottom = 6.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard("ANIMATED LIQUID GLASS SHADER", accentColor) {
+                Text(
+                    text = "Live GPU-accelerated AGSL backdrop shaders tuned to your album art & audio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(GlassShaderPreset.entries) { shader ->
+                        val selected = customization.glassShaderPreset == shader
+                        Column(
+                            modifier = Modifier
+                                .width(136.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    if (selected) accentColor.copy(alpha = 0.18f)
+                                    else Color.White.copy(alpha = 0.05f)
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) accentColor else Color.White.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                .clickable {
+                                    onUpdateCustomization(customization.copy(glassShaderPreset = shader))
+                                }
+                                .padding(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(shader.previewColors))
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = shader.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) accentColor else LiquidColors.TextPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = shader.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
             }

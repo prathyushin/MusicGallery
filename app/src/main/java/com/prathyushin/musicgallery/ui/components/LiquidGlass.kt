@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.ui.LiquidColors
 import kotlin.math.hypot
 
@@ -185,8 +186,19 @@ fun LiquidGlassContainer(
 @Composable
 fun LiquidAuraBackground(
     palette: ArtworkPalette,
+    preset: GlassShaderPreset = GlassShaderPreset.LIQUID_AURA,
+    audioEnergy: Float = 0f,
     modifier: Modifier = Modifier
 ) {
+    if (preset != GlassShaderPreset.LIQUID_AURA) {
+        AnimatedLiquidShaderBackground(
+            preset = preset,
+            palette = palette,
+            audioEnergy = audioEnergy,
+            modifier = modifier
+        )
+        return
+    }
     val isLight = LiquidColors.isLightMode
     val primaryColor by animateColorAsState(
         targetValue = palette.primaryGlow,

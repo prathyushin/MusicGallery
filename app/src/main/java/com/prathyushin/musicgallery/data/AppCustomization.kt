@@ -15,6 +15,43 @@ enum class UiDesignStyle(val label: String, val subtitle: String) {
     )
 }
 
+enum class GlassShaderPreset(
+    val label: String,
+    val subtitle: String,
+    val previewColors: List<Color>
+) {
+    LIQUID_AURA(
+        label = "Liquid Aura",
+        subtitle = "Classic artwork-tinted frosted glow",
+        previewColors = listOf(Color(0xFF04141E), Color(0xFF3781FC), Color(0xFF64DBE8))
+    ),
+    AURORA_SILK(
+        label = "Aurora Silk",
+        subtitle = "Flowing iridescent silk waves",
+        previewColors = listOf(Color(0xFF04141E), Color(0xFF22D3EE), Color(0xFF3781FC))
+    ),
+    PRISM_CAUSTICS(
+        label = "Prism Caustics",
+        subtitle = "Refractive underwater glass light",
+        previewColors = listOf(Color(0xFF061B29), Color(0xFF64DBE8), Color(0xFF0EA5E9))
+    ),
+    NEBULA_MESH(
+        label = "Nebula Mesh",
+        subtitle = "Organic 4-point fluid mesh drift",
+        previewColors = listOf(Color(0xFF081426), Color(0xFFA855F7), Color(0xFF3781FC))
+    ),
+    SONIC_RIPPLES(
+        label = "Sonic Ripples",
+        subtitle = "Audio-reactive liquid acoustic rings",
+        previewColors = listOf(Color(0xFF04141E), Color(0xFF64DBE8), Color(0xFFFF6D04))
+    ),
+    OBSIDIAN_VELVET(
+        label = "Obsidian Velvet",
+        subtitle = "OLED-deep calm silk & subtle glass sheen",
+        previewColors = listOf(Color(0xFF040A10), Color(0xFF102A3D), Color(0xFF3781FC))
+    )
+}
+
 enum class ExperienceMode(val label: String, val shortLabel: String, val subtitle: String) {
     PURE_PLAYER(
         label = "Pure Player",
@@ -77,5 +114,6 @@ data class AppCustomization(
     val isLightMode: Boolean = false,
     val seasonalEffectsEnabled: Boolean = true,
     val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
-    val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS
+    val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
+    val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK
 )
