@@ -75,4 +75,19 @@ class OpenMusicCatalogTest {
         assertTrue(id1 < 0L)
         assertEquals(id1, id2)
     }
+
+    @Test
+    fun buildCatalogQuery_freeMusicArchiveTargetsFmaCollection() {
+        val q = OpenMusicCatalog.buildCatalogQuery(OpenMusicCategory.FREE_MUSIC_ARCHIVE)
+        assertTrue(q.contains("collection:freemusicarchive"))
+        assertTrue(q.contains("format:MP3"))
+        assertTrue(q.contains("creativecommons"))
+    }
+
+    @Test
+    fun buildCatalogQuery_includesUserSearchWithinFma() {
+        val q = OpenMusicCatalog.buildCatalogQuery(OpenMusicCategory.FREE_MUSIC_ARCHIVE, "ambient piano")
+        assertTrue(q.contains("collection:freemusicarchive"))
+        assertTrue(q.contains("title:(ambient piano)"))
+    }
 }

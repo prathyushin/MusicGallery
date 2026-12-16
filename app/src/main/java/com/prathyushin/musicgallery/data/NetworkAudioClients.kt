@@ -1,11 +1,13 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
+import android.net.Uri
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -502,6 +504,151 @@ object SelfHostedMusicClient {
             body
         } finally {
             conn.disconnect()
+        }
+    }
+}
+
+
+/**
+ * Local offline audio cache for self-hosted Navidrome / Subsonic / Jellyfin tracks.
+ */
+object SelfHostedOfflineCache {
+    private const val DIR_NAME = "self_hosted_cache"
+    private const val INDEX_FILE = "index.json"
+    private const val TIMEOUT_MS = 12_000
+
+    private fun cacheDir(context: Context): File =
+        File(context.filesDir, DIR_NAME).apply { if (!exists()) mkdirs() }
+
+    private fun audioFileFor(context: Context, trackId: Long): File =
+        File(cacheDir(context), "track_${abs(trackId)}.audio")
+
+    private fun indexFile(context: Context): File = File(cacheDir(context), INDEX_FILE)
+
+    fun isCached(context: Context, trackId: Long): Boolean {
+        val f = audioFileFor(context, trackId)
+        return f.exists() && f.length() > 0L
+    }
+
+    fun cachedTrackOrOriginal(context: Context, track: Track): Track {
+        val f = audioFileFor(context, track.id)
+        if (!f.exists() || f.length() <= 0L) return track
+        val localUri = Uri.fromFile(f).toString()
+        return track.copy(
+            contentUri = localUri,
+            filePath = f.absolutePath,
+            folderName = "Offline Cache"
+        )
+    }
+
+    fun cacheSizeBytes(context: Context): Long {
+        val dir = cacheDir(context)
+        return dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".audio") }
+            ?.sumOf { it.length() }
+            ?: 0L
+    }
+
+    fun loadCachedTracks(context: Context): List<Track> {
+        val idx = indexFile(context)
+        if (!idx.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(idx.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optLong("id", 0L)
+                    val f = audioFileFor(context, id)
+                    if (!f.exists() || f.length() <= 0L) continue
+                    val localUri = Uri.fromFile(f).toString()
+                    add(
+                        Track(
+                            id = id,
+                            title = o.optString("title", "Cached Track"),
+                            artist = o.optString("artist", "Unknown Artist"),
+                            album = o.optString("album", "Self-Hosted Cache"),
+                            albumId = o.optLong("albumId", 0L),
+                            durationMs = o.optLong("durationMs", 0L),
+                            contentUri = localUri,
+                            artworkUri = o.optString("artworkUri").ifBlank { null },
+                            dateAdded = o.optLong("dateAdded", System.currentTimeMillis() / 1000L),
+                            folderPath = "Self-Hosted · Offline Cache",
+                            folderName = "Offline Cache",
+                            filePath = f.absolutePath
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun saveTrackMetadata(context: Context, track: Track) {
+        val existing = loadCachedTracks(context).filterNot { it.id == track.id }
+        val updated = listOf(track) + existing
+        writeIndex(context, updated)
+    }
+
+    private fun writeIndex(context: Context, tracks: List<Track>) {
+        val arr = JSONArray()
+        tracks.forEach { t ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("title", t.title)
+                    put("artist", t.artist)
+                    put("album", t.album)
+                    put("albumId", t.albumId)
+                    put("durationMs", t.durationMs)
+                    put("artworkUri", t.artworkUri.orEmpty())
+                    put("dateAdded", t.dateAdded)
+                }
+            )
+        }
+        indexFile(context).writeText(arr.toString())
+    }
+
+    fun removeCachedTrack(context: Context, trackId: Long) {
+        audioFileFor(context, trackId).delete()
+        val remaining = loadCachedTracks(context).filterNot { it.id == trackId }
+        writeIndex(context, remaining)
+    }
+
+    suspend fun cacheTrackOffline(context: Context, track: Track): Result<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val remoteUrl = track.contentUri?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?: error("Track is not a remote server stream")
+            val target = audioFileFor(context, track.id)
+            val tmp = File(cacheDir(context), "track_${abs(track.id)}.tmp")
+
+            val conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = TIMEOUT_MS
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) error("HTTP $code while caching audio")
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        input.copyTo(out)
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+            if (!tmp.exists() || tmp.length() <= 0L) {
+                tmp.delete()
+                error("Downloaded audio file was empty")
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            val offlineTrack = cachedTrackOrOriginal(context, track)
+            saveTrackMetadata(context, offlineTrack)
+            offlineTrack
         }
     }
 }

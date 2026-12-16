@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
@@ -60,6 +63,7 @@ import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.RadioGenre
 import com.prathyushin.musicgallery.data.RadioStation
 import com.prathyushin.musicgallery.data.SelfHostedMusicClient
+import com.prathyushin.musicgallery.data.SelfHostedOfflineCache
 import com.prathyushin.musicgallery.data.SelfHostedServerConfig
 import com.prathyushin.musicgallery.data.ServerProtocol
 import com.prathyushin.musicgallery.model.Track
@@ -67,6 +71,7 @@ import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private enum class NetworkAudioTab(val label: String) {
     INTERNET_RADIO("Internet Radio"),
@@ -105,7 +110,15 @@ fun NetworkAudioSettingsPage(
     var serverLoading by remember { mutableStateOf(false) }
     var serverSearchQuery by rememberSaveable { mutableStateOf("") }
     var serverTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var cachedTracks by remember { mutableStateOf(SelfHostedOfflineCache.loadCachedTracks(context)) }
+    var cachedSizeBytes by remember { mutableStateOf(SelfHostedOfflineCache.cacheSizeBytes(context)) }
+    var cachingTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showServerForm by remember { mutableStateOf(!serverConfig.isConfigured) }
+
+    fun refreshOfflineCacheState() {
+        cachedTracks = SelfHostedOfflineCache.loadCachedTracks(context)
+        cachedSizeBytes = SelfHostedOfflineCache.cacheSizeBytes(context)
+    }
 
     fun loadRadio(genre: RadioGenre = selectedGenre, query: String = radioQuery) {
         scope.launch {
@@ -138,8 +151,11 @@ fun NetworkAudioSettingsPage(
     LaunchedEffect(selectedTab, selectedGenre) {
         if (selectedTab == NetworkAudioTab.INTERNET_RADIO && radioStations.isEmpty() && !radioLoading) {
             loadRadio(selectedGenre, radioQuery)
-        } else if (selectedTab == NetworkAudioTab.SELF_HOSTED && serverConfig.isConfigured && serverTracks.isEmpty() && !serverLoading) {
-            loadServerTracks(serverConfig, serverSearchQuery)
+        } else if (selectedTab == NetworkAudioTab.SELF_HOSTED) {
+            refreshOfflineCacheState()
+            if (serverConfig.isConfigured && serverTracks.isEmpty() && !serverLoading) {
+                loadServerTracks(serverConfig, serverSearchQuery)
+            }
         }
     }
 
@@ -412,7 +428,7 @@ fun NetworkAudioSettingsPage(
                 }
             }
         } else {
-            // Self-Hosted Server tab (Navidrome / Subsonic / Jellyfin)
+            // Self-Hosted Server tab (Navidrome / Subsonic / Jellyfin + Offline Cache)
             item {
                 LiquidGlassContainer(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -428,7 +444,7 @@ fun NetworkAudioSettingsPage(
                                     color = LiquidColors.TextPrimary
                                 )
                                 Text(
-                                    text = if (serverConfig.isConfigured) serverConfig.serverUrl else "Stream your own Navidrome, Subsonic, or Jellyfin library.",
+                                    text = if (serverConfig.isConfigured) serverConfig.serverUrl else "Stream & cache your own Navidrome, Subsonic, or Jellyfin library.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = LiquidColors.TextSecondary,
                                     maxLines = 1,
@@ -583,6 +599,78 @@ fun NetworkAudioSettingsPage(
                 }
             }
 
+            // Offline Cached Self-Hosted Tracks (works even with no internet connection)
+            if (cachedTracks.isNotEmpty()) {
+                item {
+                    val mb = String.format(Locale.US, "%.1f MB", cachedSizeBytes / (1024.0 * 1024.0))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "OFFLINE CACHED (${cachedTracks.size} · $mb)",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+                            color = labelAccent
+                        )
+                        Text(
+                            text = "Play All",
+                            color = labelAccent,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.clickable { onPlayTracks(cachedTracks, 0) }.padding(4.dp)
+                        )
+                    }
+                }
+                items(cachedTracks, key = { "cached-${it.id}" }) { track ->
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val idx = cachedTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                onPlayTracks(cachedTracks, idx)
+                            },
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(track = track, size = 44.dp, cornerRadius = 11.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist} · Offline ready",
+                                    color = labelAccent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    SelfHostedOfflineCache.removeCachedTrack(context, track.id)
+                                    refreshOfflineCacheState()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove from offline cache",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (serverConfig.isConfigured) {
                 item {
                     Row(
@@ -625,12 +713,15 @@ fun NetworkAudioSettingsPage(
                     }
                 } else {
                     items(serverTracks, key = { "srv-${it.id}" }) { track ->
+                        val isCached = cachedTracks.any { it.id == track.id }
+                        val isCaching = track.id in cachingTrackIds
                         LiquidGlassContainer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    val resolvedQueue = serverTracks.map { SelfHostedOfflineCache.cachedTrackOrOriginal(context, it) }
                                     val idx = serverTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    onPlayTracks(serverTracks, idx)
+                                    onPlayTracks(resolvedQueue, idx)
                                 },
                             shape = RoundedCornerShape(18.dp)
                         ) {
@@ -649,12 +740,49 @@ fun NetworkAudioSettingsPage(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${track.artist} · ${track.album}",
-                                        color = LiquidColors.TextSecondary,
+                                        text = if (isCached) "${track.artist} · Cached offline" else "${track.artist} · ${track.album}",
+                                        color = if (isCached) labelAccent else LiquidColors.TextSecondary,
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (isCaching) {
+                                    CircularProgressIndicator(
+                                        color = accentColor,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(24.dp).padding(2.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            if (isCached) {
+                                                SelfHostedOfflineCache.removeCachedTrack(context, track.id)
+                                                refreshOfflineCacheState()
+                                            } else {
+                                                scope.launch {
+                                                    cachingTrackIds = cachingTrackIds + track.id
+                                                    SelfHostedOfflineCache.cacheTrackOffline(context, track)
+                                                        .onSuccess {
+                                                            refreshOfflineCacheState()
+                                                            serverStatus = "Cached '${track.title}' for offline playback"
+                                                        }
+                                                        .onFailure { err ->
+                                                            serverStatus = "Cache failed: ${err.message ?: "offline"}"
+                                                        }
+                                                    cachingTrackIds = cachingTrackIds - track.id
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCached) Icons.Rounded.OfflinePin else Icons.Rounded.Download,
+                                            contentDescription = if (isCached) "Remove offline cache" else "Cache offline",
+                                            tint = if (isCached) labelAccent else LiquidColors.TextSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier

@@ -1,7 +1,11 @@
 package com.prathyushin.musicgallery.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.robolectric.RuntimeEnvironment
+import com.prathyushin.musicgallery.model.Track
+import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -110,5 +114,36 @@ class NetworkAudioClientsTest {
         assertEquals(180_000L, tracks.first().durationMs)
         assertTrue(tracks.first().contentUri!!.contains("/Audio/jf-99/universal"))
         assertTrue(tracks.first().contentUri!!.contains("api_key=tok123"))
+    }
+
+    @Test
+    fun selfHostedOfflineCache_resolvesAndRemovesCachedTrack() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val track = Track(
+            id = -3_123_456L,
+            title = "Cached Track",
+            artist = "Indie Artist",
+            album = "Navidrome",
+            durationMs = 120_000L,
+            contentUri = "https://navi.local/rest/stream.view?id=1",
+            albumId = 1L,
+            folderPath = "Self-Hosted",
+            folderName = "Self-Hosted",
+            filePath = "https://navi.local/rest/stream.view?id=1"
+        )
+        val cacheDir = File(ctx.filesDir, "self_hosted_cache").apply { mkdirs() }
+        val audioFile = File(cacheDir, "track_3123456.audio")
+        audioFile.writeBytes(ByteArray(2048) { 7 })
+        SelfHostedOfflineCache.saveTrackMetadata(ctx, track)
+
+        assertTrue(SelfHostedOfflineCache.isCached(ctx, track.id))
+        assertTrue(SelfHostedOfflineCache.cacheSizeBytes(ctx) >= 2048L)
+        val resolved = SelfHostedOfflineCache.cachedTrackOrOriginal(ctx, track)
+        assertTrue(resolved.contentUri!!.startsWith("file://"))
+        assertEquals(1, SelfHostedOfflineCache.loadCachedTracks(ctx).size)
+
+        SelfHostedOfflineCache.removeCachedTrack(ctx, track.id)
+        assertFalse(SelfHostedOfflineCache.isCached(ctx, track.id))
+        assertEquals(0, SelfHostedOfflineCache.loadCachedTracks(ctx).size)
     }
 }

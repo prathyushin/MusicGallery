@@ -20,6 +20,11 @@ enum class OpenMusicCategory(
     val queryTerm: String,
     val subtitle: String
 ) {
+    FREE_MUSIC_ARCHIVE(
+        label = "Free Music Archive",
+        queryTerm = "collection:freemusicarchive",
+        subtitle = "Independent Creative Commons tracks from Free Music Archive"
+    ),
     SHORT_BEATS(
         label = "Short Beats",
         queryTerm = "(beats OR loop OR instrumental OR short)",
@@ -80,22 +85,33 @@ object OpenMusicCatalog {
     private const val USER_AGENT = "MusicGalleryAndroid/6.1 (OpenMusicClient)"
     private const val TIMEOUT_MS = 8_000
 
+    internal fun buildCatalogQuery(
+        category: OpenMusicCategory,
+        userQuery: String = ""
+    ): String {
+        val cleanQuery = userQuery.trim()
+            .replace(Regex("[^A-Za-z0-9\\s\\-]"), " ")
+            .trim()
+        val collections = if (category == OpenMusicCategory.FREE_MUSIC_ARCHIVE) {
+            "collection:freemusicarchive"
+        } else {
+            "(collection:freemusicarchive OR collection:netlabels OR collection:audio_music OR collection:opensource_audio)"
+        }
+        val base = "mediatype:audio AND $collections AND format:MP3 AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*)"
+        return when {
+            cleanQuery.isNotEmpty() -> "$base AND (title:($cleanQuery) OR creator:($cleanQuery) OR subject:($cleanQuery))"
+            category == OpenMusicCategory.FREE_MUSIC_ARCHIVE -> base
+            else -> "$base AND ${category.queryTerm}"
+        }
+    }
+
     suspend fun fetchCatalog(
         category: OpenMusicCategory = OpenMusicCategory.SHORT_BEATS,
         userQuery: String = "",
         limit: Int = 20
     ): Result<List<OpenMusicItem>> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanQuery = userQuery.trim()
-                .replace(Regex("[^A-Za-z0-9\\s\\-]"), " ")
-                .trim()
-            val filterTerm = if (cleanQuery.isNotEmpty()) {
-                "(title:($cleanQuery) OR creator:($cleanQuery) OR subject:($cleanQuery))"
-            } else {
-                category.queryTerm
-            }
-            val fullQuery = "mediatype:audio AND (collection:netlabels OR collection:audio_music OR collection:opensource_audio) " +
-                "AND format:MP3 AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*) AND $filterTerm"
+            val fullQuery = buildCatalogQuery(category, userQuery)
 
             val urlStr = "$SEARCH_ENDPOINT?q=${urlEncode(fullQuery)}" +
                 "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=downloads" +
