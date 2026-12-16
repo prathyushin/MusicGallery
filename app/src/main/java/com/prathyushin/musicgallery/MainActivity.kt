@@ -893,7 +893,7 @@ fun MusicGalleryApp(
         }
     }
 
-    MusicGalleryTheme(isLightMode = customization.isLightMode) {
+    MusicGalleryTheme(isLightMode = customization.isLightMode, typographyConfig = customization.typographyConfig) {
         CompositionLocalProvider(LocalGlassIntensity provides customization.glassIntensity) {
         Box(Modifier.fillMaxSize()) {
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->

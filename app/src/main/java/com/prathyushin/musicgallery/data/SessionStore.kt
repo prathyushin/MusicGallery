@@ -3,6 +3,8 @@ package com.prathyushin.musicgallery.data
 import android.content.Context
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
+import com.prathyushin.musicgallery.ui.typography.TypographyConfig
+import com.prathyushin.musicgallery.ui.typography.TypographyFamilyChoice
 
 data class RestoredMusicSession(
     val queueIds: List<Long>,
@@ -60,6 +62,12 @@ class SessionStore(context: Context) {
             .putString(KEY_UI_DESIGN_STYLE, c.uiDesignStyle.name)
             .putString(KEY_GLASS_SHADER_PRESET, c.glassShaderPreset.name)
             .putFloat(KEY_GLASS_INTENSITY, c.glassIntensity.coerceIn(0.25f, 1.0f))
+            .putString(KEY_TYPO_FAMILY, c.typographyConfig.primaryFamily.name)
+            .putBoolean(KEY_TYPO_EDITORIAL_SERIF, c.typographyConfig.editorialSerifEnabled)
+            .putInt(KEY_TYPO_DISPLAY_WEIGHT, c.typographyConfig.safeDisplayWeight)
+            .putFloat(KEY_TYPO_DISPLAY_WIDTH, c.typographyConfig.safeDisplayWidth)
+            .putFloat(KEY_TYPO_DISPLAY_GRADE, c.typographyConfig.safeDisplayGrade)
+            .putBoolean(KEY_TYPO_TABULAR_NUMERALS, c.typographyConfig.tabularNumerals)
             .apply()
     }
 
@@ -92,7 +100,19 @@ class SessionStore(context: Context) {
             glassShaderPreset = runCatching {
                 GlassShaderPreset.valueOf(prefs.getString(KEY_GLASS_SHADER_PRESET, GlassShaderPreset.AURORA_SILK.name)!!)
             }.getOrDefault(GlassShaderPreset.AURORA_SILK),
-            glassIntensity = prefs.getFloat(KEY_GLASS_INTENSITY, 0.72f).coerceIn(0.25f, 1.0f)
+            glassIntensity = prefs.getFloat(KEY_GLASS_INTENSITY, 0.72f).coerceIn(0.25f, 1.0f),
+            typographyConfig = TypographyConfig(
+                primaryFamily = runCatching {
+                    TypographyFamilyChoice.valueOf(
+                        prefs.getString(KEY_TYPO_FAMILY, TypographyFamilyChoice.ROBOTO_FLEX.name)!!
+                    )
+                }.getOrDefault(TypographyFamilyChoice.ROBOTO_FLEX),
+                editorialSerifEnabled = prefs.getBoolean(KEY_TYPO_EDITORIAL_SERIF, true),
+                displayWeight = prefs.getInt(KEY_TYPO_DISPLAY_WEIGHT, 620).coerceIn(300, 800),
+                displayWidth = prefs.getFloat(KEY_TYPO_DISPLAY_WIDTH, 104f).coerceIn(75f, 125f),
+                displayGrade = prefs.getFloat(KEY_TYPO_DISPLAY_GRADE, 0f).coerceIn(-100f, 100f),
+                tabularNumerals = prefs.getBoolean(KEY_TYPO_TABULAR_NUMERALS, true)
+            )
         )
     }
 
@@ -307,6 +327,12 @@ class SessionStore(context: Context) {
         private const val KEY_EXPERIENCE_MODE = "cust_experience_mode"
         private const val KEY_GLASS_SHADER_PRESET = "custom_glass_shader_preset"
         private const val KEY_GLASS_INTENSITY = "custom_glass_intensity"
+        private const val KEY_TYPO_FAMILY = "cust_typo_family"
+        private const val KEY_TYPO_EDITORIAL_SERIF = "cust_typo_editorial_serif"
+        private const val KEY_TYPO_DISPLAY_WEIGHT = "cust_typo_display_weight"
+        private const val KEY_TYPO_DISPLAY_WIDTH = "cust_typo_display_width"
+        private const val KEY_TYPO_DISPLAY_GRADE = "cust_typo_display_grade"
+        private const val KEY_TYPO_TABULAR_NUMERALS = "cust_typo_tabular_numerals"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"

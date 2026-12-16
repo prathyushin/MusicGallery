@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.data
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.ui.typography.TypographyConfig
 
 enum class UiDesignStyle(val label: String, val subtitle: String) {
     LIQUID_GLASS(
@@ -120,5 +121,6 @@ data class AppCustomization(
     val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
     val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
     val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK,
-    val glassIntensity: Float = 0.72f
+    val glassIntensity: Float = 0.72f,
+    val typographyConfig: TypographyConfig = TypographyConfig()
 )

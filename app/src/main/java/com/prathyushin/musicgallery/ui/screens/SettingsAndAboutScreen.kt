@@ -106,6 +106,7 @@ import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.typography.TypographyStudioSection
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
@@ -614,6 +615,16 @@ private fun AppearanceSettingsPage(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            SettingsGroupCard("TYPOGRAPHY STUDIO", accentColor) {
+                TypographyStudioSection(
+                    config = customization.typographyConfig,
+                    accentColor = accentColor,
+                    onConfigChange = { onUpdateCustomization(customization.copy(typographyConfig = it)) }
+                )
             }
         }
 
