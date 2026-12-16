@@ -1,13 +1,14 @@
 {
   "latestVersionCode": 63,
-  "latestVersionName": "6.2.0 (Soon)",
+  "latestVersionName": "6.2.0 (Pre-Christmas)",
   "minSupportedVersionCode": 60,
   "forceUpdate": false,
-  "title": "Big Update Coming Very Soon!",
-  "message": "We noticed a few UI & visual bugs in this version. A brand-new, bug-fixed update with a redesigned experience is releasing very soon \u2014 wait for it!",
+  "title": "Big Pre-Christmas Update Coming Soon!",
+  "message": "Our next major Music Gallery update will launch in pre-Christmas time. The exact release date is not confirmed yet — stay tuned while we finish polishing everything!",
   "releaseNotes": [
-    "Bug fixes & smoother performance across the app",
-    "Refreshed dark glass UI/UX & high-contrast design",
+    "Launching in pre-Christmas time (exact date not confirmed yet)",
+    "Redesigned high-contrast Dark & White Mode UI + Official Logo",
+    "Pure Player, Audiophile & Full Studio modes, Android Auto & TV, and bug fixes",
     "Tap 'Maybe later' to keep listening for now"
   ],
   "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases"

@@ -93,6 +93,7 @@ import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
+import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
@@ -681,7 +682,12 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(Unit) {
-        pendingUpdate = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
+        UpdateNotificationManager.scheduleBackgroundChecks(context)
+        val update = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
+        pendingUpdate = update
+        if (update != null) {
+            UpdateNotificationManager.postIfNew(context, update)
+        }
     }
 
     LaunchedEffect(liveWeatherEnabled, weatherCity) {
