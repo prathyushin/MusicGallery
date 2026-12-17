@@ -24,6 +24,8 @@ jobs:
         with:
           gradle-version: "9.3.1"
       - name: Run unit tests and assemble debug APK
+        env:
+          FEEDBACK_API_URL: ${{ secrets.FEEDBACK_API_URL }}
         run: gradle --no-daemon testDebugUnitTest assembleDebug
 
   support-service:
