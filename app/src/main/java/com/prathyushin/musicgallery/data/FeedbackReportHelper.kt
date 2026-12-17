@@ -1,33 +1,32 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import com.prathyushin.musicgallery.AppVersion
+import com.prathyushin.musicgallery.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.PrintWriter
 import java.io.StringWriter
-import java.net.URLEncoder
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class FeedbackCategory(val label: String, val githubLabel: String) {
-    BUG_CRASH("Bug / Crash", "bug"),
-    FEATURE_IDEA("Feature Idea", "enhancement"),
-    UI_UX("UI / UX Feedback", "ui-ux"),
-    GENERAL("General Feedback", "feedback")
+enum class FeedbackCategory(val label: String, val wireValue: String) {
+    BUG_CRASH("Bug / Crash", "BUG_CRASH"),
+    FEATURE_IDEA("Feature Idea", "FEATURE_IDEA"),
+    UI_UX("UI / UX Feedback", "UI_UX"),
+    GENERAL("General Feedback", "GENERAL")
 }
 
 /**
- * Zero-popup, privacy-first crash capture & feedback dispatcher.
- * Silently records the most recent uncaught crash locally (never auto-uploaded)
- * and builds pre-filled GitHub Issue, Share Sheet, or clipboard reports when the user chooses
- * to send feedback — never exposing any personal email address in the app.
+ * Privacy-first crash capture and in-app report submission.
+ * Crashes are stored locally and are never uploaded unless the user explicitly submits a report.
  */
 object FeedbackReportHelper {
-    const val GITHUB_ISSUES_URL = "https://github.com/prathyushin/MusicGallery/issues/new"
-
     private const val PREFS_NAME = "mg_crash_store"
     private const val KEY_LAST_CRASH = "last_crash_trace"
     private const val KEY_LAST_CRASH_TIME = "last_crash_time"
@@ -69,69 +68,71 @@ object FeedbackReportHelper {
             .apply()
     }
 
-    fun buildReportBody(
+    fun isSubmissionConfigured(): Boolean = BuildConfig.FEEDBACK_API_URL.startsWith("https://")
+
+    suspend fun submitReport(
         category: FeedbackCategory,
         userMessage: String,
+        contact: String,
         includeDiagnostics: Boolean,
         customization: AppCustomization,
         lastCrash: Pair<String, String>? = null
-    ): String {
-        val sb = StringBuilder()
-        sb.appendLine("### ${category.label}")
-        sb.appendLine()
-        sb.appendLine(userMessage.trim().ifBlank { "(Describe the issue or suggestion here)" })
+    ): String = withContext(Dispatchers.IO) {
+        val baseUrl = BuildConfig.FEEDBACK_API_URL.trim().trimEnd('/')
+        require(baseUrl.startsWith("https://")) {
+            "The Music Gallery report service is not configured yet. Please try again after the next app update."
+        }
+        val message = userMessage.trim()
+        require(message.length >= 8) { "Please describe the issue in at least 8 characters." }
+        require(message.length <= 4_000) { "Your report is too long. Please keep it under 4,000 characters." }
+        require(contact.isBlank() || Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(contact.trim())) {
+            "Enter a valid contact email or leave it blank."
+        }
+
+        val payload = JSONObject()
+            .put("category", category.wireValue)
+            .put("message", message)
+            .put("contact", contact.trim())
+            .put("appVersion", AppVersion.NAME)
+            .put("buildNumber", AppVersion.VERSION_CODE.toString())
+            .put("androidVersion", Build.VERSION.RELEASE ?: "Unknown")
+            .put("androidApi", Build.VERSION.SDK_INT)
+            .put("deviceModel", "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim())
+            .put("website", "")
+
         if (includeDiagnostics) {
-            sb.appendLine()
-            sb.appendLine("---")
-            sb.appendLine("**App & Device Info**")
-            sb.appendLine("- App Version: v${AppVersion.NAME} (Build ${AppVersion.VERSION_CODE})")
-            sb.appendLine("- Experience Mode: ${customization.experienceMode.label}")
-            sb.appendLine("- Theme: ${if (customization.isLightMode) "White Mode" else "Dark Mode"} · ${customization.accentPreset.label}")
-            sb.appendLine("- Android: ${Build.VERSION.RELEASE ?: "Unknown"} (API ${Build.VERSION.SDK_INT})")
-            sb.appendLine("- Device: ${Build.MANUFACTURER ?: ""} ${Build.MODEL ?: ""}".trim())
+            val diagnostics = JSONObject()
+                .put("theme", "${if (customization.isLightMode) "Light" else "Dark"} · ${customization.accentPreset.label}")
+                .put("experienceMode", customization.experienceMode.label)
             if (lastCrash != null) {
-                sb.appendLine()
-                sb.appendLine("**Last Local Crash (${lastCrash.first})**")
-                sb.appendLine("```")
-                sb.appendLine(lastCrash.second.take(1500))
-                sb.appendLine("```")
+                diagnostics.put("crashTrace", "Captured: ${lastCrash.first}\n${lastCrash.second.take(1_500)}")
             }
+            payload.put("diagnostics", diagnostics)
         }
-        return sb.toString().trim()
-    }
 
-    fun buildShareReportIntent(
-        category: FeedbackCategory,
-        userMessage: String,
-        includeDiagnostics: Boolean,
-        customization: AppCustomization,
-        lastCrash: Pair<String, String>? = null
-    ): Intent {
-        val subject = "[Music Gallery v${AppVersion.NAME}] ${category.label}"
-        val body = buildReportBody(category, userMessage, includeDiagnostics, customization, lastCrash)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, subject)
-            putExtra(Intent.EXTRA_TEXT, body)
+        val connection = (URL("$baseUrl/api/reports").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12_000
+            readTimeout = 15_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-store")
         }
-        return Intent.createChooser(sendIntent, "Share diagnostic report")
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val response = runCatching { JSONObject(responseText) }.getOrNull()
+            if (code !in 200..299) {
+                throw IllegalStateException(response?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: "Could not send your report (HTTP $code). Please try again.")
+            }
+            response?.optString("reportId")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("The server received an unexpected response. Please try again.")
+        } finally {
+            connection.disconnect()
+        }
     }
-
-    fun buildGitHubIssueUri(
-        category: FeedbackCategory,
-        userMessage: String,
-        includeDiagnostics: Boolean,
-        customization: AppCustomization,
-        lastCrash: Pair<String, String>? = null
-    ): Uri {
-        val firstLine = userMessage.trim().lineSequence().firstOrNull().orEmpty().take(72)
-        val title = if (firstLine.isNotBlank()) "[${category.label}] $firstLine" else "[${category.label}] Music Gallery v${AppVersion.NAME}"
-        val body = buildReportBody(category, userMessage, includeDiagnostics, customization, lastCrash)
-        return Uri.parse(
-            "$GITHUB_ISSUES_URL?title=${encode(title)}&labels=${encode(category.githubLabel)}&body=${encode(body)}"
-        )
-    }
-
-    private fun encode(value: String): String =
-        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }
