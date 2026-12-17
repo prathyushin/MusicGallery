@@ -74,7 +74,11 @@ import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.formatDuration
-import com.prathyushin.musicgallery.ui.components.liquidGlassPressScale
+import com.prathyushin.musicgallery.ui.motion.MotionCraft
+import com.prathyushin.musicgallery.ui.motion.rememberReducedMotion
+import com.prathyushin.musicgallery.ui.motion.rememberSmoothFloat
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
 
 /**
  * Music User Interface — Now Playing Stage.
@@ -102,6 +106,8 @@ fun MusicUiNowPlayingStage(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val typeTokens = LocalMusicGalleryType.current
+    val reducedMotion = rememberReducedMotion()
     val isLight = LiquidColors.isLightMode
     val accent = palette.accent
     val primaryText = if (isLight) Color(0xFF0F172A) else Color.White
@@ -131,10 +137,7 @@ fun MusicUiNowPlayingStage(
     // Purposeful motion: artwork scales gently to communicate playing vs paused state
     val artScale by animateFloatAsState(
         targetValue = if (playing) 1.0f else 0.91f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = MotionCraft.Springs.smooth(),
         label = "musicUiArtScale"
     )
 
@@ -159,7 +162,8 @@ fun MusicUiNowPlayingStage(
     }
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val sliderFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val rawFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val sliderFraction = rememberSmoothFloat(rawFraction, reducedMotion = reducedMotion, label = "musicUiSlider")
 
     Column(
         modifier = modifier
@@ -217,7 +221,7 @@ fun MusicUiNowPlayingStage(
         ) {
             AnimatedContent(
                 targetState = showLyrics,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { MotionCraft.contentSwap(reducedMotion) },
                 label = "musicUiContentSwap"
             ) { lyricsMode ->
                 if (!lyricsMode) {
@@ -268,11 +272,7 @@ fun MusicUiNowPlayingStage(
                                 val active = idx == activeIdx
                                 Text(
                                     text = line.text,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = if (active) 24.sp else 20.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                        lineHeight = 32.sp
-                                    ),
+                                    style = if (active) typeTokens.lyricsActive else typeTokens.lyricsInactive,
                                     color = if (active) primaryText else secondaryText.copy(alpha = 0.42f),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -297,11 +297,7 @@ fun MusicUiNowPlayingStage(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp
-                    ),
+                    style = typeTokens.trackTitleHero,
                     color = primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -309,7 +305,7 @@ fun MusicUiNowPlayingStage(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = track.artist,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = typeTokens.artistSubtitle,
                     color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -345,19 +341,19 @@ fun MusicUiNowPlayingStage(
         ) {
             Text(
                 text = formatDuration(positionMs),
-                style = MaterialTheme.typography.labelSmall,
+                style = typeTokens.timerCompact,
                 color = secondaryText
             )
             if (qualityCaption.isNotBlank()) {
                 Text(
-                    text = qualityCaption,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = secondaryText.copy(alpha = 0.75f)
+                    text = qualityCaption.uppercase(),
+                    style = typeTokens.audioSpecLabel,
+                    color = secondaryText.copy(alpha = 0.78f)
                 )
             }
             Text(
                 text = formatDuration(durationMs),
-                style = MaterialTheme.typography.labelSmall,
+                style = typeTokens.timerCompact,
                 color = secondaryText
             )
         }
@@ -365,7 +361,6 @@ fun MusicUiNowPlayingStage(
         Spacer(Modifier.height(18.dp))
 
         // Layer 2: Floating Liquid Glass Transport Capsule (Glass strictly on controls)
-        val playInteraction = remember { MutableInteractionSource() }
         LiquidGlassContainer(
             shape = CircleShape,
             opticalRefraction = true,
@@ -390,10 +385,9 @@ fun MusicUiNowPlayingStage(
                 Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .liquidGlassPressScale(playInteraction)
+                        .tactilePress(pressedScale = 0.94f, hapticFeedback = true, onClick = onPlayPause)
                         .clip(CircleShape)
-                        .background(accent)
-                        .clickable(interactionSource = playInteraction, indication = null, onClick = onPlayPause),
+                        .background(accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

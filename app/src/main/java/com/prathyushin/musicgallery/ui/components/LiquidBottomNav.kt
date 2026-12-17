@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
 
 enum class AppDestination { HOME, LIBRARY, DISCOVER, STATS, SEARCH }
 
@@ -85,6 +87,7 @@ fun LiquidBottomNav(
         AppDestination.STATS to "Stats",
         AppDestination.SEARCH to "Search"
     )
+    val typeTokens = LocalMusicGalleryType.current
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
     val barTint = when {
         isGalleryStudio && !LiquidColors.isLightMode -> Color(0xEB151519)
@@ -113,9 +116,9 @@ fun LiquidBottomNav(
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
+                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
                             .clip(CircleShape)
-                            .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable { onDestination(item) },
+                            .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -127,8 +130,7 @@ fun LiquidBottomNav(
                         )
                         Text(
                             text = labelMap[item] ?: item.name,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                            style = typeTokens.navLabel.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = if (selected) LiquidColors.readableAccent(accentColor) else LiquidColors.TextSecondary,
@@ -140,9 +142,9 @@ fun LiquidBottomNav(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
+                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
                             .clip(CircleShape)
-                            .background(if (selected) accentColor else Color.Transparent)
-                            .clickable { onDestination(item) },
+                            .background(if (selected) accentColor else Color.Transparent),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(

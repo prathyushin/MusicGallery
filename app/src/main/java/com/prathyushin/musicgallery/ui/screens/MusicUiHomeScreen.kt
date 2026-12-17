@@ -44,6 +44,8 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
 
 /**
  * Music User Interface — Content-first Home layout.
@@ -66,6 +68,7 @@ fun MusicUiHomeScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val typeTokens = LocalMusicGalleryType.current
     val onAccent = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
     val dividerColor = if (LiquidColors.isLightMode) Color(0x140F172A) else Color(0x14FFFFFF)
@@ -95,10 +98,7 @@ fun MusicUiHomeScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Listen Now",
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.9).sp
-                        ),
+                        style = typeTokens.displayHero,
                         color = LiquidColors.TextPrimary
                     )
                     if (userName.isNotBlank()) {
@@ -114,9 +114,9 @@ fun MusicUiHomeScreen(
                     Row(
                         modifier = Modifier
                             .height(44.dp)
+                            .tactilePress(pressedScale = 0.95f, hapticFeedback = true, onClick = onShuffleAll)
                             .clip(CircleShape)
                             .background(accentColor)
-                            .clickable(onClick = onShuffleAll)
                             .padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -129,7 +129,7 @@ fun MusicUiHomeScreen(
                         )
                         Text(
                             text = "Play",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = typeTokens.buttonLabel,
                             color = onAccent
                         )
                     }
@@ -167,10 +167,7 @@ fun MusicUiHomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Top Picks",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp
-                        ),
+                        style = typeTokens.sectionHeading,
                         color = LiquidColors.TextPrimary
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -179,7 +176,7 @@ fun MusicUiHomeScreen(
                             Column(
                                 modifier = Modifier
                                     .width(156.dp)
-                                    .clickable { onPlayTracks(topPicks, index) }
+                                    .tactilePress(pressedScale = 0.965f) { onPlayTracks(topPicks, index) }
                             ) {
                                 TrackArtwork(
                                     track = track,
@@ -216,10 +213,7 @@ fun MusicUiHomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Albums",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp
-                        ),
+                        style = typeTokens.sectionHeading,
                         color = LiquidColors.TextPrimary
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -228,7 +222,7 @@ fun MusicUiHomeScreen(
                             Column(
                                 modifier = Modifier
                                     .width(140.dp)
-                                    .clickable { onOpenAlbum(album) }
+                                    .tactilePress(pressedScale = 0.965f) { onOpenAlbum(album) }
                             ) {
                                 if (leadTrack != null) {
                                     TrackArtwork(
@@ -264,10 +258,7 @@ fun MusicUiHomeScreen(
             item {
                 Text(
                     text = "Recently Added",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp
-                    ),
+                    style = typeTokens.sectionHeading,
                     color = LiquidColors.TextPrimary
                 )
             }
@@ -290,16 +281,14 @@ fun MusicUiHomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
-                                ),
+                                style = typeTokens.trackTitleRow,
                                 color = if (isCurrent) labelAccent else LiquidColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${track.artist} · ${formatDuration(track.durationMs)}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = typeTokens.timerCompact,
                                 color = LiquidColors.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

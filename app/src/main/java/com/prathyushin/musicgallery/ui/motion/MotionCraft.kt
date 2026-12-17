@@ -1,0 +1,204 @@
+package com.prathyushin.musicgallery.ui.motion
+
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+
+/**
+ * Design Engineering & Motion Physics Kit for Music Gallery.
+ * Built around interruptible critically damped springs, asymmetric enter/exit timing,
+ * GPU-only tactile press feedback, continuous signal smoothing, and reduced-motion respect.
+ */
+object MotionCraft {
+
+    const val ENTER_DURATION_MS = 240
+    const val EXIT_DURATION_MS = 150
+
+    object Springs {
+        /** Fast, crisp response for tactile buttons, capsules, and tab pills (zero bounce). */
+        fun <T> snappy(): SpringSpec<T> = spring(
+            dampingRatio = 0.88f,
+            stiffness = 620f
+        )
+
+        /** Smooth, critically damped motion for artwork scaling, mini-player height, and progress. */
+        fun <T> smooth(): SpringSpec<T> = spring(
+            dampingRatio = 0.94f,
+            stiffness = 380f
+        )
+
+        /** Spatial deceleration for Now Playing stage and modal sheet arrivals. */
+        fun <T> spatial(): SpringSpec<T> = spring(
+            dampingRatio = 0.90f,
+            stiffness = 290f
+        )
+
+        /** Subtle tactile settle for media moments such as play/pause or favorite toggle. */
+        fun <T> gentleMedia(): SpringSpec<T> = spring(
+            dampingRatio = 0.76f,
+            stiffness = 460f
+        )
+    }
+
+    /** Asymmetric enter transition: calm spring arrival with smooth fade. */
+    fun sheetEnter(reducedMotion: Boolean = false): EnterTransition {
+        if (reducedMotion) return fadeIn(tween(120))
+        return slideInVertically(
+            initialOffsetY = { it / 6 },
+            animationSpec = spring(dampingRatio = 0.90f, stiffness = 300f)
+        ) + fadeIn(tween(ENTER_DURATION_MS, easing = FastOutSlowInEasing))
+    }
+
+    /** Asymmetric exit transition: faster, decisive dismissal so chrome never lingers. */
+    fun sheetExit(reducedMotion: Boolean = false): ExitTransition {
+        if (reducedMotion) return fadeOut(tween(90))
+        return slideOutVertically(
+            targetOffsetY = { it / 8 },
+            animationSpec = tween(EXIT_DURATION_MS, easing = FastOutLinearInEasing)
+        ) + fadeOut(tween(EXIT_DURATION_MS, easing = FastOutLinearInEasing))
+    }
+
+    /** Optical cross-swap for Artwork <-> Synced Lyrics without abrupt layout shifts. */
+    fun contentSwap(reducedMotion: Boolean = false): ContentTransform {
+        if (reducedMotion) {
+            return fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+        }
+        val enter = fadeIn(tween(ENTER_DURATION_MS, easing = FastOutSlowInEasing)) +
+            scaleIn(initialScale = 0.97f, animationSpec = Springs.smooth())
+        val exit = fadeOut(tween(EXIT_DURATION_MS, easing = FastOutLinearInEasing)) +
+            scaleOut(targetScale = 0.985f, animationSpec = tween(EXIT_DURATION_MS))
+        return enter togetherWith exit
+    }
+
+    /** Reads Android's system animator scale so reduced-motion preferences are honored everywhere. */
+    fun isReducedMotionEnabled(context: Context): Boolean {
+        return runCatching {
+            val scale = Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+            scale <= 0.05f
+        }.getOrDefault(false)
+    }
+}
+
+/**
+ * Pure exponential low-pass smoother (Ola-style) for high-frequency audio telemetry
+ * and progress signals so visual meters glide smoothly without jitter.
+ */
+class SmoothSignalFilter(
+    initialValue: Float = 0f,
+    private val smoothingFactor: Float = 0.22f
+) {
+    private val alpha = smoothingFactor.coerceIn(0.02f, 1.0f)
+    var current: Float = initialValue
+        private set
+
+    fun step(target: Float, min: Float = 0f, max: Float = 1f): Float {
+        val clamped = target.coerceIn(min, max)
+        current += (clamped - current) * alpha
+        return current
+    }
+
+    fun reset(value: Float) {
+        current = value
+    }
+}
+
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { MotionCraft.isReducedMotionEnabled(context) }
+}
+
+/**
+ * Continuous interruptible float interpolation for playback progress bars and live meters.
+ */
+@Composable
+fun rememberSmoothFloat(
+    targetValue: Float,
+    reducedMotion: Boolean = rememberReducedMotion(),
+    label: String = "smoothFloat"
+): Float {
+    val animated by animateFloatAsState(
+        targetValue = targetValue,
+        animationSpec = if (reducedMotion) snap() else MotionCraft.Springs.smooth(),
+        label = label
+    )
+    return animated
+}
+
+/**
+ * GPU-only tactile press compression (`scale(0.965f)` by default) with interruptible spring release.
+ * Causes zero layout passes and honors system reduced-motion settings.
+ */
+fun Modifier.tactilePress(
+    pressedScale: Float = 0.965f,
+    enabled: Boolean = true,
+    hapticFeedback: Boolean = false,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+    val haptics = LocalHapticFeedback.current
+
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = if (reducedMotion) snap() else MotionCraft.Springs.snappy(),
+        label = "tactilePressScale"
+    )
+
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled
+        ) {
+            if (hapticFeedback) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            onClick()
+        }
+}
+
+/** Convenience helper for concentric nested corner radius calculation. */
+fun concentricInnerRadius(outerRadius: Dp, padding: Dp): Dp {
+    val diff = outerRadius - padding
+    return if (diff.value > 4f) diff else Dp(4f)
+}

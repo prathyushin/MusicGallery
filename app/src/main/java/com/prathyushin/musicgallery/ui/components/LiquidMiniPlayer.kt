@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.MotionCraft
+import com.prathyushin.musicgallery.ui.motion.rememberSmoothFloat
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
 
 @Composable
 fun LiquidMiniPlayer(
@@ -61,7 +65,13 @@ fun LiquidMiniPlayer(
     onNext: () -> Unit
 ) {
     val context = LocalContext.current
-    val height by animateDpAsState(if (playing) 70.dp else 66.dp, label = "miniPlayerHeight")
+    val typeTokens = LocalMusicGalleryType.current
+    val height by animateDpAsState(
+        targetValue = if (playing) 70.dp else 66.dp,
+        animationSpec = MotionCraft.Springs.smooth(),
+        label = "miniPlayerHeight"
+    )
+    val smoothProgress = rememberSmoothFloat(progress.coerceIn(0f, 1f), label = "miniPlayerProgress")
     val shape = RoundedCornerShape(24.dp)
     var backdropBitmap by remember(track.id, track.albumId) { mutableStateOf<Bitmap?>(null) }
 
@@ -85,7 +95,7 @@ fun LiquidMiniPlayer(
                 if (hasArtBackdrop) Color(0xFF0B141D) else LiquidColors.GlassDarkFill
             )
             .border(1.dp, borderColor, shape)
-            .clickable(onClick = onOpen)
+            .tactilePress(pressedScale = 0.985f, onClick = onOpen)
     ) {
         // Music Gallery full-bleed artwork backdrop with dark readability scrim
         when {
@@ -139,14 +149,14 @@ fun LiquidMiniPlayer(
                     text = track.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    style = typeTokens.trackTitleRow,
                     color = titleColor
                 )
                 Text(
                     text = track.artist,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = typeTokens.albumMeta,
                     color = subtitleColor
                 )
             }
@@ -161,9 +171,9 @@ fun LiquidMiniPlayer(
             Box(
                 modifier = Modifier
                     .size(38.dp)
+                    .tactilePress(pressedScale = 0.92f, hapticFeedback = true, onClick = onPlayPause)
                     .clip(CircleShape)
-                    .background(if (hasArtBackdrop) Color.White.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.14f))
-                    .clickable(onClick = onPlayPause),
+                    .background(if (hasArtBackdrop) Color.White.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -183,7 +193,7 @@ fun LiquidMiniPlayer(
         }
 
         LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
+            progress = { smoothProgress },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
