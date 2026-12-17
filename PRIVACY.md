@@ -3,25 +3,45 @@
 **Effective Date:** December 2026  
 **Developer:** Prathyush & Pranav (`prathyushin/MusicGallery`)
 
-Music Gallery is an **offline-first, ad-free, tracker-free** Android music player. We do not operate central user accounts, ad networks, or behavioral analytics servers.
+Music Gallery is an **offline-first, ad-free music player**. It does not require a central user account and does not upload your music library or listening history to the developer.
 
 ## 1. Data Stored Locally on Your Device
-All library metadata, playlists, favorites, listening stats, equalizer presets, theme preferences, and optional self-hosted server settings remain strictly on your device:
-- **Self-Hosted Server Credentials**: Optional Navidrome, Subsonic, or Jellyfin passwords and tokens are encrypted at rest using **Android Keystore AES-256-GCM** and are transmitted only to the personal server URL you explicitly configure.
-- **Local Crash Logs**: Uncaught crash summaries are saved locally in app-private storage so you can choose whether to review and send them via Email or GitHub Issues under **Settings → Report a bug or send feedback**. Nothing is uploaded automatically.
 
-## 2. Optional Network Features (User-Initiated Only)
-Music Gallery works completely offline. Network requests occur only when you explicitly use an optional online feature:
-- **Open Music (Internet Archive & Free Music Archive)**: Streams and downloads Creative Commons / Public Domain audio from `archive.org`.
-- **Live Internet Radio (Radio Browser)**: Queries public radio directories (`*.api.radio-browser.info`) and streams the station you select.
-- **Synced Lyrics (LRCLIB)**: Optionally fetches time-synced `.lrc` lyrics from `lrclib.net` and caches them locally.
-- **Live Weather Mixes**: Optionally queries Open-Meteo for your selected city (no GPS tracking required).
-- **Update Checks**: Checks `version.json` on GitHub to notify you of new releases.
+Your library metadata, playlists, favorites, listening stats, equalizer presets, theme preferences, and optional self-hosted server settings remain on your device:
+- **Self-Hosted Server Credentials**: Optional Navidrome, Subsonic, or Jellyfin passwords and tokens are encrypted at rest using Android Keystore AES-256-GCM and are transmitted only to the personal server URL you explicitly configure.
+- **Local Crash Summaries**: Uncaught crash summaries are saved in app-private storage. They are not uploaded automatically.
 
-## 3. Data Deletion & Control
-Because Music Gallery has no cloud account or remote database:
-- You can disconnect and wipe self-hosted server credentials at any time in **Settings → Network Audio & Radio → Disconnect**.
-- You can remove cached tracks individually or clear all app data via Android System Settings to permanently erase all local preferences, stats, and caches.
+## 2. Optional Network Features
 
-## 4. Contact
-Questions or privacy concerns? Open an issue at `https://github.com/prathyushin/MusicGallery/issues` or email `prathyush0321@gmail.com`.
+Network requests occur when you explicitly use an online feature:
+- **Open Music**: Streams and downloads audio from the selected open catalog.
+- **Live Internet Radio**: Queries public radio directories and streams the station you select.
+- **Synced Lyrics**: Optionally fetches time-synced lyrics.
+- **Live Weather Mixes**: Optionally queries weather for your selected city.
+- **Update Checks**: Checks the public Music Gallery release metadata for updates.
+
+## 3. User-Submitted Feedback & Bug Reports
+
+When you choose **Settings → Report a bug or send feedback → Send report**, Music Gallery sends the report to the Music Gallery support service hosted on Cloudflare Workers and Cloudflare D1.
+
+Depending on your choices, a report may contain:
+- The category and message you typed.
+- App version and build number.
+- Android version, Android API level, and device manufacturer/model.
+- Theme and experience-mode settings.
+- A locally saved crash summary, only when you enable the optional diagnostics setting.
+- An email address, only if you voluntarily enter one in the optional reply-contact field.
+
+Reports are not sent in the background. No account or Gmail/GitHub app is required. Music Gallery does not attach audio files, music-library contents, playlists, or listening history to reports. The service uses the request IP transiently for edge rate limiting; raw IP addresses are not stored in the report database. Cloudflare may process connection metadata under its own service terms.
+
+Reports are visible only in the password-protected developer dashboard. The developer may retain reports while investigating product issues and can delete them from the support database. Do not include passwords, private keys, or other sensitive information in a report.
+
+## 4. Data Deletion & Control
+
+You can choose not to submit a report, leave the optional contact field empty, and disable diagnostics. A locally stored crash summary can be cleared from the feedback screen. Submitted reports can be deleted by the developer from the private support dashboard.
+
+You can clear app-local preferences, stats, and caches through Android System Settings. This does not delete a report that you already submitted to the support service.
+
+## 5. Contact
+
+For privacy questions, use the public Music Gallery repository or its published support contact details.
