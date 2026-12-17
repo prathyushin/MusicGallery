@@ -20,6 +20,36 @@ enum class OpenMusicCategory(
     val queryTerm: String,
     val subtitle: String
 ) {
+    MALAYALAM(
+        label = "Malayalam",
+        queryTerm = "(malayalam OR kerala OR mappila OR carnatic)",
+        subtitle = "Open Malayalam songs, melodies & classics"
+    ),
+    HINDI(
+        label = "Hindi",
+        queryTerm = "(hindi OR bollywood OR ghazal OR hindustani)",
+        subtitle = "Open Hindi songs, ghazals & classics"
+    ),
+    TAMIL(
+        label = "Tamil",
+        queryTerm = "(tamil OR carnatic OR kollywood OR folk)",
+        subtitle = "Open Tamil songs & vocal recordings"
+    ),
+    HIP_HOP(
+        label = "Hip Hop",
+        queryTerm = "(hiphop OR rap OR boom-bap OR beats)",
+        subtitle = "Independent open-license Hip Hop & Rap"
+    ),
+    JAZZ(
+        label = "Jazz",
+        queryTerm = "(jazz OR swing OR bebop OR saxophone)",
+        subtitle = "Open Jazz standards, live sets & grooves"
+    ),
+    POP_VOCAL(
+        label = "Pop & Indie",
+        queryTerm = "(pop OR indie OR vocal OR singer OR rock)",
+        subtitle = "Independent vocal songs, indie & pop"
+    ),
     FREE_MUSIC_ARCHIVE(
         label = "Free Music Archive",
         queryTerm = "collection:freemusicarchive",

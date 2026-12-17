@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -69,6 +70,7 @@ import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.data.OpenMusicItem
 import com.prathyushin.musicgallery.data.OpenverseAudioClient
 import com.prathyushin.musicgallery.data.PodcastIndexClient
+import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
@@ -78,14 +80,45 @@ private val TurquoiseSea = Color(0xFF64DBE8)
 private val ElectricCobalt = Color(0xFF3781FC)
 
 private enum class OpenCatalogProvider(val label: String) {
-    OPENVERSE("Openverse"),
+    SONGS("Songs"),
+    LIVE_RADIO("Live Radio"),
     ARCHIVE("Archive & FMA"),
-    AUDIUS("Audius"),
     CCMIXTER("ccMixter"),
-    MUSOPEN("Musopen"),
-    LIBRIVOX("LibriVox"),
+    MUSOPEN("Classical"),
+    LIBRIVOX("Audiobooks"),
+    OPENVERSE("Sounds & SFX"),
     JAMENDO("Jamendo"),
     PODCASTS("Podcasts")
+}
+
+enum class OpenMusicQuickFilter(
+    val label: String,
+    val songQuery: String,
+    val radioQuery: String
+) {
+    TRENDING("Trending", "", ""),
+    MALAYALAM("Malayalam", "malayalam", "malayalam"),
+    HINDI("Hindi", "hindi", "hindi"),
+    TAMIL("Tamil", "tamil", "tamil"),
+    TELUGU("Telugu", "telugu", "telugu"),
+    KANNADA("Kannada", "kannada", "kannada"),
+    PUNJABI("Punjabi", "punjabi", "punjabi"),
+    ENGLISH("English", "english pop", "english"),
+    HIP_HOP("Hip Hop", "hip hop", "hip hop"),
+    JAZZ("Jazz", "jazz", "jazz"),
+    POP("Pop", "pop vocal", "pop"),
+    ROCK("Rock", "rock", "rock"),
+    INDIE("Indie", "indie", "indie"),
+    CLASSICAL("Classical", "classical", "classical"),
+    LOFI("Lo-Fi", "lofi", "lofi")
+}
+
+private fun formatCatalogDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return ""
+    val totalSec = durationMs / 1000L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "%d:%02d".format(mins, secs)
 }
 
 @Composable
@@ -99,8 +132,9 @@ fun OpenMusicScreen(
     val context = LocalContext.current
     val reportStore = remember(context) { LicensingReportStore(context) }
     val scope = rememberCoroutineScope()
-    var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.OPENVERSE) }
-    var selectedCategory by remember { mutableStateOf(OpenMusicCategory.SHORT_BEATS) }
+    var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.SONGS) }
+    var selectedQuickFilter by remember { mutableStateOf(OpenMusicQuickFilter.TRENDING) }
+    var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
@@ -112,18 +146,24 @@ fun OpenMusicScreen(
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
 
-    fun loadCatalog(cat: OpenMusicCategory, query: String, provider: OpenCatalogProvider = selectedProvider) {
+    fun loadCatalog(
+        cat: OpenMusicCategory,
+        query: String,
+        provider: OpenCatalogProvider = selectedProvider,
+        quickFilter: OpenMusicQuickFilter = selectedQuickFilter
+    ) {
         loading = true
         errorText = null
         scope.launch {
             if (provider == OpenCatalogProvider.ARCHIVE) {
                 directTracks = emptyList()
-                OpenMusicCatalog.fetchCatalog(category = cat, userQuery = query, limit = 24)
+                val archiveQuery = query.ifBlank { quickFilter.songQuery }
+                OpenMusicCatalog.fetchCatalog(category = cat, userQuery = archiveQuery, limit = 24)
                     .onSuccess { list ->
                         items = list.filterNot { "${provider.name}:${it.identifier}" in hiddenKeys }
                         loading = false
                         if (items.isEmpty()) {
-                            errorText = "No open-licensed tracks matched. Try another mood or keyword."
+                            errorText = "No open-licensed tracks matched. Try another language, genre, or keyword."
                         }
                     }
                     .onFailure { err ->
@@ -132,22 +172,36 @@ fun OpenMusicScreen(
                     }
             } else {
                 items = emptyList()
+                val effectiveSongQuery = query.ifBlank { quickFilter.songQuery }
+                val effectiveRadioQuery = query.ifBlank { quickFilter.radioQuery }
                 val res = when (provider) {
-                    OpenCatalogProvider.OPENVERSE -> OpenverseAudioClient.searchAudio(query.ifBlank { "ambient lofi piano" }, 20)
-                        .map { list -> list.map { it.toLegalCatalogTrack() } }
-                    OpenCatalogProvider.AUDIUS -> AudiusCatalogClient.searchTracks(query, 24)
-                    OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(query, 24)
-                    OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(query.ifBlank { "Musopen" }, 20)
+                    OpenCatalogProvider.SONGS -> {
+                        val primary = AudiusCatalogClient.searchTracks(effectiveSongQuery, 30)
+                        val primaryList = primary.getOrNull().orEmpty()
+                        if (primaryList.isNotEmpty() || effectiveSongQuery.isBlank()) {
+                            primary
+                        } else {
+                            // Seamless fallback to Live Radio stations if a niche language query has zero hits
+                            RadioMusicCatalogClient.searchMusicStations(effectiveRadioQuery, 20)
+                        }
+                    }
+                    OpenCatalogProvider.LIVE_RADIO ->
+                        RadioMusicCatalogClient.searchMusicStations(effectiveRadioQuery, 30)
+                    OpenCatalogProvider.OPENVERSE ->
+                        OpenverseAudioClient.searchAudio(effectiveSongQuery.ifBlank { "ambient lofi piano" }, 20)
+                            .map { list -> list.map { it.toLegalCatalogTrack() } }
+                    OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(effectiveSongQuery, 24)
+                    OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(effectiveSongQuery.ifBlank { "Musopen" }, 20)
                     OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(query, 15)
-                    OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, query, 30)
-                    OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, query)
+                    OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, effectiveSongQuery, 30)
+                    OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, effectiveSongQuery)
                     OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
                 }
                 res.onSuccess { list ->
                     directTracks = list.filterNot { "${provider.name}:${it.id}" in hiddenKeys }
                     loading = false
                     if (directTracks.isEmpty()) {
-                        errorText = "No tracks matched in ${provider.label}. Try another keyword."
+                        errorText = "No songs matched in ${provider.label}. Try searching Malayalam, Hindi, English, Hip Hop, or Jazz."
                     }
                 }.onFailure { err ->
                     loading = false
@@ -157,8 +211,8 @@ fun OpenMusicScreen(
         }
     }
 
-    LaunchedEffect(selectedProvider, selectedCategory, activeQuery) {
-        loadCatalog(selectedCategory, activeQuery, selectedProvider)
+    LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery) {
+        loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
     }
 
     attributionTrack?.let { infoTrack ->
@@ -228,10 +282,10 @@ fun OpenMusicScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "OPEN MUSIC · CREATIVE COMMONS & PUBLIC DOMAIN",
+                            text = "OPEN MUSIC · SONGS, RADIO & CREATIVE COMMONS",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
+                                letterSpacing = 1.1.sp
                             ),
                             color = accentColor
                         )
@@ -243,12 +297,12 @@ fun OpenMusicScreen(
                         color = LiquidColors.TextPrimary
                     )
                     Text(
-                        text = "Ad-free open-licensed music, field recordings, audiobooks & podcasts.",
+                        text = "Stream Malayalam, Hindi, Tamil, English, Hip Hop, Jazz & live radio — ad-free.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
                 }
-                IconButton(onClick = { loadCatalog(selectedCategory, activeQuery) }) {
+                IconButton(onClick = { loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter) }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = LiquidColors.TextPrimary)
                 }
             }
@@ -259,18 +313,42 @@ fun OpenMusicScreen(
                 value = searchInput,
                 onValueChange = { searchInput = it },
                 singleLine = true,
-                placeholder = { Text("Search lo-fi, piano, rain, carnatic, ambient…", color = LiquidColors.TextSecondary) },
+                placeholder = {
+                    Text(
+                        "Search Malayalam, Hindi, English, Hip Hop, Jazz, artists…",
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
                 trailingIcon = {
-                    if (searchInput.isNotBlank()) {
-                        Text(
-                            text = "Go",
-                            color = accentColor,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier
-                                .clickable { activeQuery = searchInput.trim() }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (searchInput.isNotBlank() || activeQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    searchInput = ""
+                                    activeQuery = ""
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (searchInput.isNotBlank()) {
+                            Text(
+                                text = "Search",
+                                color = accentColor,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier
+                                    .clickable { activeQuery = searchInput.trim() }
+                                    .padding(end = 12.dp, top = 6.dp, bottom = 6.dp)
+                            )
+                        }
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -286,6 +364,33 @@ fun OpenMusicScreen(
             )
         }
 
+        // Language & Genre Quick-Filter Chips (Malayalam, Hindi, Tamil, Telugu, English, Hip Hop, Jazz, etc.)
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(OpenMusicQuickFilter.entries) { filter ->
+                    val selected = filter == selectedQuickFilter && activeQuery.isBlank()
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) accentColor else Color(0x22FFFFFF))
+                            .clickable {
+                                activeQuery = ""
+                                searchInput = ""
+                                selectedQuickFilter = filter
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Source / Provider Tabs (Songs first!)
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(OpenCatalogProvider.entries) { prov ->
@@ -314,19 +419,20 @@ fun OpenMusicScreen(
                         val selected = cat == selectedCategory && activeQuery.isBlank()
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) accentColor else Color(0x22FFFFFF))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) accentColor.copy(alpha = 0.22f) else Color(0x1AFFFFFF))
                                 .clickable {
                                     activeQuery = ""
                                     searchInput = ""
+                                    selectedQuickFilter = OpenMusicQuickFilter.TRENDING
                                     selectedCategory = cat
                                 }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = cat.label,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) accentColor else LiquidColors.TextSecondary
                             )
                         }
                     }
@@ -345,7 +451,8 @@ fun OpenMusicScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = accentColor)
                         Spacer(Modifier.height(12.dp))
-                        Text("Loading free open-licensed tracks…", color = LiquidColors.TextSecondary)
+                        val label = activeQuery.ifBlank { selectedQuickFilter.label }
+                        Text("Finding $label ${selectedProvider.label.lowercase()}…", color = LiquidColors.TextSecondary)
                     }
                 }
             }
@@ -368,7 +475,9 @@ fun OpenMusicScreen(
                             text = "Tap to retry",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = accentColor,
-                            modifier = Modifier.clickable { loadCatalog(selectedCategory, activeQuery) }
+                            modifier = Modifier.clickable {
+                                loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
+                            }
                         )
                     }
                 }
@@ -378,7 +487,12 @@ fun OpenMusicScreen(
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
                 val pillColor = if (catTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
-                val pillLabel = if (catTrack.downloadAllowed) "Offline Ready" else "Stream Only"
+                val durationLabel = remember(catTrack.durationMs) { formatCatalogDuration(catTrack.durationMs) }
+                val pillLabel = when {
+                    durationLabel.isNotEmpty() -> durationLabel
+                    catTrack.downloadAllowed -> "Offline Ready"
+                    else -> "Live Stream"
+                }
 
                 LiquidGlassContainer(
                     modifier = Modifier

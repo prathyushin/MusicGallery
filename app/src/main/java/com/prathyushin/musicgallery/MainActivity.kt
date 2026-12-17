@@ -617,27 +617,34 @@ fun MusicGalleryApp(
     var lastTrackedDurMs by remember { mutableStateOf(0L) }
 
     val controller = remember {
-        PlaybackController(activity.applicationContext) { startedTrackId ->
-            val prevId = lastTrackedId
-            if (prevId != null && prevId != startedTrackId) {
-                val playedMs = lastTrackedPosMs
-                val durMs = lastTrackedDurMs
-                when {
-                    playedMs in 1L..9_999L -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.EARLY_SKIP, playedMs)
-                    durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
+        PlaybackController(
+            context = activity.applicationContext,
+            onTrackStarted = { startedTrackId ->
+                val prevId = lastTrackedId
+                if (prevId != null && prevId != startedTrackId) {
+                    val playedMs = lastTrackedPosMs
+                    val durMs = lastTrackedDurMs
+                    when {
+                        playedMs in 1L..9_999L -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.EARLY_SKIP, playedMs)
+                        durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
+                    }
+                    libraryViewModel.tracks.value.firstOrNull { it.id == prevId }?.let { prevTrack ->
+                        ScrobbleQueueEngine.enqueueIfQualified(prevTrack, playedMs)
+                    }
                 }
-                libraryViewModel.tracks.value.firstOrNull { it.id == prevId }?.let { prevTrack ->
-                    ScrobbleQueueEngine.enqueueIfQualified(prevTrack, playedMs)
+                lastTrackedId = startedTrackId
+                lastTrackedPosMs = 0L
+                val startedTrack = libraryViewModel.tracks.value.firstOrNull { it.id == startedTrackId }
+                lastTrackedDurMs = startedTrack?.durationMs ?: 0L
+            },
+            onListeningFlushed = { flush ->
+                val track = libraryViewModel.tracks.value.firstOrNull { it.id == flush.trackId }
+                    ?: streamTracksById[flush.trackId]
+                if (track != null) {
+                    libraryViewModel.recordListeningTime(track, flush.listenedMs)
                 }
             }
-            lastTrackedId = startedTrackId
-            lastTrackedPosMs = 0L
-            val startedTrack = libraryViewModel.tracks.value.firstOrNull { it.id == startedTrackId }
-            lastTrackedDurMs = startedTrack?.durationMs ?: 0L
-            startedTrack?.let {
-                libraryViewModel.recordTrackPlay(it)
-            }
-        }
+        )
     }
 
     val playing by controller.isPlaying.collectAsState()

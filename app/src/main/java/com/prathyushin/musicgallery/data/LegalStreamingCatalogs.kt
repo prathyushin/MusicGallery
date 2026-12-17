@@ -39,6 +39,7 @@ data class LegalCatalogTrack(
             filePath = streamUrl,
             folderName = provider,
             year = 0,
+            artworkUri = artworkUrl.takeIf { it.isNotBlank() },
             contentUri = streamUrl
         )
     }
@@ -165,12 +166,25 @@ object AudiusCatalogClient {
             runCatching {
                 val host = discoverHost()
                 val clean = InputSanitizer.sanitizeSearchQuery(query)
+                val safeLimit = limit.coerceIn(5, 40)
                 val url = if (clean.isBlank()) {
-                    "$host/v1/tracks/trending?app_name=$APP_NAME&limit=${limit.coerceIn(5, 40)}"
+                    "$host/v1/tracks/trending?app_name=$APP_NAME&limit=$safeLimit"
                 } else {
-                    "$host/v1/tracks/search?query=${urlEnc(clean)}&app_name=$APP_NAME&limit=${limit.coerceIn(5, 40)}"
+                    "$host/v1/tracks/search?query=${urlEnc(clean)}&app_name=$APP_NAME&limit=$safeLimit"
                 }
-                parseTracksJson(httpGet(url), host)
+                val primary = parseTracksJson(httpGet(url), host)
+                if (primary.isNotEmpty() || clean.isBlank() || !clean.contains(" ")) {
+                    primary
+                } else {
+                    // Fallback to primary language/genre token if multi-word query had no exact hits
+                    val firstWord = clean.substringBefore(" ").trim()
+                    if (firstWord.length >= 3) {
+                        val fallbackUrl = "$host/v1/tracks/search?query=${urlEnc(firstWord)}&app_name=$APP_NAME&limit=$safeLimit"
+                        parseTracksJson(httpGet(fallbackUrl), host)
+                    } else {
+                        primary
+                    }
+                }
             }
         }
 
@@ -208,6 +222,88 @@ object AudiusCatalogClient {
                         artworkUrl = art,
                         licenseBadge = if (o.optBoolean("is_downloadable", false)) "Audius CC" else "Audius Stream",
                         downloadAllowed = o.optBoolean("is_downloadable", false)
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Multi-language & genre live music radio directory adapter (zero API key, powered by Radio Browser).
+ * Supports Indian languages (Malayalam, Hindi, Tamil, Telugu, Kannada, Punjabi) and global genres
+ * (English, Hip Hop, Jazz, Pop, Rock, Classical).
+ */
+object RadioMusicCatalogClient {
+    private val MIRRORS = listOf(
+        "https://de1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info"
+    )
+
+    suspend fun searchMusicStations(query: String, limit: Int = 24): Result<List<LegalCatalogTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val clean = InputSanitizer.sanitizeSearchQuery(query).lowercase().trim()
+                val safeLimit = limit.coerceIn(5, 40)
+                val tag = clean.ifBlank { "pop" }
+                val paths = if (clean.isBlank()) {
+                    listOf("/json/stations/topvote/$safeLimit?hidebroken=true")
+                } else {
+                    listOf(
+                        "/json/stations/bytag/${urlEnc(tag)}?hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit",
+                        "/json/stations/search?name=${urlEnc(clean)}&hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit"
+                    )
+                }
+                var lastErr: Throwable? = null
+                for (path in paths) {
+                    for (mirror in MIRRORS.shuffled()) {
+                        try {
+                            val raw = httpGet("$mirror$path")
+                            val parsed = parseStationsAsCatalogTracks(raw)
+                            if (parsed.isNotEmpty()) return@runCatching parsed
+                        } catch (t: Throwable) {
+                            lastErr = t
+                        }
+                    }
+                }
+                if (lastErr != null) throw lastErr
+                emptyList()
+            }
+        }
+
+    internal fun parseStationsAsCatalogTracks(rawJson: String): List<LegalCatalogTrack> {
+        val arr = JSONArray(rawJson)
+        val seen = HashSet<String>()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val streamUrl = o.optString("url_resolved").ifBlank { o.optString("url") }.trim()
+                val name = o.optString("name").trim()
+                if (streamUrl.isEmpty() || name.isEmpty()) continue
+                if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) continue
+                if (!seen.add(streamUrl)) continue
+                val uuid = o.optString("stationuuid").ifBlank { streamUrl.hashCode().toString() }
+                val country = o.optString("country").trim()
+                val bitrate = o.optInt("bitrate", 0)
+                val tags = o.optString("tags").trim()
+                val subtitle = buildList {
+                    if (country.isNotBlank()) add(country)
+                    if (bitrate > 0) add("${bitrate} kbps")
+                    if (tags.isNotBlank()) add(tags.split(",").take(2).joinToString(" · ") { it.trim() })
+                }.joinToString(" · ").ifBlank { "Live Music Radio" }
+                add(
+                    LegalCatalogTrack(
+                        id = uuid,
+                        provider = "Live Radio",
+                        title = name,
+                        artist = subtitle,
+                        album = "Live Radio",
+                        durationMs = 0L,
+                        streamUrl = streamUrl,
+                        artworkUrl = o.optString("favicon").trim(),
+                        licenseBadge = if (bitrate > 0) "LIVE · ${bitrate}k" else "LIVE RADIO",
+                        downloadAllowed = false
                     )
                 )
             }

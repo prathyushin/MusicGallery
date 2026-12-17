@@ -242,11 +242,16 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun recordTrackPlay(track: Track) {
+    fun recordListeningTime(track: Track, listenedMs: Long) {
+        if (listenedMs < com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_LOGGABLE_MS) return
         viewModelScope.launch(Dispatchers.IO) {
-            db.recordPlay(track)
+            db.recordPlay(track, listenedMs)
             refreshUserData(_tracks.value)
         }
+    }
+
+    fun recordTrackPlay(track: Track) {
+        recordListeningTime(track, track.durationMs)
     }
 
     fun recordRadioEvent(mediaStoreTrackId: Long, eventType: RadioEventType, msPlayed: Long) {

@@ -38,8 +38,10 @@ enum class ShuffleMode {
 
 class PlaybackController(
     context: Context,
-    private val onTrackStarted: (Long) -> Unit = {}
+    private val onTrackStarted: (Long) -> Unit = {},
+    private val onListeningFlushed: (ListeningFlush) -> Unit = {}
 ) {
+    private val listeningTracker = ListeningTimeTracker()
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -115,6 +117,10 @@ class PlaybackController(
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            val activeId = controller?.currentMediaItem?.mediaId?.toLongOrNull()
+            val activeDur = controller?.duration?.takeIf { it > 0L } ?: _durationMs.value
+            val now = android.os.SystemClock.elapsedRealtime()
+            listeningTracker.onPlaybackStateChanged(activeId, activeDur, isPlaying, now)?.let(onListeningFlushed)
             if (isPlaying) startPositionTicker() else stopPositionTicker()
             syncSnapshot()
         }
@@ -138,7 +144,12 @@ class PlaybackController(
                 }
             }
             syncSnapshot()
-            mediaItem?.mediaId?.toLongOrNull()?.let(onTrackStarted)
+            val nextId = mediaItem?.mediaId?.toLongOrNull()
+            val nextDur = controller?.duration?.takeIf { it > 0L } ?: 0L
+            val isCurrentlyPlaying = controller?.isPlaying == true
+            val now = android.os.SystemClock.elapsedRealtime()
+            listeningTracker.onPlaybackStateChanged(nextId, nextDur, isCurrentlyPlaying, now)?.let(onListeningFlushed)
+            nextId?.let(onTrackStarted)
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -184,10 +195,15 @@ class PlaybackController(
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             while (isActive && !released) {
+                listeningTracker.onTick(android.os.SystemClock.elapsedRealtime())
                 syncSnapshot()
                 delay(250L)
             }
         }
+    }
+
+    fun flushListeningTime() {
+        listeningTracker.flush(android.os.SystemClock.elapsedRealtime())?.let(onListeningFlushed)
     }
 
     private fun stopPositionTicker() {
@@ -303,7 +319,6 @@ class PlaybackController(
                 syncQueue()
                 syncSnapshot()
             }
-            onTrackStarted(target.id)
         }
     }
 
@@ -610,6 +625,7 @@ class PlaybackController(
 
     fun release() {
         if (released) return
+        flushListeningTime()
         released = true
         stopPositionTicker()
         cancelSleepTimer()

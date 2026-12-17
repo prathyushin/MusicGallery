@@ -292,11 +292,15 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         )
     }
 
-    fun recordPlay(track: Track) {
+    fun recordPlay(track: Track, listenedMs: Long = track.durationMs) {
+        val safeListenedMs = listenedMs.coerceAtLeast(0L)
+        if (safeListenedMs < com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_LOGGABLE_MS) {
+            return
+        }
         val values = ContentValues().apply {
             put("track_id", track.id)
             put("artist", track.artist)
-            put("duration_ms", track.durationMs.coerceAtLeast(0L))
+            put("duration_ms", safeListenedMs)
             put("played_at", System.currentTimeMillis())
         }
         writableDatabase.insert("play_events", null, values)
@@ -342,13 +346,15 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
             while (cursor.moveToNext()) {
                 val trackId = cursor.getLong(0)
                 val artist = cursor.getString(1)
-                val duration = cursor.getLong(2)
-                tracksPlayed++
+                val duration = cursor.getLong(2).coerceAtLeast(0L)
                 totalDurationMs += duration
-                if (artist.isNotBlank() && artist != "Unknown artist") {
-                    artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+                if (duration >= com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_PLAY_COUNT_MS) {
+                    tracksPlayed++
+                    if (artist.isNotBlank() && artist != "Unknown artist") {
+                        artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+                    }
+                    trackCounts[trackId] = (trackCounts[trackId] ?: 0) + 1
                 }
-                trackCounts[trackId] = (trackCounts[trackId] ?: 0) + 1
             }
         }
 

@@ -23,6 +23,9 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import android.util.Log
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -129,17 +132,22 @@ class MusicPlaybackService : MediaLibraryService() {
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
 
+        val upstreamFactory = DefaultDataSource.Factory(applicationContext, httpFactory)
         val resolvingFactory = ResolvingDataSource.Factory(
-            httpFactory,
+            upstreamFactory,
             MgStreamUriResolver(applicationContext)
         )
-        val cachedFactory = DualAudioCacheManager.buildPlaybackCacheDataSourceFactory(
+        val cachedStreamFactory = DualAudioCacheManager.buildPlaybackCacheDataSourceFactory(
             applicationContext,
             resolvingFactory
         )
+        val routingDataSourceFactory = LocalAndStreamDataSourceFactory(
+            context = applicationContext,
+            remoteFactory = cachedStreamFactory
+        )
 
         val player = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cachedFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(routingDataSourceFactory))
             .build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -191,8 +199,19 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) scheduleCrossfadeMonitor() else stopCrossfadeMonitor()
+                if (isPlaying) {
+                    if (effectsEngine.state.crossfadeSeconds <= 0) {
+                        player.volume = targetTrackVolume.coerceIn(0.45f, 1.0f)
+                    }
+                    scheduleCrossfadeMonitor()
+                } else {
+                    stopCrossfadeMonitor()
+                }
                 updateHomeWidgets()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.e("MusicPlaybackService", "Playback error (${error.errorCodeName}): ${error.message}", error)
             }
         })
 
