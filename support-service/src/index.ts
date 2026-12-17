@@ -4,7 +4,9 @@ interface Env {
   REPORT_LIMITER: { limit(input: { key: string }): Promise<{ success: boolean }> };
   ADMIN_LIMITER: { limit(input: { key: string }): Promise<{ success: boolean }> };
   ADMIN_PASSWORD: string;
-  SESSION_SECRET: string;\n  TELEGRAM_BOT_TOKEN?: string;\n  TELEGRAM_CHAT_ID?: string;
+  SESSION_SECRET: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
 }
 
 type ReportStatus = "NEW" | "INVESTIGATING" | "FIXED" | "WONT_FIX" | "DUPLICATE";
@@ -130,7 +132,7 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
       "Category: " + category,
       "App: " + (appVersion ?? "Unknown"),
       message.slice(0, 350)
-    ].join("\\n");
+    ].join("\n");
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
