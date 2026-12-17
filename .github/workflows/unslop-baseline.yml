@@ -1,0 +1,26 @@
+name: Unslop Anything — Music Gallery baseline
+
+on:
+  push:
+    branches:
+      - audit/unslop-anything-baseline-2026-12-17
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  detector:
+    name: Scan native Android source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out Music Gallery
+        uses: actions/checkout@v4
+
+      - name: Run unslop-anything detector
+        uses: erkamyaman/unslop-anything@v4.0.0
+        with:
+          path: app/src/main
+          platform: mobile
+          fail-on: critical
