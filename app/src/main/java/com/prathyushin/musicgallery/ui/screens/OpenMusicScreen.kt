@@ -635,5 +635,8 @@ fun OpenMusicScreen(
                 }
             }
         }
+        item {
+            CulturalArchivesSection(accentColor = accentColor)
+        }
     }
 }

@@ -1,12 +1,17 @@
 package com.prathyushin.musicgallery.playback
 
+import android.content.Context
 import android.media.audiofx.HapticGenerator
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
 /**
  * Native Android 12+ (API 31+) audio-coupled Music Haptics engine backed by
- * [android.media.audiofx.HapticGenerator], attached directly to ExoPlayer's audioSessionId.
- * Safely checks hardware actuator availability before enabling.
+ * [android.media.audiofx.HapticGenerator], plus Android 16 (API 36+) PWLE
+ * [VibrationEffect.BasicEnvelopeBuilder] perceptual beat pulses with automatic
+ * fallback for earlier Android versions.
  */
 class MusicHapticsEngine {
     private var generator: HapticGenerator? = null
@@ -36,6 +41,43 @@ class MusicHapticsEngine {
         applyEnabled(enable)
     }
 
+    /**
+     * Emits a hardware-agnostic perceptual beat pulse using Android 16's PWLE
+     * `VibrationEffect.BasicEnvelopeBuilder` on API 36+, falling back cleanly
+     * to a crisp `createOneShot` pulse on API 28–35.
+     */
+    fun pulseBeatEnvelope(context: Context, intensity: Float, sharpness: Float = 0.45f) {
+        if (!enabled) return
+        val amp = intensity.coerceIn(0.08f, 1.0f)
+        val sharp = sharpness.coerceIn(0.0f, 1.0f)
+        val vibrator = resolveVibrator(context) ?: return
+        if (!vibrator.hasVibrator()) return
+
+        val effect: VibrationEffect = if (Build.VERSION.SDK_INT >= 36) {
+            runCatching {
+                VibrationEffect.BasicEnvelopeBuilder()
+                    .setInitialSharpness(sharp)
+                    .addControlPoint(amp, sharp, 28L)
+                    .addControlPoint(0.0f, (sharp * 0.4f).coerceIn(0f, 1f), 44L)
+                    .build()
+            }.getOrElse {
+                VibrationEffect.createOneShot(32L, (amp * 255f).toInt().coerceIn(24, 255))
+            }
+        } else {
+            VibrationEffect.createOneShot(32L, (amp * 255f).toInt().coerceIn(24, 255))
+        }
+        runCatching { vibrator.vibrate(effect) }
+    }
+
+    private fun resolveVibrator(context: Context): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
     private fun applyEnabled(enable: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
@@ -57,5 +99,7 @@ class MusicHapticsEngine {
             return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 runCatching { HapticGenerator.isAvailable() }.getOrDefault(false)
         }
+
+        fun isPwleSupported(): Boolean = Build.VERSION.SDK_INT >= 36
     }
 }

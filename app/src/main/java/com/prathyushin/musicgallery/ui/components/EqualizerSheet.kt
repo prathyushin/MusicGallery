@@ -18,6 +18,14 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.prathyushin.musicgallery.playback.AutoEqEngine
+import com.prathyushin.musicgallery.playback.BitPerfectUsbDacEngine
+import kotlinx.coroutines.launch
 import com.prathyushin.musicgallery.playback.AmbientSoundMode
 import com.prathyushin.musicgallery.playback.AmbientSoundscapeEngine
 import androidx.compose.material3.Text
@@ -208,6 +216,84 @@ fun EqualizerSheetContent(
                     valueRange = 0.05f..1.0f,
                     colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
                 )
+            }
+        }
+
+        val eqContext = LocalContext.current
+        val eqScope = rememberCoroutineScope()
+        val dacEngine = remember(eqContext) { BitPerfectUsbDacEngine(eqContext) }
+        val dacState by dacEngine.state.collectAsState()
+        val routeInfo = remember(eqContext) { AutoEqEngine.activeRouteKey(eqContext) }
+        var selectedAutoEqId by remember(routeInfo.first) {
+            mutableStateOf(AutoEqEngine.getBoundProfileId(eqContext, routeInfo.first) ?: "flat_reference")
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Bit-Perfect USB DAC Bypass",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    Text(
+                        text = dacState.statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = dacState.bitPerfectEnabled,
+                    enabled = dacState.usbDacConnected && dacState.isApiSupported,
+                    onCheckedChange = { wantBitPerfect ->
+                        val next = dacEngine.setBitPerfectEnabled(wantBitPerfect)
+                        if (next.bitPerfectEnabled) {
+                            onToggleEnabled(false)
+                        }
+                    }
+                )
+            }
+
+            Text(
+                text = "AutoEq Headphone Correction · ${routeInfo.second}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = LiquidColors.TextPrimary
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AutoEqEngine.BUILT_IN_CATALOG.forEach { entry ->
+                    FilterChip(
+                        selected = selectedAutoEqId == entry.id,
+                        enabled = !dacState.bitPerfectEnabled,
+                        onClick = {
+                            selectedAutoEqId = entry.id
+                            AutoEqEngine.bindProfileToRoute(eqContext, routeInfo.first, entry.id)
+                            eqScope.launch {
+                                val profile = AutoEqEngine.fetchRemoteProfile(entry)
+                                val freqs = bandLabels.map { it.centerFreqHz }
+                                val mbs = AutoEqEngine.projectToHardwareBandsMb(
+                                    profile = profile,
+                                    centerFreqsHz = freqs,
+                                    minMb = state.minBandLevelMb,
+                                    maxMb = state.maxBandLevelMb
+                                )
+                                if (!state.enabled && entry.id != "flat_reference") {
+                                    onToggleEnabled(true)
+                                }
+                                bandLabels.forEachIndexed { idx, band ->
+                                    onBandLevelChange(band.index, mbs.getOrElse(idx) { 0 })
+                                }
+                            }
+                        },
+                        label = { Text(entry.name) }
+                    )
+                }
             }
         }
 

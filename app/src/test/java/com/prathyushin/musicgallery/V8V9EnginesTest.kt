@@ -72,10 +72,12 @@ class V8V9EnginesTest {
     @Test
     fun auracastGeneratesSpecCompliantQrAndNfcPayloads() {
         val qr = AuracastBroadcastManager.buildAuracastQrPayload("Monsoon Lounge", "12345678")
-        assertTrue(qr.startsWith("BLUETOOTH:P:1;T:0;"))
-        assertTrue(qr.contains("BN:Monsoon Lounge"))
-        assertTrue(qr.contains("BC:12345678"))
+        assertTrue(qr.startsWith("BLUETOOTH:UUID:184F;"))
+        assertTrue(qr.contains("HQ:1;"))
         assertTrue(qr.endsWith(";;"))
+        val parsed = AuracastBroadcastManager.parseBauUri(qr)
+        assertEquals("Monsoon Lounge", parsed?.broadcastName)
+        assertEquals("12345678", parsed?.broadcastCode)
 
         val nfc = AuracastBroadcastManager.buildNfcJoinUri("Monsoon Lounge", "12345678")
         assertTrue(nfc.startsWith("musicgallery://auracast?name="))

@@ -32,8 +32,8 @@ data class SpatialAudioState(
 )
 
 /**
- * Integrates Android Spatializer (API 32+) and real-time head/device orientation tracking
- * to drive both multi-channel spatial playback awareness and the 3D Liquid Glass Soundstage.
+ * Integrates Android Spatializer (API 32+), live Head-Tracker availability listeners (API 33+),
+ * and real-time orientation tracking to drive multi-channel spatial awareness and the 3D Soundstage.
  */
 class SpatialAudioEngine(context: Context) {
     private val appContext = context.applicationContext
@@ -45,6 +45,38 @@ class SpatialAudioEngine(context: Context) {
 
     private var baselineYaw: Float? = null
     private var sensorListener: SensorEventListener? = null
+    private var spatializerStateListener: Any? = null
+    private var headTrackerListener: Any? = null
+
+    init {
+        registerSpatializerListeners()
+    }
+
+    private fun registerSpatializerListeners() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2 || audioManager == null) return
+        runCatching {
+            val sp = audioManager?.spatializer ?: return
+            val executor = appContext.mainExecutor
+            val stateCb = object : Spatializer.OnSpatializerStateChangedListener {
+                override fun onSpatializerEnabledChanged(spat: Spatializer, enabled: Boolean) {
+                    _state.value = _state.value.copy(isSpatializerEnabled = enabled)
+                }
+                override fun onSpatializerAvailableChanged(spat: Spatializer, available: Boolean) {
+                    _state.value = _state.value.copy(isSpatializerAvailable = available)
+                }
+            }
+            spatializerStateListener = stateCb
+            sp.addOnSpatializerStateChangedListener(executor, stateCb)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val htCb = Spatializer.OnHeadTrackerAvailableListener { _, available ->
+                    _state.value = _state.value.copy(isHeadTrackerAvailable = available)
+                }
+                headTrackerListener = htCb
+                sp.addOnHeadTrackerAvailableListener(executor, htCb)
+            }
+        }
+    }
 
     private fun readInitialState(): SpatialAudioState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2 || audioManager == null) {
@@ -124,6 +156,25 @@ class SpatialAudioEngine(context: Context) {
         sensorListener?.let { sensorManager?.unregisterListener(it) }
         sensorListener = null
         baselineYaw = null
+    }
+
+    fun release() {
+        stopOrientationTracking()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2 && audioManager != null) {
+            runCatching {
+                val sp = audioManager?.spatializer ?: return
+                (spatializerStateListener as? Spatializer.OnSpatializerStateChangedListener)?.let {
+                    sp.removeOnSpatializerStateChangedListener(it)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    (headTrackerListener as? Spatializer.OnHeadTrackerAvailableListener)?.let {
+                        sp.removeOnHeadTrackerAvailableListener(it)
+                    }
+                }
+            }
+        }
+        spatializerStateListener = null
+        headTrackerListener = null
     }
 
     companion object {
