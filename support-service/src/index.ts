@@ -74,11 +74,11 @@ function adminCookie(value: string, maxAge: number): string {
 
 function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("Origin");
-  return !origin || origin === new URL(request.url).origin;
+  return origin === new URL(request.url).origin;
 }
 
 async function adminRequired(request: Request, env: Env): Promise<boolean> {
-  return validSession(request, env.SESSION_SECRET);
+  return Boolean(env.SESSION_SECRET && await validSession(request, env.SESSION_SECRET));
 }
 
 async function handleSubmit(request: Request, env: Env): Promise<Response> {
@@ -144,6 +144,9 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleAdminLogin(request: Request, env: Env): Promise<Response> {
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32 || !env.ADMIN_PASSWORD) {
+    return json({ error: "Admin authentication is not configured." }, 503);
+  }
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const limit = await env.ADMIN_LIMITER.limit({ key: ip });
   if (!limit.success) return json({ error: "Too many login attempts. Try again later." }, 429);
