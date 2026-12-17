@@ -4,7 +4,7 @@ interface Env {
   REPORT_LIMITER: { limit(input: { key: string }): Promise<{ success: boolean }> };
   ADMIN_LIMITER: { limit(input: { key: string }): Promise<{ success: boolean }> };
   ADMIN_PASSWORD: string;
-  SESSION_SECRET: string;
+  SESSION_SECRET: string;\n  TELEGRAM_BOT_TOKEN?: string;\n  TELEGRAM_CHAT_ID?: string;
 }
 
 type ReportStatus = "NEW" | "INVESTIGATING" | "FIXED" | "WONT_FIX" | "DUPLICATE";
@@ -121,6 +121,22 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
     `INSERT INTO reports (id, category, message, contact, app_version, build_number, android_version, android_api, device_model, diagnostics_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(id, category, message, contact, appVersion, buildNumber, androidVersion, androidApi, deviceModel, diagnosticsJson).run();
+
+  // Optional private alert: only a short report preview is sent; contact and diagnostics are never forwarded.
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+    const alertText = [
+      "Music Gallery · New report",
+      "ID: " + id,
+      "Category: " + category,
+      "App: " + (appVersion ?? "Unknown"),
+      message.slice(0, 350)
+    ].join("\\n");
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: alertText })
+    }).catch(() => undefined);
+  }
 
   return json({ ok: true, reportId: id, message: "Your report was received. Thank you for helping improve Music Gallery." }, 201);
 }
