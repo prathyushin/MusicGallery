@@ -84,11 +84,11 @@ async function handleSubmit(request: Request, env: Env): Promise<Response> {
   const limit = await env.REPORT_LIMITER.limit({ key: ip });
   if (!limit.success) return json({ error: "Too many reports. Please try again later." }, 429);
 
-  const length = Number(request.headers.get("Content-Length") ?? "0");
-  if (length > 20_000) return json({ error: "Report is too large." }, 413);
+  const rawBody = await request.text();
+  if (encoder.encode(rawBody).length > 20_000) return json({ error: "Report is too large." }, 413);
 
   let input: Record<string, unknown>;
-  try { input = await request.json() as Record<string, unknown>; }
+  try { input = JSON.parse(rawBody) as Record<string, unknown>; }
   catch { return json({ error: "Invalid JSON." }, 400); }
 
   if (input.website && String(input.website).trim()) return json({ error: "Invalid submission." }, 400);
