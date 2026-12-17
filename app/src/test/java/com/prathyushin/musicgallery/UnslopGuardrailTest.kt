@@ -90,4 +90,12 @@ class UnslopGuardrailTest {
         assertTrue(content.contains("AlertDialog"))
         assertTrue(content.contains("audioSpecLabel"))
     }
+
+    @Test
+    fun zeroPersonalGmailAddressesInAppSource() {
+        val hits = mainKotlinFiles().filter { file ->
+            file.readText().contains("@gmail.com", ignoreCase = true)
+        }.map { it.name }
+        assertTrue("Never hardcode personal Gmail addresses in app source: $hits", hits.isEmpty())
+    }
 }

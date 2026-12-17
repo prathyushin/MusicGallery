@@ -1873,27 +1873,20 @@ private fun FeedbackSettingsPage(
                         .clip(RoundedCornerShape(18.dp))
                         .background(accentColor)
                         .clickable {
-                            val intent = FeedbackReportHelper.buildEmailIntent(
+                            val uri = FeedbackReportHelper.buildGitHubIssueUri(
                                 category = category,
                                 userMessage = message,
                                 includeDiagnostics = includeDiagnostics,
                                 customization = customization,
                                 lastCrash = lastCrash
                             )
-                            val opened = runCatching { context.startActivity(intent) }.isSuccess
-                            if (!opened) {
-                                Toast.makeText(
-                                    context,
-                                    "No email app found — try GitHub Issue below",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                         }
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Send via Email",
+                        text = "Submit on GitHub Issues",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = onAccent
                     )
@@ -1903,14 +1896,14 @@ private fun FeedbackSettingsPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val uri = FeedbackReportHelper.buildGitHubIssueUri(
+                            val intent = FeedbackReportHelper.buildShareReportIntent(
                                 category = category,
                                 userMessage = message,
                                 includeDiagnostics = includeDiagnostics,
                                 customization = customization,
                                 lastCrash = lastCrash
                             )
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                            runCatching { context.startActivity(intent) }
                         },
                     shape = RoundedCornerShape(18.dp)
                 ) {
@@ -1919,7 +1912,36 @@ private fun FeedbackSettingsPage(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Open Pre-Filled GitHub Issue",
+                            text = "Share Diagnostic Report",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextPrimary
+                        )
+                    }
+                }
+
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val body = FeedbackReportHelper.buildReportBody(
+                                category = category,
+                                userMessage = message,
+                                includeDiagnostics = includeDiagnostics,
+                                customization = customization,
+                                lastCrash = lastCrash
+                            )
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Music Gallery Report", body))
+                            Toast.makeText(context, "Report copied to clipboard", Toast.LENGTH_SHORT).show()
+                        },
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Copy Report Text",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = LiquidColors.TextPrimary
                         )

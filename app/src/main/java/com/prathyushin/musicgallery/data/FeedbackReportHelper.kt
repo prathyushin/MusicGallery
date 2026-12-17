@@ -22,10 +22,10 @@ enum class FeedbackCategory(val label: String, val githubLabel: String) {
 /**
  * Zero-popup, privacy-first crash capture & feedback dispatcher.
  * Silently records the most recent uncaught crash locally (never auto-uploaded)
- * and builds pre-filled Email or GitHub Issue reports when the user chooses to send feedback.
+ * and builds pre-filled GitHub Issue, Share Sheet, or clipboard reports when the user chooses
+ * to send feedback — never exposing any personal email address in the app.
  */
 object FeedbackReportHelper {
-    const val SUPPORT_EMAIL = "prathyush0321@gmail.com"
     const val GITHUB_ISSUES_URL = "https://github.com/prathyushin/MusicGallery/issues/new"
 
     private const val PREFS_NAME = "mg_crash_store"
@@ -100,7 +100,7 @@ object FeedbackReportHelper {
         return sb.toString().trim()
     }
 
-    fun buildEmailIntent(
+    fun buildShareReportIntent(
         category: FeedbackCategory,
         userMessage: String,
         includeDiagnostics: Boolean,
@@ -109,10 +109,12 @@ object FeedbackReportHelper {
     ): Intent {
         val subject = "[Music Gallery v${AppVersion.NAME}] ${category.label}"
         val body = buildReportBody(category, userMessage, includeDiagnostics, customization, lastCrash)
-        val uri = Uri.parse(
-            "mailto:$SUPPORT_EMAIL?subject=${encode(subject)}&body=${encode(body)}"
-        )
-        return Intent(Intent.ACTION_SENDTO, uri)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        return Intent.createChooser(sendIntent, "Share diagnostic report")
     }
 
     fun buildGitHubIssueUri(
