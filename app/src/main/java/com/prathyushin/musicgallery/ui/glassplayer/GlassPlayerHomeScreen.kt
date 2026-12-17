@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,8 +82,18 @@ fun GlassPlayerHomeScreen(
     onPlayTracks: (List<Track>, Int) -> Unit,
     onShuffleAll: () -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
+    onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val homeListState = rememberLazyListState()
+    val shouldCollapse by remember {
+        derivedStateOf {
+            homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 220
+        }
+    }
+    LaunchedEffect(shouldCollapse) {
+        onScrollCollapseChange(shouldCollapse)
+    }
     val typeTokens = LocalMusicGalleryType.current
     val isLight = LiquidColors.isLightMode
     val primaryText = if (isLight) Color(0xFF0A0A0D) else Color.White
@@ -103,6 +116,7 @@ fun GlassPlayerHomeScreen(
     }
 
     LazyColumn(
+        state = homeListState,
         modifier = modifier
             .fillMaxSize()
             .background(GlassPlayerTokens.backgroundColor()),

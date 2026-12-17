@@ -1,0 +1,696 @@
+package com.prathyushin.musicgallery.ui.glassplayer
+
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.ui.components.ArtworkPalette
+import com.prathyushin.musicgallery.ui.components.ArtworkRepository
+import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.ui.screens.CollectionDetail
+import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
+
+/**
+ * Computes an atmospheric album surface field and legible foreground colors
+ * derived from the album artwork palette.
+ */
+data class AlbumImmersionPalette(
+    val canvasColor: Color,
+    val playPillColor: Color,
+    val playPillTextColor: Color,
+    val primaryText: Color,
+    val secondaryText: Color,
+    val glassFill: Color,
+    val glassBorder: Color,
+    val dividerColor: Color
+)
+
+fun deriveAlbumImmersionPalette(palette: ArtworkPalette, fallbackAccent: Color): AlbumImmersionPalette {
+    // Rich, deep atmospheric color field melted from the artwork's secondary & primary swatches
+    val base = lerp(palette.secondaryGlow, palette.primaryGlow, 0.28f)
+    val canvas = lerp(base, Color(0xFF0A0A0D), 0.42f)
+    val isBrightSurface = canvas.luminance() > 0.42f
+
+    val playPill = lerp(palette.accent, if (isBrightSurface) Color(0xFF2B3530) else Color.White, 0.24f)
+        .copy(alpha = 0.86f)
+    val playPillText = if (playPill.luminance() > 0.48f) Color(0xFF101216) else Color.White
+
+    return AlbumImmersionPalette(
+        canvasColor = canvas,
+        playPillColor = playPill,
+        playPillTextColor = playPillText,
+        primaryText = if (isBrightSurface) Color(0xFF101216) else Color.White,
+        secondaryText = if (isBrightSurface) Color(0xB3101216) else Color(0xB3FFFFFF),
+        glassFill = if (isBrightSurface) Color(0x1F000000) else Color(0x24FFFFFF),
+        glassBorder = if (isBrightSurface) Color(0x28000000) else Color(0x30FFFFFF),
+        dividerColor = if (isBrightSurface) Color(0x18000000) else Color(0x1EFFFFFF)
+    )
+}
+
+fun formatCollectionMetaLine(tracks: List<Track>, kindLabel: String = "ALBUM"): String {
+    val count = tracks.size
+    val songWord = if (count == 1) "SONG" else "SONGS"
+    val totalMin = (tracks.sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L).coerceAtLeast(1L)
+    val durationText = if (totalMin >= 60L) {
+        val hrs = totalMin / 60L
+        val rem = totalMin % 60L
+        if (rem == 0L) "$hrs HR" else "$hrs HR $rem MIN"
+    } else {
+        "$totalMin MIN"
+    }
+    return "$kindLabel · $count $songWord · $durationText"
+}
+
+/**
+ * Full-bleed Album & Playlist Immersion Detail Screen.
+ * Edge-to-edge album artwork dissolves seamlessly into an artwork-extracted color field
+ * carrying all the way behind the tracklist, with centered editorial title lockup,
+ * wide Play pill + 4 circular glass actions, tracked metadata line, animated live
+ * equalizer bars on the playing track, and scroll-collapse signaling.
+ */
+@Composable
+fun GlassPlayerCollectionDetailScreen(
+    detail: CollectionDetail,
+    currentTrackId: Long?,
+    favorites: Set<Long>,
+    accentColor: Color,
+    isPinned: Boolean = false,
+    onTogglePin: () -> Unit = {},
+    onExportM3u8: (() -> Unit)? = null,
+    isExcludedFromTaste: Boolean = false,
+    onToggleExcludeFromTaste: (() -> Unit)? = null,
+    onSmartReorder: (() -> Unit)? = null,
+    onBack: () -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
+    onStartRadio: (Track) -> Unit = {},
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onInspectTrack: (Track) -> Unit = {},
+    onScrollCollapseChange: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val typeTokens = LocalMusicGalleryType.current
+    val listState = rememberLazyListState()
+    val coverTrack = detail.tracks.firstOrNull()
+
+    var coverBitmap by remember(coverTrack?.albumId, coverTrack?.id) { mutableStateOf<Bitmap?>(null) }
+    var extractedPalette by remember(coverTrack?.albumId, coverTrack?.id) {
+        mutableStateOf(
+            ArtworkPalette(
+                primaryGlow = accentColor,
+                secondaryGlow = lerp(accentColor, Color(0xFF14161A), 0.65f),
+                accent = accentColor
+            )
+        )
+    }
+
+    LaunchedEffect(coverTrack?.id, coverTrack?.albumId) {
+        if (coverTrack != null) {
+            coverBitmap = ArtworkRepository.loadBitmap(context, coverTrack, 768)
+            extractedPalette = ArtworkRepository.extractPalette(context, coverTrack)
+        }
+    }
+
+    val rawTheme = remember(extractedPalette, accentColor) {
+        deriveAlbumImmersionPalette(extractedPalette, accentColor)
+    }
+    val canvasColor by animateColorAsState(rawTheme.canvasColor, tween(450), label = "albumCanvas")
+    val playPillColor by animateColorAsState(rawTheme.playPillColor, tween(450), label = "albumPlayPill")
+
+    val shouldCollapseChrome by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 220
+        }
+    }
+    LaunchedEffect(shouldCollapseChrome) {
+        onScrollCollapseChange(shouldCollapseChrome)
+    }
+
+    var showHeaderMenu by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(canvasColor)
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 176.dp)
+        ) {
+            // 1. Full-Bleed Edge-to-Edge Artwork + Seamless Color-Field Melt + Editorial Lockup
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(455.dp)
+                ) {
+                    // Edge-to-edge cover image
+                    if (coverBitmap != null) {
+                        Image(
+                            bitmap = coverBitmap!!.asImageBitmap(),
+                            contentDescription = detail.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(390.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(390.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            lerp(canvasColor, accentColor, 0.35f),
+                                            canvasColor
+                                        )
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = rawTheme.primaryText.copy(alpha = 0.25f),
+                                modifier = Modifier.size(88.dp)
+                            )
+                        }
+                    }
+
+                    // Top subtle readability gradient for status bar & floating glass buttons
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent)
+                                )
+                            )
+                    )
+
+                    // Seamless artwork-to-color-field melt gradient
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Transparent,
+                                        0.38f to Color.Transparent,
+                                        0.64f to canvasColor.copy(alpha = 0.72f),
+                                        0.82f to canvasColor.copy(alpha = 0.96f),
+                                        1.0f to canvasColor
+                                    )
+                                )
+                            )
+                    )
+
+                    // Centered Editorial Title, Artist, 5-Control Action Strip & Metadata Line
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = detail.title,
+                            style = typeTokens.displayHero.copy(
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 33.sp,
+                                letterSpacing = (-0.4).sp
+                            ),
+                            color = rawTheme.primaryText,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (detail.subtitle.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = detail.subtitle.uppercase(),
+                                style = typeTokens.audioSpecLabel.copy(
+                                    fontSize = 11.5.sp,
+                                    letterSpacing = 1.6.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = rawTheme.secondaryText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+
+                        // Iconic 5-Control Action Strip: Wide Play Pill + 4 Circular Glass Buttons
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .height(42.dp)
+                                    .clip(CircleShape)
+                                    .background(playPillColor)
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                    .tactilePress(pressedScale = 0.94f) {
+                                        if (detail.tracks.isNotEmpty()) onPlayTracks(detail.tracks, 0)
+                                    },
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play all",
+                                    tint = rawTheme.playPillTextColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Play",
+                                    style = typeTokens.buttonLabel.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = rawTheme.playPillTextColor
+                                )
+                            }
+
+                            ImmersionCircleAction(
+                                icon = Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle album",
+                                fill = rawTheme.glassFill,
+                                border = rawTheme.glassBorder,
+                                tint = rawTheme.primaryText,
+                                onClick = {
+                                    if (detail.tracks.isNotEmpty()) onPlayTracks(detail.tracks.shuffled(), 0)
+                                }
+                            )
+
+                            ImmersionCircleAction(
+                                icon = Icons.Rounded.PushPin,
+                                contentDescription = if (isPinned) "Unpin collection" else "Pin collection",
+                                fill = if (isPinned) playPillColor.copy(alpha = 0.45f) else rawTheme.glassFill,
+                                border = if (isPinned) playPillColor else rawTheme.glassBorder,
+                                tint = rawTheme.primaryText,
+                                onClick = onTogglePin
+                            )
+
+                            ImmersionCircleAction(
+                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = "Add all to queue",
+                                fill = rawTheme.glassFill,
+                                border = rawTheme.glassBorder,
+                                tint = rawTheme.primaryText,
+                                onClick = {
+                                    detail.tracks.forEach { onAddToQueue(it) }
+                                }
+                            )
+
+                            ImmersionCircleAction(
+                                icon = if (onSmartReorder != null) Icons.Rounded.AutoAwesome else Icons.Rounded.IosShare,
+                                contentDescription = if (onSmartReorder != null) "Smart reorder" else "Export playlist",
+                                fill = rawTheme.glassFill,
+                                border = rawTheme.glassBorder,
+                                tint = rawTheme.primaryText,
+                                onClick = {
+                                    onSmartReorder?.invoke() ?: onExportM3u8?.invoke()
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Tracked Metadata Line
+                        Text(
+                            text = formatCollectionMetaLine(detail.tracks),
+                            style = typeTokens.audioSpecLabel.copy(
+                                fontSize = 10.5.sp,
+                                letterSpacing = 1.3.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = rawTheme.secondaryText.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = rawTheme.dividerColor)
+                    }
+                }
+            }
+
+            // 2. Quiet Hairline Tracklist Over the Seamless Color Field
+            if (detail.tracks.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.padding(20.dp)) {
+                        EmptyLibraryState(
+                            title = "No songs in this collection",
+                            subtitle = "Add tracks or scan local audio folders to populate this view."
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(detail.tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                    val isPlayingTrack = track.id == currentTrackId
+                    val isFav = track.id in favorites
+                    var showTrackMenu by remember(track.id) { mutableStateOf(false) }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlayTracks(detail.tracks, index) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Track index OR live animated equalizer bars
+                            Box(
+                                modifier = Modifier.width(28.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (isPlayingTrack) {
+                                    LiveEqualizerBars(color = rawTheme.primaryText)
+                                } else {
+                                    Text(
+                                        text = "${index + 1}",
+                                        style = typeTokens.timerCompact.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = rawTheme.secondaryText.copy(alpha = 0.72f)
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = typeTokens.trackTitleRow.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = if (isPlayingTrack) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = rawTheme.primaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (track.artist.isNotBlank() && !track.artist.equals(detail.subtitle, ignoreCase = true)) {
+                                    Text(
+                                        text = track.artist,
+                                        style = typeTokens.artistSubtitle.copy(fontSize = 12.5.sp),
+                                        color = rawTheme.secondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Favorite heart toggle
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onToggleFavorite(track.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isFav) "Remove from favorites" else "Favorite track",
+                                    tint = if (isFav) rawTheme.primaryText else rawTheme.secondaryText.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            // Overflow menu
+                            Box {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { showTrackMenu = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreHoriz,
+                                        contentDescription = "Track options",
+                                        tint = rawTheme.secondaryText,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showTrackMenu,
+                                    onDismissRequest = { showTrackMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Play Next") },
+                                        onClick = { showTrackMenu = false; onPlayNext(track) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Add to Queue") },
+                                        onClick = { showTrackMenu = false; onAddToQueue(track) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Add to Playlist") },
+                                        onClick = { showTrackMenu = false; onAddToPlaylist(track) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Start Radio") },
+                                        onClick = { showTrackMenu = false; onStartRadio(track) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Audio Specs") },
+                                        onClick = { showTrackMenu = false; onInspectTrack(track) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (index < detail.tracks.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 48.dp, end = 20.dp),
+                                thickness = 0.5.dp,
+                                color = rawTheme.dividerColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Floating Circular Frosted-Glass Top Actions (Back & More)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .tactilePress(pressedScale = 0.90f, onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.36f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                        .tactilePress(pressedScale = 0.90f) { showHeaderMenu = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Collection options",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showHeaderMenu,
+                    onDismissRequest = { showHeaderMenu = false }
+                ) {
+                    if (onSmartReorder != null && detail.tracks.size > 2) {
+                        DropdownMenuItem(
+                            text = { Text("Smart Reorder by Energy") },
+                            onClick = { showHeaderMenu = false; onSmartReorder() }
+                        )
+                    }
+                    if (onExportM3u8 != null && detail.tracks.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("Export M3U8 Playlist") },
+                            onClick = { showHeaderMenu = false; onExportM3u8() }
+                        )
+                    }
+                    if (onToggleExcludeFromTaste != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(if (isExcludedFromTaste) "Include in Taste Profile" else "Exclude from Taste Profile")
+                            },
+                            onClick = { showHeaderMenu = false; onToggleExcludeFromTaste() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImmersionCircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    fill: Color,
+    border: Color,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(0.75.dp, border, CircleShape)
+            .tactilePress(pressedScale = 0.90f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
+private fun LiveEqualizerBars(color: Color) {
+    val transition = rememberInfiniteTransition(label = "eqBars")
+    val b1 by transition.animateFloat(
+        initialValue = 0.3f, targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq1"
+    )
+    val b2 by transition.animateFloat(
+        initialValue = 0.9f, targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(540, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq2"
+    )
+    val b3 by transition.animateFloat(
+        initialValue = 0.45f, targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq3"
+    )
+    val b4 by transition.animateFloat(
+        initialValue = 0.8f, targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse),
+        label = "eq4"
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(14.dp)
+    ) {
+        listOf(b1, b2, b3, b4).forEach { frac ->
+            Box(
+                modifier = Modifier
+                    .width(2.2.dp)
+                    .height((14f * frac).dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(color)
+            )
+        }
+    }
+}

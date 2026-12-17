@@ -133,6 +133,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerFloatingChrome
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerMiniPlayer
 import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
 import com.prathyushin.musicgallery.ui.components.TrackInfoAndEditorSheet
@@ -454,6 +455,7 @@ fun MusicGalleryApp(
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryTab by remember { mutableStateOf(LibraryTab.SONGS) }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
+    var isBottomChromeCollapsed by remember { mutableStateOf(false) }
 
     val m3u8ExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl")
@@ -1015,25 +1017,38 @@ fun MusicGalleryApp(
                                             .navigationBarsPadding()
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
-                                        AnimatedVisibility(
-                                            visible = currentTrack != null,
-                                            enter = fadeIn() + slideInVertically { it / 2 },
-                                            exit = fadeOut() + slideOutVertically { it / 2 }
-                                        ) {
-                                            currentTrack?.let { track ->
-                                                val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
-                                                if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
-                                                    GlassPlayerMiniPlayer(
-                                                        track = track,
-                                                        playing = playing,
-                                                        progress = positionMs.toFloat() / effectiveDur.toFloat(),
-                                                        accentColor = activePalette.accent,
-                                                        onOpen = { showPlayer = true },
-                                                        onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                                        onNext = controller::next,
-                                                        onPrevious = controller::previous
-                                                    )
-                                                } else {
+                                        if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+                                            val effectiveDur = currentTrack?.let { t ->
+                                                if (durationMs > 0L) durationMs else t.durationMs.coerceAtLeast(1L)
+                                            } ?: 1L
+                                            GlassPlayerFloatingChrome(
+                                                destination = destination,
+                                                currentTrack = currentTrack,
+                                                playing = playing,
+                                                progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                accentColor = activePalette.accent,
+                                                experienceMode = customization.experienceMode,
+                                                bottomNavConfig = customization.bottomNavConfig,
+                                                isCollapsed = isBottomChromeCollapsed,
+                                                onExpandChrome = { isBottomChromeCollapsed = false },
+                                                onDestination = { next ->
+                                                    activeDetail = null
+                                                    isBottomChromeCollapsed = false
+                                                    destination = next
+                                                },
+                                                onOpenPlayer = { showPlayer = true },
+                                                onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                                                onNext = controller::next,
+                                                onPrevious = controller::previous
+                                            )
+                                        } else {
+                                            AnimatedVisibility(
+                                                visible = currentTrack != null,
+                                                enter = fadeIn() + slideInVertically { it / 2 },
+                                                exit = fadeOut() + slideOutVertically { it / 2 }
+                                            ) {
+                                                currentTrack?.let { track ->
+                                                    val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
                                                     LiquidMiniPlayer(
                                                         track = track,
                                                         playing = playing,
@@ -1047,19 +1062,20 @@ fun MusicGalleryApp(
                                                     )
                                                 }
                                             }
+                                            Spacer(Modifier.height(8.dp))
+                                            LiquidBottomNav(
+                                                destination = destination,
+                                                accentColor = activePalette.accent,
+                                                experienceMode = customization.experienceMode,
+                                                uiDesignStyle = customization.uiDesignStyle,
+                                                bottomNavConfig = customization.bottomNavConfig,
+                                                onDestination = { next ->
+                                                    activeDetail = null
+                                                    isBottomChromeCollapsed = false
+                                                    destination = next
+                                                }
+                                            )
                                         }
-                                        Spacer(Modifier.height(8.dp))
-                                        LiquidBottomNav(
-                                            destination = destination,
-                                            accentColor = activePalette.accent,
-                                            experienceMode = customization.experienceMode,
-                                            uiDesignStyle = customization.uiDesignStyle,
-                                            bottomNavConfig = customization.bottomNavConfig,
-                                            onDestination = { next ->
-                                                activeDetail = null
-                                                destination = next
-                                            }
-                                        )
                                     }
                                 }
                             }
@@ -1091,7 +1107,11 @@ fun MusicGalleryApp(
                                         val safeName = detail.title.replace(Regex("[^A-Za-z0-9_ -]"), "_").ifBlank { "playlist" }
                                         m3u8ExportLauncher.launch("${safeName}.m3u8")
                                     },
-                                    onBack = { activeDetail = null },
+                                    onBack = {
+                                        activeDetail = null
+                                        isBottomChromeCollapsed = false
+                                    },
+                                    onScrollCollapseChange = { isBottomChromeCollapsed = it },
                                     onPlayTracks = ::playList,
                                     onToggleFavorite = libraryViewModel::toggleFavorite,
                                     onStartRadio = ::startRadioFrom,

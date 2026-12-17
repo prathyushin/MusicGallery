@@ -1,6 +1,10 @@
 package com.prathyushin.musicgallery.ui.glassplayer
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -388,6 +392,168 @@ fun GlassPlayerMiniPlayer(
                     contentDescription = "Next track",
                     tint = primaryText,
                     modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * Unified scroll-collapsing floating bottom chrome for `Glass_player`.
+ * - Expanded state: Capsule mini-player + detached circular Search pill stacked above
+ *   the gliding glass selection tab bar.
+ * - Collapsed state (when scrolled down into a tracklist or feed): Morphs into a single
+ *   compact floating row with [Left Tab Circle] + [Center Mini-Player Pill] + [Right Search Circle].
+ */
+@Composable
+fun GlassPlayerFloatingChrome(
+    destination: AppDestination,
+    currentTrack: Track?,
+    playing: Boolean,
+    progress: Float,
+    accentColor: Color,
+    experienceMode: ExperienceMode,
+    bottomNavConfig: BottomNavConfig,
+    isCollapsed: Boolean,
+    onExpandChrome: () -> Unit,
+    onDestination: (AppDestination) -> Unit,
+    onOpenPlayer: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isLight = LiquidColors.isLightMode
+    val circleBg = if (isLight) Color(0xF2F7F7FA) else Color(0xEB18181D)
+    val circleBorder = if (isLight) Color(0x18000000) else Color.White.copy(alpha = 0.16f)
+    val iconTint = if (isLight) Color(0xFF0A0A0D) else Color.White
+
+    val activeIcon = when (destination) {
+        AppDestination.HOME -> Icons.Rounded.Home
+        AppDestination.LIBRARY -> Icons.Rounded.LibraryMusic
+        AppDestination.DISCOVER -> Icons.Rounded.Public
+        AppDestination.STATS -> Icons.Rounded.BarChart
+        AppDestination.SEARCH -> Icons.Rounded.Search
+    }
+
+    val compactRow = isCollapsed && currentTrack != null
+
+    AnimatedContent(
+        targetState = compactRow,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        modifier = modifier.fillMaxWidth(),
+        label = "glassFloatingChromeMode"
+    ) { collapsed ->
+        if (collapsed && currentTrack != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Left circular active-tab pill (tap to expand full nav bar)
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.30f))
+                        .clip(CircleShape)
+                        .background(circleBg)
+                        .border(0.85.dp, circleBorder, CircleShape)
+                        .tactilePress(pressedScale = 0.90f, onClick = onExpandChrome),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = activeIcon,
+                        contentDescription = "Expand navigation",
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                // Center compact capsule mini-player
+                GlassPlayerMiniPlayer(
+                    track = currentTrack,
+                    playing = playing,
+                    progress = progress,
+                    accentColor = accentColor,
+                    onOpen = onOpenPlayer,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Right circular Search pill
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.30f))
+                        .clip(CircleShape)
+                        .background(circleBg)
+                        .border(0.85.dp, circleBorder, CircleShape)
+                        .tactilePress(pressedScale = 0.90f) {
+                            onExpandChrome()
+                            onDestination(AppDestination.SEARCH)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (currentTrack != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassPlayerMiniPlayer(
+                            track = currentTrack,
+                            playing = playing,
+                            progress = progress,
+                            accentColor = accentColor,
+                            onOpen = onOpenPlayer,
+                            onPlayPause = onPlayPause,
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(GlassPlayerTokens.MiniPlayerHeight)
+                                .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.30f))
+                                .clip(CircleShape)
+                                .background(circleBg)
+                                .border(0.85.dp, circleBorder, CircleShape)
+                                .tactilePress(pressedScale = 0.90f) { onDestination(AppDestination.SEARCH) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = iconTint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+                GlassPlayerBottomNav(
+                    destination = destination,
+                    accentColor = accentColor,
+                    experienceMode = experienceMode,
+                    bottomNavConfig = bottomNavConfig,
+                    onDestination = onDestination
                 )
             }
         }

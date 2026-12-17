@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerCollectionDetailScreen
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
@@ -69,8 +70,32 @@ fun CollectionDetailScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
+    onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    GlassPlayerCollectionDetailScreen(
+        detail = detail,
+        currentTrackId = currentTrackId,
+        favorites = favorites,
+        accentColor = accentColor,
+        isPinned = isPinned,
+        onTogglePin = onTogglePin,
+        onExportM3u8 = onExportM3u8,
+        isExcludedFromTaste = isExcludedFromTaste,
+        onToggleExcludeFromTaste = onToggleExcludeFromTaste,
+        onSmartReorder = onSmartReorder,
+        onBack = onBack,
+        onPlayTracks = onPlayTracks,
+        onToggleFavorite = onToggleFavorite,
+        onStartRadio = onStartRadio,
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue,
+        onAddToPlaylist = onAddToPlaylist,
+        onInspectTrack = onInspectTrack,
+        onScrollCollapseChange = onScrollCollapseChange,
+        modifier = modifier
+    )
+    return
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

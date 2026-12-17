@@ -115,6 +115,7 @@ fun HomeScreen(
     onSurpriseMe: () -> Unit = {},
     onOpenStudioHub: () -> Unit = {},
     onOpenMix: (String, String, List<Track>) -> Unit,
+    onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
@@ -152,6 +153,7 @@ fun HomeScreen(
             onPlayTracks = onPlayTracks,
             onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
             onOpenAlbum = onOpenAlbum,
+            onScrollCollapseChange = onScrollCollapseChange,
             modifier = modifier
         )
         return
