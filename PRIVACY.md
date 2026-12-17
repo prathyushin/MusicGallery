@@ -34,7 +34,7 @@ Depending on your choices, a report may contain:
 
 Reports are not sent in the background. No account or Gmail/GitHub app is required. Music Gallery does not attach audio files, music-library contents, playlists, or listening history to reports. The service uses the request IP transiently for edge rate limiting; raw IP addresses are not stored in the report database. Cloudflare may process connection metadata under its own service terms.
 
-Reports are visible only in the password-protected developer dashboard. The developer may retain reports while investigating product issues and can delete them from the support database. Do not include passwords, private keys, or other sensitive information in a report.
+Reports are visible only in the password-protected developer dashboard. If the developer enables private Telegram alerts, a short preview containing the report ID, category, app version, and a message excerpt may also be sent to the developer's private chat; optional contact details and crash diagnostics are not forwarded to Telegram. The developer may retain reports while investigating product issues and can delete them from the support database. Do not include passwords, private keys, or other sensitive information in a report.
 
 ## 4. Data Deletion & Control
 
