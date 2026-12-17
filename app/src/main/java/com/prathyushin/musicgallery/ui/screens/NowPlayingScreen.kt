@@ -119,6 +119,7 @@ import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerNowPlayingStage
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.AudioEffectsState
@@ -242,7 +243,25 @@ fun NowPlayingScreen(
     }
 
     Box(Modifier.fillMaxSize().background(LiquidColors.Background)) {
-        if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
+        if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+            GlassPlayerNowPlayingStage(
+                track = track,
+                playing = playing,
+                positionMs = positionMs,
+                durationMs = effectiveDuration,
+                isFavorite = isFavorite,
+                palette = palette,
+                onClose = onClose,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeekTo = onSeekTo,
+                onToggleFavorite = onToggleFavorite,
+                onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
+                onOpenEq = { activeSheet = PlayerSheet.EQ },
+                modifier = Modifier.fillMaxSize().zIndex(5f)
+            )
+        } else if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
             MusicUiNowPlayingStage(
                 track = track,
                 playing = playing,

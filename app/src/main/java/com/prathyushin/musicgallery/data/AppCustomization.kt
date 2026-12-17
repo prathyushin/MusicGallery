@@ -17,6 +17,10 @@ enum class UiDesignStyle(val label: String, val subtitle: String) {
     MUSIC_UI(
         label = "Music User Interface",
         subtitle = "Content-first two-layer hierarchy, quiet solid rows, concentric geometry & Liquid Glass strictly on floating controls"
+    ),
+    GLASS_PLAYER(
+        label = "Glass_player",
+        subtitle = "Pure OLED canvas, 4-blob album-art mesh player, hairline expanding scrubber, Speed Dial grid & gliding glass tab pill"
     )
 }
 

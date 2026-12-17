@@ -91,6 +91,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
@@ -132,6 +133,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerMiniPlayer
 import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
 import com.prathyushin.musicgallery.ui.components.TrackInfoAndEditorSheet
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
@@ -1020,17 +1022,30 @@ fun MusicGalleryApp(
                                         ) {
                                             currentTrack?.let { track ->
                                                 val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
-                                                LiquidMiniPlayer(
-                                                    track = track,
-                                                    playing = playing,
-                                                    progress = positionMs.toFloat() / effectiveDur.toFloat(),
-                                                    isFavorite = track.id in favorites,
-                                                    accentColor = activePalette.accent,
-                                                    onOpen = { showPlayer = true },
-                                                    onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
-                                                    onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                                    onNext = controller::next
-                                                )
+                                                if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+                                                    GlassPlayerMiniPlayer(
+                                                        track = track,
+                                                        playing = playing,
+                                                        progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                        accentColor = activePalette.accent,
+                                                        onOpen = { showPlayer = true },
+                                                        onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                                                        onNext = controller::next,
+                                                        onPrevious = controller::previous
+                                                    )
+                                                } else {
+                                                    LiquidMiniPlayer(
+                                                        track = track,
+                                                        playing = playing,
+                                                        progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                        isFavorite = track.id in favorites,
+                                                        accentColor = activePalette.accent,
+                                                        onOpen = { showPlayer = true },
+                                                        onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                                        onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                                                        onNext = controller::next
+                                                    )
+                                                }
                                             }
                                         }
                                         Spacer(Modifier.height(8.dp))

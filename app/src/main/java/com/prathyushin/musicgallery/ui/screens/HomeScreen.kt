@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerHomeScreen
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.radio.CuratedMix
@@ -137,6 +138,24 @@ fun HomeScreen(
             ?: tracks
     }
     val featuredTrack = featuredQueue.firstOrNull()
+
+    if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+        GlassPlayerHomeScreen(
+            tracks = tracks,
+            albums = albums,
+            recentlyPlayed = recentlyPlayed,
+            recentlyAdded = recentlyAdded,
+            currentTrackId = currentTrackId,
+            accentColor = accentColor,
+            userName = userName,
+            greeting = greeting,
+            onPlayTracks = onPlayTracks,
+            onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
+            onOpenAlbum = onOpenAlbum,
+            modifier = modifier
+        )
+        return
+    }
 
     if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
         MusicUiHomeScreen(

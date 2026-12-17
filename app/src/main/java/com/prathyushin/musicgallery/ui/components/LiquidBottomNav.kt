@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.BottomNavConfig
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerBottomNav
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
@@ -89,6 +90,16 @@ fun LiquidBottomNav(
     bottomNavConfig: BottomNavConfig = BottomNavConfig(),
     onDestination: (AppDestination) -> Unit
 ) {
+    if (uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+        GlassPlayerBottomNav(
+            destination = destination,
+            accentColor = accentColor,
+            experienceMode = experienceMode,
+            bottomNavConfig = bottomNavConfig,
+            onDestination = onDestination
+        )
+        return
+    }
     val iconMap = mapOf(
         AppDestination.HOME to Icons.Rounded.Home,
         AppDestination.LIBRARY to Icons.Rounded.LibraryMusic,
