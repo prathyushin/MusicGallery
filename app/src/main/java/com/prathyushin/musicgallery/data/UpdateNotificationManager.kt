@@ -90,7 +90,7 @@ object UpdateNotificationManager {
      */
     fun postIfNew(context: Context, prompt: UpdatePromptState): Boolean {
         if (!shouldNotify(context, prompt)) return false
-        if (!hasNotificationPermission(context)) return false
+        if (!MusicGalleryNotificationCenter.canDeliver(context, NotificationCategory.APP_UPDATES)) return false
         ensureChannel(context)
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -115,6 +115,7 @@ object UpdateNotificationManager {
 
         return runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            MusicGalleryNotificationCenter.recordDelivery(context, NotificationCategory.APP_UPDATES)
             markNotified(context, prompt)
             true
         }.getOrDefault(false)

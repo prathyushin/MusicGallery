@@ -95,6 +95,7 @@ import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
+import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
@@ -709,6 +710,7 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(Unit) {
+        MusicGalleryNotificationCenter.ensureAllChannels(context)
         UpdateNotificationManager.scheduleBackgroundChecks(context)
         val update = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
         pendingUpdate = update
@@ -1291,11 +1293,22 @@ fun MusicGalleryApp(
                                                 val res = OpenMusicCatalog.downloadTrackOffline(context.applicationContext, streamTrack)
                                                 res.onSuccess { msg ->
                                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    MusicGalleryNotificationCenter.notifyDownloadCompleted(
+                                                        context.applicationContext,
+                                                        streamTrack.title,
+                                                        msg
+                                                    )
                                                     if ((activity as? MainActivity)?.hasAudioPermission() == true) {
                                                         libraryViewModel.scanLibrary()
                                                     }
                                                 }.onFailure { err ->
-                                                    Toast.makeText(context, "Save failed: ${err.message ?: "Error"}", Toast.LENGTH_SHORT).show()
+                                                    val reason = err.message ?: "Error"
+                                                    Toast.makeText(context, "Save failed: $reason", Toast.LENGTH_SHORT).show()
+                                                    MusicGalleryNotificationCenter.notifyDownloadFailed(
+                                                        context.applicationContext,
+                                                        streamTrack.title,
+                                                        reason
+                                                    )
                                                 }
                                             }
                                         },
