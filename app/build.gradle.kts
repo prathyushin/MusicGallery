@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val feedbackApiUrl = providers.gradleProperty("feedbackApiUrl")
+    .orElse(providers.environmentVariable("FEEDBACK_API_URL"))
+    .getOrElse("")
+
 android {
     namespace = "com.prathyushin.musicgallery"
     compileSdk = 37
@@ -12,6 +16,7 @@ android {
         targetSdk = 37
         versionCode = 62
         versionName = "6.1.0"
+        buildConfigField("String", "FEEDBACK_API_URL", "\"$feedbackApiUrl\"")
     }
     buildTypes {
         release {
@@ -23,7 +28,10 @@ android {
             )
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
