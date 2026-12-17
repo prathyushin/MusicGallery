@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -183,8 +184,8 @@ fun TypographyStudioSection(
             }
         }
 
-        // 3. Variable Font Axis Sliders
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 3. Variable Font Axis Sliders & Interface Weight Presets
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Display Weight (wght)", style = MaterialTheme.typography.labelLarge, color = LiquidColors.TextPrimary)
                 Text("${config.safeDisplayWeight}", style = tokens.timerCompact, color = accentColor)
@@ -195,6 +196,20 @@ fun TypographyStudioSection(
                 valueRange = 350f..800f,
                 colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
             )
+
+            Text("Interface Weight", style = MaterialTheme.typography.labelLarge, color = LiquidColors.TextPrimary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InterfaceWeightPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = config.safeInterfaceWeightOffset == preset.weightOffset,
+                        onClick = { onConfigChange(config.copy(interfaceWeightOffset = preset.weightOffset)) },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
 
             if (config.primaryFamily.supportsWidthAndGrade) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

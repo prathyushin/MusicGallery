@@ -108,6 +108,10 @@ fun DesignLabScreen(
     onUpdateGlassLab: (GlassLabConfig) -> Unit,
     activeProfile: UiProfilePreset,
     onApplyProfile: (UiProfilePreset) -> Unit,
+    bottomNavConfig: BottomNavConfig = BottomNavConfig(),
+    onUpdateBottomNavConfig: (BottomNavConfig) -> Unit = {},
+    savedProfiles: List<UiProfilePreset> = DesignerPlaygroundEngine.BUILT_IN_PROFILES,
+    onSaveCustomProfile: (UiProfilePreset) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -119,9 +123,7 @@ fun DesignLabScreen(
     var typographyConfig by remember(activeProfile) { mutableStateOf(activeProfile.typography) }
     var nowPlayingConfig by remember(activeProfile) { mutableStateOf(activeProfile.nowPlaying) }
     var homeOrderLocked by remember { mutableStateOf(false) }
-    var bottomNavConfig by remember { mutableStateOf(BottomNavConfig()) }
     var selectedIcon by remember { mutableStateOf(DynamicLauncherIcon.LIQUID_GLASS) }
-    var savedProfiles by remember { mutableStateOf(DesignerPlaygroundEngine.BUILT_IN_PROFILES) }
 
     var previewProgress by remember { mutableFloatStateOf(0.42f) }
     var cdTiltPreview by remember { mutableFloatStateOf(0.25f) }
@@ -475,14 +477,14 @@ fun DesignLabScreen(
                                 Text("Icon-Only Bottom Nav Pills", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
                                 Switch(
                                     checked = bottomNavConfig.iconOnly,
-                                    onCheckedChange = { bottomNavConfig = bottomNavConfig.copy(iconOnly = it) }
+                                    onCheckedChange = { onUpdateBottomNavConfig(bottomNavConfig.copy(iconOnly = it)) }
                                 )
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AppDestination.entries.forEach { dest ->
                                     FilterChip(
                                         selected = dest in bottomNavConfig.destinations,
-                                        onClick = { bottomNavConfig = bottomNavConfig.toggleDestination(dest) },
+                                        onClick = { onUpdateBottomNavConfig(bottomNavConfig.toggleDestination(dest)) },
                                         label = { Text(dest.name.lowercase().replaceFirstChar { it.uppercase() }) }
                                     )
                                 }
@@ -658,7 +660,7 @@ fun DesignLabScreen(
                                         scrubber = scrubberStyle,
                                         nowPlaying = nowPlayingConfig
                                     )
-                                    savedProfiles = savedProfiles + custom
+                                    onSaveCustomProfile(custom)
                                     onApplyProfile(custom)
                                     Toast.makeText(context, "Saved '${custom.name}' preset", Toast.LENGTH_SHORT).show()
                                 },

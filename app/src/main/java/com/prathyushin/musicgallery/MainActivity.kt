@@ -306,7 +306,17 @@ fun MusicGalleryApp(
     var showDesignLab by remember { mutableStateOf(false) }
     var livingAtmosphereConfig by remember { mutableStateOf(LivingAtmosphereConfig()) }
     var glassLabConfig by remember { mutableStateOf(GlassLabConfig()) }
-    var activeUiProfile by remember { mutableStateOf(DesignerPlaygroundEngine.BUILT_IN_PROFILES.first()) }
+    var customUiProfiles by remember { mutableStateOf(sessionStore.loadCustomProfiles()) }
+    val allUiProfiles = remember(customUiProfiles) {
+        DesignerPlaygroundEngine.BUILT_IN_PROFILES + customUiProfiles
+    }
+    var activeUiProfile by remember {
+        val savedId = sessionStore.loadActiveProfileId()
+        val initial = (DesignerPlaygroundEngine.BUILT_IN_PROFILES + customUiProfiles)
+            .firstOrNull { it.id == savedId }
+            ?: DesignerPlaygroundEngine.BUILT_IN_PROFILES.first()
+        mutableStateOf(initial)
+    }
     var trackChangeNonce by remember { mutableStateOf(0) }
     val spatialAudioEngine = remember(activity) { SpatialAudioEngine(activity.applicationContext) }
     val auracastManager = remember(activity) { AuracastBroadcastManager(activity.applicationContext) }
@@ -1028,7 +1038,8 @@ fun MusicGalleryApp(
                                             destination = destination,
                                             accentColor = activePalette.accent,
                                             experienceMode = customization.experienceMode,
-                    uiDesignStyle = customization.uiDesignStyle,
+                                            uiDesignStyle = customization.uiDesignStyle,
+                                            bottomNavConfig = customization.bottomNavConfig,
                                             onDestination = { next ->
                                                 activeDetail = null
                                                 destination = next
@@ -1416,7 +1427,26 @@ fun MusicGalleryApp(
                     glassLabConfig = glassLabConfig,
                     onUpdateGlassLab = { glassLabConfig = it },
                     activeProfile = activeUiProfile,
-                    onApplyProfile = { activeUiProfile = it },
+                    onApplyProfile = { profile ->
+                        activeUiProfile = profile
+                        sessionStore.saveActiveProfileId(profile.id)
+                        val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                        val updated = profile.applyToCustomization(customization, currentHour)
+                        customization = updated
+                        sessionStore.saveCustomization(updated)
+                    },
+                    bottomNavConfig = customization.bottomNavConfig,
+                    onUpdateBottomNavConfig = { nextNav ->
+                        val updated = customization.copy(bottomNavConfig = nextNav)
+                        customization = updated
+                        sessionStore.saveCustomization(updated)
+                    },
+                    savedProfiles = allUiProfiles,
+                    onSaveCustomProfile = { custom ->
+                        val nextCustom = customUiProfiles + custom
+                        customUiProfiles = nextCustom
+                        sessionStore.saveCustomProfiles(nextCustom)
+                    },
                     onBack = { showDesignLab = false }
                 )
             }

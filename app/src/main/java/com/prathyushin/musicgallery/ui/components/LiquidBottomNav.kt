@@ -1,7 +1,6 @@
 package com.prathyushin.musicgallery.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +18,15 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.data.BottomNavConfig
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -58,12 +56,37 @@ fun destinationsForMode(mode: ExperienceMode): List<AppDestination> = when (mode
     )
 }
 
+/**
+ * Single authoritative navigation destination resolver.
+ * Visual style (`UiDesignStyle`) never overrides [ExperienceMode]:
+ * `PURE_PLAYER` stays a clean 3-tab bar in every design style, while `AUDIOPHILE`
+ * and `FULL_STUDIO` honor user-configured [BottomNavConfig] within the mode's allowed set.
+ */
+fun resolveNavigationDestinations(
+    experienceMode: ExperienceMode,
+    bottomNavConfig: BottomNavConfig = BottomNavConfig()
+): List<AppDestination> {
+    val allowed = destinationsForMode(experienceMode)
+    if (experienceMode == ExperienceMode.PURE_PLAYER || !bottomNavConfig.isCustomized) return allowed
+    val filtered = bottomNavConfig.destinations.distinct().filter { it in allowed }
+    return if (filtered.size >= 3) filtered else allowed
+}
+
+fun labelForDestination(destination: AppDestination, uiDesignStyle: UiDesignStyle): String = when (destination) {
+    AppDestination.HOME -> "Home"
+    AppDestination.DISCOVER -> if (uiDesignStyle == UiDesignStyle.MUSIC_UI) "Browse" else "Explore"
+    AppDestination.LIBRARY -> "Library"
+    AppDestination.STATS -> "Stats"
+    AppDestination.SEARCH -> "Search"
+}
+
 @Composable
 fun LiquidBottomNav(
     destination: AppDestination,
     accentColor: Color,
     experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
     uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
+    bottomNavConfig: BottomNavConfig = BottomNavConfig(),
     onDestination: (AppDestination) -> Unit
 ) {
     val iconMap = mapOf(
@@ -75,18 +98,7 @@ fun LiquidBottomNav(
     )
     val isGalleryStudio = uiDesignStyle == UiDesignStyle.GALLERY_STUDIO
     val isMusicUi = uiDesignStyle == UiDesignStyle.MUSIC_UI
-    val visibleDestinations = if (isGalleryStudio || isMusicUi) {
-        listOf(AppDestination.HOME, AppDestination.DISCOVER, AppDestination.LIBRARY, AppDestination.SEARCH)
-    } else {
-        destinationsForMode(experienceMode)
-    }
-    val labelMap = mapOf(
-        AppDestination.HOME to "Home",
-        AppDestination.DISCOVER to if (isMusicUi) "Browse" else "Explore",
-        AppDestination.LIBRARY to "Library",
-        AppDestination.STATS to "Stats",
-        AppDestination.SEARCH to "Search"
-    )
+    val visibleDestinations = resolveNavigationDestinations(experienceMode, bottomNavConfig)
     val typeTokens = LocalMusicGalleryType.current
     val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
     val barTint = when {
@@ -110,48 +122,61 @@ fun LiquidBottomNav(
         ) {
             visibleDestinations.forEach { item ->
                 val icon = iconMap.getValue(item)
+                val label = labelForDestination(item, uiDesignStyle)
                 val selected = destination == item
-                if (isGalleryStudio || isMusicUi) {
+                val useSoftPillHighlight = isGalleryStudio || isMusicUi
+                val activeBg = when {
+                    !selected -> Color.Transparent
+                    useSoftPillHighlight -> accentColor.copy(alpha = 0.16f)
+                    else -> accentColor
+                }
+                val activeTint = when {
+                    !selected -> LiquidColors.TextSecondary
+                    useSoftPillHighlight -> LiquidColors.readableAccent(accentColor)
+                    else -> selectedContentTint
+                }
+
+                if (bottomNavConfig.iconOnly) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
+                            .clip(CircleShape)
+                            .background(activeBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = activeTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else {
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
                             .tactilePress(pressedScale = 0.94f) { onDestination(item) }
                             .clip(CircleShape)
-                            .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent),
+                            .background(activeBg),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = labelMap[item] ?: item.name,
-                            tint = if (selected) LiquidColors.readableAccent(accentColor) else LiquidColors.TextSecondary,
+                            contentDescription = label,
+                            tint = activeTint,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = labelMap[item] ?: item.name,
+                            text = label,
                             style = typeTokens.navLabel.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                             ),
-                            color = if (selected) LiquidColors.readableAccent(accentColor) else LiquidColors.TextSecondary,
+                            color = activeTint,
                             maxLines = 1
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
-                            .clip(CircleShape)
-                            .background(if (selected) accentColor else Color.Transparent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = item.name,
-                            tint = if (selected) selectedContentTint else LiquidColors.TextSecondary,
-                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }

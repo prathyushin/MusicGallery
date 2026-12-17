@@ -122,5 +122,6 @@ data class AppCustomization(
     val uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
     val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK,
     val glassIntensity: Float = 0.72f,
-    val typographyConfig: TypographyConfig = TypographyConfig()
+    val typographyConfig: TypographyConfig = TypographyConfig(),
+    val bottomNavConfig: BottomNavConfig = BottomNavConfig()
 )

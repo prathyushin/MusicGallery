@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.data
 import android.content.Context
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
+import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.typography.TypographyConfig
 import com.prathyushin.musicgallery.ui.typography.TypographyFamilyChoice
 
@@ -67,11 +68,26 @@ class SessionStore(context: Context) {
             .putInt(KEY_TYPO_DISPLAY_WEIGHT, c.typographyConfig.safeDisplayWeight)
             .putFloat(KEY_TYPO_DISPLAY_WIDTH, c.typographyConfig.safeDisplayWidth)
             .putFloat(KEY_TYPO_DISPLAY_GRADE, c.typographyConfig.safeDisplayGrade)
+            .putInt(KEY_TYPO_INTERFACE_WEIGHT_OFFSET, c.typographyConfig.safeInterfaceWeightOffset)
             .putBoolean(KEY_TYPO_TABULAR_NUMERALS, c.typographyConfig.tabularNumerals)
+            .putString(
+                KEY_BOTTOM_NAV_DESTINATIONS,
+                c.bottomNavConfig.destinations.joinToString(",") { it.name }
+            )
+            .putBoolean(KEY_BOTTOM_NAV_ICON_ONLY, c.bottomNavConfig.iconOnly)
+            .putBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, c.bottomNavConfig.isCustomized)
             .apply()
     }
 
     fun loadCustomization(): AppCustomization {
+        val rawDestinations = prefs.getString(KEY_BOTTOM_NAV_DESTINATIONS, null)
+        val parsedDestinations = rawDestinations
+            ?.split(",")
+            ?.mapNotNull { token -> runCatching { AppDestination.valueOf(token.trim()) }.getOrNull() }
+            ?.distinct()
+            ?.takeIf { it.size >= 3 }
+            ?: BottomNavConfig().destinations
+
         return AppCustomization(
             accentPreset = runCatching {
                 AccentPreset.valueOf(prefs.getString(KEY_ACCENT_PRESET, AccentPreset.DYNAMIC.name)!!)
@@ -108,14 +124,36 @@ class SessionStore(context: Context) {
                     )
                 }.getOrDefault(TypographyFamilyChoice.ROBOTO_FLEX),
                 editorialSerifEnabled = prefs.getBoolean(KEY_TYPO_EDITORIAL_SERIF, true),
-                displayWeight = prefs.getInt(KEY_TYPO_DISPLAY_WEIGHT, 620).coerceIn(300, 800),
+                displayWeight = prefs.getInt(KEY_TYPO_DISPLAY_WEIGHT, 620).coerceIn(350, 800),
                 displayWidth = prefs.getFloat(KEY_TYPO_DISPLAY_WIDTH, 104f).coerceIn(75f, 125f),
                 displayGrade = prefs.getFloat(KEY_TYPO_DISPLAY_GRADE, 0f).coerceIn(-100f, 100f),
+                interfaceWeightOffset = prefs.getInt(KEY_TYPO_INTERFACE_WEIGHT_OFFSET, 0).coerceIn(-100, 120),
                 tabularNumerals = prefs.getBoolean(KEY_TYPO_TABULAR_NUMERALS, true)
+            ),
+            bottomNavConfig = BottomNavConfig(
+                destinations = parsedDestinations,
+                iconOnly = prefs.getBoolean(KEY_BOTTOM_NAV_ICON_ONLY, false),
+                isCustomized = prefs.getBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, false)
             )
         )
     }
 
+    fun saveCustomProfiles(profiles: List<UiProfilePreset>) {
+        val json = DesignerPlaygroundEngine.serializeProfilesJson(profiles)
+        prefs.edit().putString(KEY_CUSTOM_UI_PROFILES, json).apply()
+    }
+
+    fun loadCustomProfiles(): List<UiProfilePreset> {
+        val raw = prefs.getString(KEY_CUSTOM_UI_PROFILES, "").orEmpty()
+        return DesignerPlaygroundEngine.deserializeProfilesJson(raw)
+    }
+
+    fun saveActiveProfileId(profileId: String) {
+        prefs.edit().putString(KEY_ACTIVE_UI_PROFILE_ID, profileId).apply()
+    }
+
+    fun loadActiveProfileId(): String? =
+        prefs.getString(KEY_ACTIVE_UI_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
 
     fun saveLiveWeatherEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LIVE_WEATHER_ENABLED, enabled).apply()
@@ -145,7 +183,6 @@ class SessionStore(context: Context) {
     fun getLastWeatherCode(): Int? =
         if (prefs.contains(KEY_LAST_WEATHER_CODE)) prefs.getInt(KEY_LAST_WEATHER_CODE, -1) else null
 
-
     fun saveAlgorithmConfig(config: AlgorithmConfig) {
         prefs.edit()
             .putString(KEY_ALGO_MODE, config.radioMode.name)
@@ -168,7 +205,6 @@ class SessionStore(context: Context) {
             smoothEnergyTransitions = prefs.getBoolean(KEY_ALGO_SMOOTH_FLOW, true)
         )
     }
-
 
     fun setVolumeNormalizationEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_VOLUME_NORM, enabled).apply()
@@ -198,7 +234,6 @@ class SessionStore(context: Context) {
         prefs.edit().putStringSet(KEY_PINNED_MIXES, current).apply()
         return current
     }
-
 
     fun setSkipSilenceEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SKIP_SILENCE, enabled).apply()
@@ -332,7 +367,13 @@ class SessionStore(context: Context) {
         private const val KEY_TYPO_DISPLAY_WEIGHT = "cust_typo_display_weight"
         private const val KEY_TYPO_DISPLAY_WIDTH = "cust_typo_display_width"
         private const val KEY_TYPO_DISPLAY_GRADE = "cust_typo_display_grade"
+        private const val KEY_TYPO_INTERFACE_WEIGHT_OFFSET = "cust_typo_interface_weight_offset"
         private const val KEY_TYPO_TABULAR_NUMERALS = "cust_typo_tabular_numerals"
+        private const val KEY_BOTTOM_NAV_DESTINATIONS = "cust_bottom_nav_destinations"
+        private const val KEY_BOTTOM_NAV_ICON_ONLY = "cust_bottom_nav_icon_only"
+        private const val KEY_BOTTOM_NAV_CUSTOMIZED = "cust_bottom_nav_customized"
+        private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"
+        private const val KEY_ACTIVE_UI_PROFILE_ID = "design_lab_active_profile_id"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"

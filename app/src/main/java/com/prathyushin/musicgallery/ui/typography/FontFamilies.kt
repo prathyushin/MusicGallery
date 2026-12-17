@@ -10,8 +10,7 @@ import com.prathyushin.musicgallery.R
  * Central font registry for Music Gallery Typography Vision 1.0.
  * Bundles SIL OFL variable fonts (`Roboto Flex`, `Manrope`, `Plus Jakarta Sans`)
  * plus `Instrument Serif` as an optional editorial display accent.
- * Android's native script fallback automatically renders Malayalam, Hindi, Tamil,
- * and Telugu cleanly via system Noto Sans Indic fonts without breaking glyphs.
+ * Preserves distinct relative weight steps and size-matched optical sizing per role.
  */
 @OptIn(ExperimentalTextApi::class)
 object MusicGalleryFontFamilies {
@@ -25,18 +24,23 @@ object MusicGalleryFontFamilies {
         return FontFamily(
             Font(
                 resId = resId,
-                weight = FontWeight.Bold,
-                variationSettings = FontVariationPresets.displaySettings(config)
+                weight = FontWeight.Normal,
+                variationSettings = FontVariationPresets.displaySettings(config, stepOffset = -160, opticalSizeSp = 24f)
+            ),
+            Font(
+                resId = resId,
+                weight = FontWeight.Medium,
+                variationSettings = FontVariationPresets.displaySettings(config, stepOffset = -80, opticalSizeSp = 28f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.SemiBold,
-                variationSettings = FontVariationPresets.displaySettings(config)
+                variationSettings = FontVariationPresets.displaySettings(config, stepOffset = 0, opticalSizeSp = 32f)
             ),
             Font(
                 resId = resId,
-                weight = FontWeight.Normal,
-                variationSettings = FontVariationPresets.interfaceSettings(config, weight = 400)
+                weight = FontWeight.Bold,
+                variationSettings = FontVariationPresets.displaySettings(config, stepOffset = 80, opticalSizeSp = 36f)
             )
         )
     }
@@ -47,22 +51,22 @@ object MusicGalleryFontFamilies {
             Font(
                 resId = resId,
                 weight = FontWeight.Normal,
-                variationSettings = FontVariationPresets.interfaceSettings(config, weight = 400)
+                variationSettings = FontVariationPresets.interfaceSettings(config, baseWeight = 400, opticalSizeSp = 14f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.Medium,
-                variationSettings = FontVariationPresets.interfaceSettings(config, weight = 500)
+                variationSettings = FontVariationPresets.interfaceSettings(config, baseWeight = 500, opticalSizeSp = 14f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.SemiBold,
-                variationSettings = FontVariationPresets.interfaceSettings(config, weight = 600)
+                variationSettings = FontVariationPresets.interfaceSettings(config, baseWeight = 600, opticalSizeSp = 18f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.Bold,
-                variationSettings = FontVariationPresets.interfaceSettings(config, weight = 700)
+                variationSettings = FontVariationPresets.interfaceSettings(config, baseWeight = 700, opticalSizeSp = 20f)
             )
         )
     }
@@ -73,22 +77,22 @@ object MusicGalleryFontFamilies {
             Font(
                 resId = resId,
                 weight = FontWeight.Normal,
-                variationSettings = FontVariationPresets.musicTitleSettings(config, weight = 450)
+                variationSettings = FontVariationPresets.musicTitleSettings(config, baseWeight = 450, opticalSizeSp = 15f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.Medium,
-                variationSettings = FontVariationPresets.musicTitleSettings(config, weight = 520)
+                variationSettings = FontVariationPresets.musicTitleSettings(config, baseWeight = 520, opticalSizeSp = 16f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.SemiBold,
-                variationSettings = FontVariationPresets.musicTitleSettings(config, weight = 620)
+                variationSettings = FontVariationPresets.musicTitleSettings(config, baseWeight = 620, opticalSizeSp = 20f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.Bold,
-                variationSettings = FontVariationPresets.musicTitleSettings(config, weight = 700)
+                variationSettings = FontVariationPresets.musicTitleSettings(config, baseWeight = 700, opticalSizeSp = 24f)
             )
         )
     }
@@ -99,17 +103,17 @@ object MusicGalleryFontFamilies {
             Font(
                 resId = resId,
                 weight = FontWeight.Medium,
-                variationSettings = FontVariationPresets.numericalSettings(config, weight = 520)
+                variationSettings = FontVariationPresets.numericalSettings(config, baseWeight = 520, opticalSizeSp = 12f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.SemiBold,
-                variationSettings = FontVariationPresets.numericalSettings(config, weight = 620)
+                variationSettings = FontVariationPresets.numericalSettings(config, baseWeight = 620, opticalSizeSp = 16f)
             ),
             Font(
                 resId = resId,
                 weight = FontWeight.Bold,
-                variationSettings = FontVariationPresets.numericalSettings(config, weight = 700)
+                variationSettings = FontVariationPresets.numericalSettings(config, baseWeight = 700, opticalSizeSp = 22f)
             )
         )
     }

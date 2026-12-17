@@ -6,6 +6,11 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import com.prathyushin.musicgallery.ui.components.AppDestination
+import com.prathyushin.musicgallery.ui.typography.MusicGalleryFontFamilies
+import com.prathyushin.musicgallery.ui.typography.TypographyConfig
+import com.prathyushin.musicgallery.ui.typography.TypographyFamilyChoice
+import org.json.JSONArray
+import org.json.JSONObject
 
 // ── 1. Modular "Build-Your-Own" Now Playing Studio ───────────────────────────
 
@@ -77,16 +82,20 @@ enum class TactileDeckSkin(val label: String, val subtitle: String) {
 // ── 3. Typography, Kinetic Lyrics & Editorial Craft ──────────────────────────
 
 enum class TypographyTheme(val label: String, val subtitle: String) {
-    SWISS_GEOMETRIC_SANS("Swiss Geometric Sans", "Clean, modern architectural clarity"),
-    EDITORIAL_SERIF("Editorial Serif", "Magazine-style high-contrast display"),
+    SWISS_GEOMETRIC_SANS("Swiss Geometric Sans", "Roboto Flex architectural clarity"),
+    EDITORIAL_SERIF("Editorial Serif", "Instrument Serif high-contrast display"),
     TECHNICAL_MONOSPACE("Technical Monospace", "Precision audiophile studio instrumentation"),
-    ROUNDED_EXPRESSIVE("Rounded Expressive", "Warm, soft tactile letterforms");
+    ROUNDED_EXPRESSIVE("Expressive Geometric", "Plus Jakarta Sans warm tactile letterforms");
 
     fun fontFamily(): FontFamily = when (this) {
-        SWISS_GEOMETRIC_SANS -> FontFamily.SansSerif
-        EDITORIAL_SERIF -> FontFamily.Serif
+        SWISS_GEOMETRIC_SANS -> MusicGalleryFontFamilies.interfaceFamily(
+            TypographyConfig(primaryFamily = TypographyFamilyChoice.ROBOTO_FLEX)
+        )
+        EDITORIAL_SERIF -> MusicGalleryFontFamilies.editorialSerif()
         TECHNICAL_MONOSPACE -> FontFamily.Monospace
-        ROUNDED_EXPRESSIVE -> FontFamily.Cursive
+        ROUNDED_EXPRESSIVE -> MusicGalleryFontFamilies.displayFamily(
+            TypographyConfig(primaryFamily = TypographyFamilyChoice.PLUS_JAKARTA_SANS)
+        )
     }
 }
 
@@ -104,7 +113,38 @@ data class TypographyAndLyricConfig(
     val lyricStageMode: LyricStageMode = LyricStageMode.CENTERED_KARAOKE,
     val inactiveLineBlurDp: Float = 2.5f,   // 0f .. 8f
     val lineSpacingMultiplier: Float = 1.25f
-)
+) {
+    fun toTypographyConfig(base: TypographyConfig = TypographyConfig()): TypographyConfig {
+        val scaledWeight = (620f * weightScale).toInt().coerceIn(350, 800)
+        return when (theme) {
+            TypographyTheme.SWISS_GEOMETRIC_SANS -> base.copy(
+                primaryFamily = TypographyFamilyChoice.ROBOTO_FLEX,
+                editorialSerifEnabled = false,
+                displayWeight = scaledWeight,
+                tabularNumerals = true
+            )
+            TypographyTheme.EDITORIAL_SERIF -> base.copy(
+                primaryFamily = TypographyFamilyChoice.MANROPE,
+                editorialSerifEnabled = true,
+                displayWeight = scaledWeight,
+                tabularNumerals = true
+            )
+            TypographyTheme.TECHNICAL_MONOSPACE -> base.copy(
+                primaryFamily = TypographyFamilyChoice.ROBOTO_FLEX,
+                editorialSerifEnabled = false,
+                displayWeight = scaledWeight,
+                displayWidth = 96f,
+                tabularNumerals = true
+            )
+            TypographyTheme.ROUNDED_EXPRESSIVE -> base.copy(
+                primaryFamily = TypographyFamilyChoice.PLUS_JAKARTA_SANS,
+                editorialSerifEnabled = false,
+                displayWeight = scaledWeight,
+                tabularNumerals = true
+            )
+        }
+    }
+}
 
 // ── 4. Adaptive & Context-Aware Layouts & Multi-Tier Surfaces ────────────────
 
@@ -125,6 +165,12 @@ enum class SurfaceThemeMode(
             return if (hourOfDay in 7..17) Color(DAYLIGHT_FROSTED.baseColorHex) else Color(PITCH_BLACK_OLED.baseColorHex)
         }
         return Color(baseColorHex)
+    }
+
+    fun resolvesToLightMode(hourOfDay: Int = 12): Boolean = when (this) {
+        DAYLIGHT_FROSTED -> true
+        AUTO_SUNRISE_SUNSET -> hourOfDay in 7..17
+        else -> false
     }
 }
 
@@ -193,14 +239,15 @@ data class BottomNavConfig(
         AppDestination.SEARCH,
         AppDestination.STATS
     ),
-    val iconOnly: Boolean = false
+    val iconOnly: Boolean = false,
+    val isCustomized: Boolean = false
 ) {
     fun toggleDestination(dest: AppDestination): BottomNavConfig {
         val current = destinations
         return if (dest in current) {
-            if (current.size <= 3) this else copy(destinations = current - dest)
+            if (current.size <= 3) this else copy(destinations = current - dest, isCustomized = true)
         } else {
-            if (current.size >= 5) this else copy(destinations = current + dest)
+            if (current.size >= 5) this else copy(destinations = current + dest, isCustomized = true)
         }
     }
 }
@@ -221,7 +268,13 @@ enum class ExtendedScrubberStyle(val label: String) {
     WAVY("Expressive Wave"),
     DOTTED_MATRIX("Dotted Matrix"),
     PARTICLE_TRAIL("Particle Spark Trail"),
-    SEGMENTED_CHAPTERS("Segmented Chapter Bars")
+    SEGMENTED_CHAPTERS("Segmented Chapter Bars");
+
+    fun toCoreScrubberStyle(): ScrubberStyle = when (this) {
+        WAVEFORM, DOTTED_MATRIX, PARTICLE_TRAIL -> ScrubberStyle.WAVEFORM
+        WAVY -> ScrubberStyle.WAVY
+        SMOOTH_BAR, SEGMENTED_CHAPTERS -> ScrubberStyle.SMOOTH_BAR
+    }
 }
 
 enum class DynamicLauncherIcon(val label: String, val aliasClassName: String, val swatchHex: Long) {
@@ -269,7 +322,22 @@ data class UiProfilePreset(
     val bindStartHour: Int? = null,
     val bindEndHour: Int? = null,
     val bindBluetoothName: String? = null
-)
+) {
+    /**
+     * Applies this Design Lab profile directly onto the app's live [AppCustomization]
+     * so typography, surface mode, glass intensity, and scrubber style stay unified.
+     */
+    fun applyToCustomization(current: AppCustomization, hourOfDay: Int = 12): AppCustomization {
+        val nextGlassIntensity = ((glassLab.refractionStrength + glassLab.specularSheen) * 0.5f)
+            .coerceIn(0.25f, 1.0f)
+        return current.copy(
+            isLightMode = surfaceMode.resolvesToLightMode(hourOfDay),
+            glassIntensity = nextGlassIntensity,
+            scrubberStyle = scrubber.toCoreScrubberStyle(),
+            typographyConfig = typography.toTypographyConfig(current.typographyConfig)
+        )
+    }
+}
 
 object DesignerPlaygroundEngine {
     val BUILT_IN_PROFILES = listOf(
@@ -403,5 +471,82 @@ object DesignerPlaygroundEngine {
             append("\"scrubber\":\"${profile.scrubber.name}\"")
             append("}")
         }
+    }
+
+    fun serializeProfilesJson(profiles: List<UiProfilePreset>): String {
+        val arr = JSONArray()
+        profiles.forEach { p ->
+            val obj = JSONObject()
+            obj.put("id", p.id)
+            obj.put("name", p.name)
+            obj.put("deckSkin", p.deckSkin.name)
+            obj.put("surfaceMode", p.surfaceMode.name)
+            obj.put("typographyTheme", p.typography.theme.name)
+            obj.put("weightScale", p.typography.weightScale.toDouble())
+            obj.put("letterSpacingSp", p.typography.letterSpacingSp.toDouble())
+            obj.put("kineticLyricsEnabled", p.typography.kineticLyricsEnabled)
+            obj.put("lyricStageMode", p.typography.lyricStageMode.name)
+            obj.put("refraction", p.glassLab.refractionStrength.toDouble())
+            obj.put("blurDp", p.glassLab.backdropBlurDp.toDouble())
+            obj.put("specularSheen", p.glassLab.specularSheen.toDouble())
+            obj.put("borderLuminance", p.glassLab.borderLuminance.toDouble())
+            obj.put("motionSpeed", p.glassLab.motionSpeed.toDouble())
+            obj.put("scrubber", p.scrubber.name)
+            if (p.bindStartHour != null) obj.put("bindStartHour", p.bindStartHour)
+            if (p.bindEndHour != null) obj.put("bindEndHour", p.bindEndHour)
+            if (!p.bindBluetoothName.isNullOrBlank()) obj.put("bindBluetoothName", p.bindBluetoothName)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun deserializeProfilesJson(raw: String): List<UiProfilePreset> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        UiProfilePreset(
+                            id = id,
+                            name = name,
+                            deckSkin = runCatching {
+                                TactileDeckSkin.valueOf(obj.optString("deckSkin"))
+                            }.getOrDefault(TactileDeckSkin.LIQUID_GLASS),
+                            surfaceMode = runCatching {
+                                SurfaceThemeMode.valueOf(obj.optString("surfaceMode"))
+                            }.getOrDefault(SurfaceThemeMode.TONAL_CHARCOAL),
+                            typography = TypographyAndLyricConfig(
+                                theme = runCatching {
+                                    TypographyTheme.valueOf(obj.optString("typographyTheme"))
+                                }.getOrDefault(TypographyTheme.SWISS_GEOMETRIC_SANS),
+                                weightScale = obj.optDouble("weightScale", 1.0).toFloat().coerceIn(0.7f, 1.4f),
+                                letterSpacingSp = obj.optDouble("letterSpacingSp", 0.0).toFloat().coerceIn(-0.5f, 2.0f),
+                                kineticLyricsEnabled = obj.optBoolean("kineticLyricsEnabled", true),
+                                lyricStageMode = runCatching {
+                                    LyricStageMode.valueOf(obj.optString("lyricStageMode"))
+                                }.getOrDefault(LyricStageMode.CENTERED_KARAOKE)
+                            ),
+                            glassLab = GlassLabConfig(
+                                refractionStrength = obj.optDouble("refraction", 0.65).toFloat().coerceIn(0f, 1f),
+                                backdropBlurDp = obj.optDouble("blurDp", 22.0).toFloat().coerceIn(4f, 40f),
+                                specularSheen = obj.optDouble("specularSheen", 0.55).toFloat().coerceIn(0f, 1f),
+                                borderLuminance = obj.optDouble("borderLuminance", 0.45).toFloat().coerceIn(0f, 1f),
+                                motionSpeed = obj.optDouble("motionSpeed", 1.0).toFloat().coerceIn(0.5f, 1.5f)
+                            ),
+                            scrubber = runCatching {
+                                ExtendedScrubberStyle.valueOf(obj.optString("scrubber"))
+                            }.getOrDefault(ExtendedScrubberStyle.WAVEFORM),
+                            bindStartHour = if (obj.has("bindStartHour")) obj.optInt("bindStartHour") else null,
+                            bindEndHour = if (obj.has("bindEndHour")) obj.optInt("bindEndHour") else null,
+                            bindBluetoothName = obj.optString("bindBluetoothName").takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }
