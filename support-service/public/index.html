@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Music Gallery · Support Inbox</title>
+<style>
+:root{color-scheme:dark;--bg:#06111b;--panel:#0c1b29;--line:#1c3447;--text:#edf5fb;--muted:#91a7b8;--blue:#3781fc;--cyan:#64dbe8;--orange:#ff8a45}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 85% -10%,#12334b 0%,transparent 65%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+button,input,select{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:auto;padding:28px 20px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}.brand{display:flex;align-items:center;gap:12px}.mark{width:42px;height:42px;border:1px solid #31516a;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#12354b,#0a1825);color:var(--cyan);font-size:20px}.brand h1{font-size:17px;margin:0;letter-spacing:-.3px}.brand p{margin:2px 0 0;color:var(--muted);font-size:12px}.btn{border:1px solid var(--line);border-radius:10px;padding:9px 13px;background:#102336;color:var(--text)}.btn.primary{background:var(--blue);border-color:var(--blue);color:white}.muted{color:var(--muted)}.login{max-width:390px;margin:10vh auto;padding:26px;border:1px solid var(--line);border-radius:20px;background:#0b1b29;box-shadow:0 24px 80px #0005}.login h2{margin:0 0 6px}.field{width:100%;border:1px solid var(--line);background:#071522;color:var(--text);border-radius:10px;padding:12px;outline:none}.field:focus{border-color:var(--blue)}.login .field{margin:16px 0 10px}.error{color:#ff9b9b;min-height:20px}.hidden{display:none!important}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}.stat,.card{border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#102437,#0a1825)}.stat{padding:16px}.stat span{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:26px;margin-top:4px;letter-spacing:-1px}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0}.toolbar .field{width:auto;min-width:150px;flex:1}.list{display:grid;gap:10px}.report{border:1px solid var(--line);border-radius:15px;background:#0b1b29;padding:16px}.report-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.id{font:12px ui-monospace,monospace;color:var(--cyan)}.title{font-size:15px;font-weight:650;margin:6px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}.meta{color:var(--muted);font-size:12px;display:flex;gap:10px;flex-wrap:wrap}.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0;color:#d2e0e9}.details{margin-top:10px;border-top:1px solid var(--line);padding-top:12px}.details summary{cursor:pointer;color:var(--cyan)}.status{border:1px solid var(--line);border-radius:9px;padding:8px;background:#071522;color:var(--text)}.empty{text-align:center;padding:50px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:15px}.foot{color:#71899c;text-align:center;margin-top:28px;font-size:11px}@media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}.top{align-items:flex-start}.report-head{flex-direction:column}.shell{padding:18px 13px 40px}}
+</style>
+</head>
+<body>
+<section id="login" class="login">
+  <div class="brand"><div class="mark">♫</div><div><h1>Music Gallery</h1><p>Private developer support</p></div></div>
+  <h2 style="margin-top:24px">Support inbox</h2><p class="muted">Sign in to review user-submitted reports.</p>
+  <form id="loginForm"><input id="password" class="field" type="password" autocomplete="current-password" placeholder="Admin password" required><button class="btn primary" style="width:100%;margin-top:8px">Sign in</button></form>
+  <p id="loginError" class="error"></p>
+</section>
+<main id="app" class="shell hidden">
+  <header class="top"><div class="brand"><div class="mark">♫</div><div><h1>Music Gallery · Support</h1><p>Private report inbox</p></div></div><button id="logout" class="btn">Sign out</button></header>
+  <div class="stats">
+    <div class="stat"><span>Total reports</span><strong id="total">—</strong></div>
+    <div class="stat"><span>New</span><strong id="new">—</strong></div>
+    <div class="stat"><span>Investigating</span><strong id="investigating">—</strong></div>
+    <div class="stat"><span>Fixed</span><strong id="fixed">—</strong></div>
+  </div>
+  <div class="toolbar">
+    <input id="q" class="field" placeholder="Search reports or app version">
+    <select id="statusFilter" class="field"><option value="">All statuses</option><option>NEW</option><option>INVESTIGATING</option><option>FIXED</option><option>WONT_FIX</option><option>DUPLICATE</option></select>
+    <select id="categoryFilter" class="field"><option value="">All categories</option><option value="BUG_CRASH">Bug / Crash</option><option value="FEATURE_IDEA">Feature idea</option><option value="UI_UX">UI / UX</option><option value="GENERAL">General</option></select>
+    <button id="refresh" class="btn">Refresh</button>
+  </div>
+  <div id="list" class="list"><div class="empty">Loading reports…</div></div>
+  <p class="foot">Music Gallery · Private support console · User reports are confidential</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,options={}){const r=await fetch(path,{credentials:"same-origin",headers:{"content-type":"application/json",...(options.headers||{})},...options});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||"Request failed");return d}
+function showApp(on){$("login").classList.toggle("hidden",on);$("app").classList.toggle("hidden",!on)}
+async function check(){try{await api("/api/admin/me");showApp(true);await load()}catch{showApp(false)}}
+$("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginError").textContent="";try{await api("/api/admin/login",{method:"POST",body:JSON.stringify({password:$("password").value})});$("password").value="";showApp(true);await load()}catch(err){$("loginError").textContent=err.message}});
+$("logout").onclick=async()=>{try{await api("/api/admin/logout",{method:"POST"})}finally{showApp(false)}};
+$("refresh").onclick=load;$("statusFilter").onchange=load;$("categoryFilter").onchange=load;
+let timer; $("q").oninput=()=>{clearTimeout(timer);timer=setTimeout(load,250)};
+async function load(){try{const [s,r]=await Promise.all([api("/api/admin/stats"),api("/api/admin/reports?"+new URLSearchParams({q:$("q").value,status:$("statusFilter").value,category:$("categoryFilter").value}))]);$("total").textContent=s.total||0;$("new").textContent=s.new||0;$("investigating").textContent=s.investigating||0;$("fixed").textContent=s.fixed||0;render(r.reports||[])}catch(e){$("list").innerHTML='<div class="empty">'+escapeHtml(e.message)+'</div>';if(e.message.includes("Authentication"))showApp(false)}}
+function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function render(rows){if(!rows.length){$("list").innerHTML='<div class="empty">No reports match these filters.</div>';return}
+$("list").innerHTML=rows.map(x=>{let diag={};try{diag=JSON.parse(x.diagnosticsJson||"{}")}catch{};const device=[x.deviceModel,x.androidVersion&&("Android "+x.androidVersion),x.appVersion&&("App "+x.appVersion)].filter(Boolean).join(" · ");return '<article class="report"><div class="report-head"><div><div class="id">'+escapeHtml(x.id)+' · '+escapeHtml(x.category)+'</div><div class="meta">'+escapeHtml(new Date(x.createdAt).toLocaleString())+' · '+escapeHtml(device||"No diagnostics")+'</div></div><select class="status" data-id="'+escapeHtml(x.id)+'">'+["NEW","INVESTIGATING","FIXED","WONT_FIX","DUPLICATE"].map(s=>'<option '+(s===x.status?"selected":"")+'>'+s+'</option>').join("")+'</select></div><div class="title">'+escapeHtml(x.message)+'</div>'+(x.contact?'<div class="meta">Optional contact: '+escapeHtml(x.contact)+'</div>':"")+(diag.crashTrace||diag.theme||diag.experienceMode?'<details class="details"><summary>Diagnostic details</summary><div class="body">'+escapeHtml([diag.crashTrace,diag.theme&&("Theme: "+diag.theme),diag.experienceMode&&("Mode: "+diag.experienceMode)].filter(Boolean).join("\n\n"))+'</div></details>':"")+'</article>'}).join("");
+document.querySelectorAll(".status").forEach(el=>el.onchange=async()=>{try{await api("/api/admin/reports/"+encodeURIComponent(el.dataset.id),{method:"PATCH",body:JSON.stringify({status:el.value})});await load()}catch(e){alert(e.message)}});
+}
+check();
+</script>
+</body></html>
