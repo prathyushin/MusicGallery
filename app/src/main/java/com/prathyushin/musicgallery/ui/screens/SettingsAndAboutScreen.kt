@@ -75,7 +75,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1762,11 +1764,17 @@ private fun FeedbackSettingsPage(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var category by remember { mutableStateOf(FeedbackCategory.BUG_CRASH) }
     var message by remember { mutableStateOf("") }
+    var contact by remember { mutableStateOf("") }
     var includeDiagnostics by remember { mutableStateOf(true) }
     var lastCrash by remember { mutableStateOf(FeedbackReportHelper.getLastCrashReport(context)) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+    var submittedReportId by remember { mutableStateOf<String?>(null) }
     val onAccent = LiquidColors.contentOnAccent(accentColor)
+    val serviceConfigured = FeedbackReportHelper.isSubmissionConfigured()
 
     LazyColumn(
         modifier = Modifier
@@ -1779,7 +1787,7 @@ private fun FeedbackSettingsPage(
         contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)
     ) {
         item {
-            SettingsPageTopBar("Feedback & Bug Report", "Send directly to the developer", onBack)
+            SettingsPageTopBar("Feedback & Bug Report", "Private Music Gallery support", onBack)
         }
 
         item {
@@ -1798,10 +1806,14 @@ private fun FeedbackSettingsPage(
             SettingsGroupCard("YOUR MESSAGE", accentColor) {
                 OutlinedTextField(
                     value = message,
-                    onValueChange = { message = it },
+                    onValueChange = {
+                        message = it.take(4_000)
+                        submitError = null
+                        submittedReportId = null
+                    },
                     placeholder = {
                         Text(
-                            "Describe the bug, crash, or feature you'd love to see…",
+                            "Describe what happened and what you expected…",
                             color = LiquidColors.TextMuted
                         )
                     },
@@ -1816,6 +1828,37 @@ private fun FeedbackSettingsPage(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    text = "${message.length}/4000",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextMuted,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.End
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard("OPTIONAL REPLY CONTACT", accentColor) {
+                OutlinedTextField(
+                    value = contact,
+                    onValueChange = { contact = it.take(254); submitError = null },
+                    placeholder = { Text("Email address (optional)", color = LiquidColors.TextMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = LiquidColors.TextPrimary,
+                        unfocusedTextColor = LiquidColors.TextPrimary,
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = Color(0x337394AC),
+                        cursorColor = accentColor
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Only provide this if you would like the developer to be able to reply. No account is needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
             }
         }
 
@@ -1828,15 +1871,15 @@ private fun FeedbackSettingsPage(
                 ) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
-                            text = "Include device info & crash log",
+                            text = "Include device info & saved crash log",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = LiquidColors.TextPrimary
                         )
                         Text(
                             text = if (lastCrash != null) {
-                                "Recent crash log captured on ${lastCrash!!.first}"
+                                "A local crash summary is available to attach"
                             } else {
-                                "App version, Android version & theme mode only"
+                                "App version, Android version, device model and theme"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
@@ -1862,6 +1905,11 @@ private fun FeedbackSettingsPage(
                             .padding(vertical = 4.dp)
                     )
                 }
+                Text(
+                    "Nothing is sent until you tap Send report. Your music library and audio files are never attached.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
             }
         }
 
@@ -1871,65 +1919,66 @@ private fun FeedbackSettingsPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(accentColor)
-                        .clickable {
-                            val intent = FeedbackReportHelper.buildEmailIntent(
-                                category = category,
-                                userMessage = message,
-                                includeDiagnostics = includeDiagnostics,
-                                customization = customization,
-                                lastCrash = lastCrash
-                            )
-                            val opened = runCatching { context.startActivity(intent) }.isSuccess
-                            if (!opened) {
-                                Toast.makeText(
-                                    context,
-                                    "No email app found — try GitHub Issue below",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                        .background(if (serviceConfigured && !isSubmitting && message.trim().length >= 8) accentColor else Color(0xFF344554))
+                        .clickable(enabled = serviceConfigured && !isSubmitting && message.trim().length >= 8) {
+                            submitError = null
+                            scope.launch {
+                                isSubmitting = true
+                                try {
+                                    val reportId = FeedbackReportHelper.submitReport(
+                                        category = category,
+                                        userMessage = message,
+                                        contact = contact,
+                                        includeDiagnostics = includeDiagnostics,
+                                        customization = customization,
+                                        lastCrash = if (includeDiagnostics) lastCrash else null
+                                    )
+                                    submittedReportId = reportId
+                                    message = ""
+                                    if (includeDiagnostics && lastCrash != null) {
+                                        FeedbackReportHelper.clearLastCrashReport(context)
+                                        lastCrash = null
+                                    }
+                                } catch (error: Exception) {
+                                    submitError = error.message ?: "Could not send your report. Please try again."
+                                } finally {
+                                    isSubmitting = false
+                                }
                             }
                         }
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Send via Email",
+                        text = when {
+                            isSubmitting -> "Sending report…"
+                            !serviceConfigured -> "Reporting service not configured"
+                            else -> "Send report"
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = onAccent
                     )
                 }
-
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val uri = FeedbackReportHelper.buildGitHubIssueUri(
-                                category = category,
-                                userMessage = message,
-                                includeDiagnostics = includeDiagnostics,
-                                customization = customization,
-                                lastCrash = lastCrash
-                            )
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                        },
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Open Pre-Filled GitHub Issue",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = LiquidColors.TextPrimary
-                        )
+                if (!serviceConfigured) {
+                    Text(
+                        "Online reporting will be enabled when the Music Gallery support server is deployed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+                submitError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF9B9B))
+                }
+                submittedReportId?.let {
+                    SettingsGroupCard("REPORT RECEIVED", accentColor) {
+                        Text("Thank you. Your report reached Music Gallery support.", color = LiquidColors.TextPrimary)
+                        Text("Reference: $it", color = accentColor, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
     }
 }
-
 
 @Composable
 private fun NotificationsSettingsPage(
