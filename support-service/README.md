@@ -23,7 +23,7 @@ Requirements: a free Cloudflare account and Node.js/npm.
 6. Set the admin password and a long random session secret:
    `npx wrangler secret put ADMIN_PASSWORD`
    `npx wrangler secret put SESSION_SECRET`
-7. Deploy: `npx wrangler deploy`.
+7. Optionally configure private Telegram alerts with `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID`. The alert contains only report ID, category, app version, and a short message excerpt; it never forwards contact details or crash diagnostics.\n8. Deploy: `npx wrangler deploy`.
 
 Cloudflare will provide a `workers.dev` URL. Use that HTTPS URL as the app's feedback endpoint. Do not put the admin password or session secret in the Android app or repository.
 
