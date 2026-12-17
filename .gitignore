@@ -17,3 +17,7 @@ build/
 app/build/
 .idea/
 *.iml
+
+# Node tooling
+node_modules/
+support-service/.wrangler/
