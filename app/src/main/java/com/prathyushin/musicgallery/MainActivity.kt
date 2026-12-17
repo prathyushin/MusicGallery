@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
@@ -1672,7 +1672,7 @@ fun MusicGalleryApp(
                             message = "Please update to v7.0.0 now.",
                             releaseNotes = listOf(
                                 "Liquid Glass Spatial Carousel & Wrap-Up",
-                                "Next-gen offline audio engine",
+                                "Local lossless audio playback",
                                 "Faster library scanning"
                             ),
                             downloadUrl = "https://github.com/prathyushin/MusicGallery/releases/latest"
@@ -1847,7 +1847,7 @@ fun MusicGalleryApp(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        imageVector = MusicGalleryIcons.AudioEngine,
                                         contentDescription = "Seasonal Effects",
                                         tint = if (customization.seasonalEffectsEnabled) activePalette.accent else LiquidColors.TextMuted,
                                         modifier = Modifier.size(18.dp)
@@ -1871,7 +1871,7 @@ fun MusicGalleryApp(
                                 when (activeSeason) {
                                     ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
                                     ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
-                                    else -> Icons.Rounded.AutoAwesome
+                                    else -> MusicGalleryIcons.StudioTune
                                 },
                                 "Profile & Atmosphere",
                                 "Greeting name, region & minimal seasonal ambience"

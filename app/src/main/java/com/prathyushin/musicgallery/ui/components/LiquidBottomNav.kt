@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,7 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.BottomNavConfig
 import com.prathyushin.musicgallery.data.ExperienceMode
@@ -119,7 +125,9 @@ fun LiquidBottomNav(
     }
 
     LiquidGlassContainer(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
         shape = RoundedCornerShape(32.dp),
         tint = barTint,
         opticalRefraction = isMusicUi
@@ -134,15 +142,15 @@ fun LiquidBottomNav(
             visibleDestinations.forEach { item ->
                 val icon = iconMap.getValue(item)
                 val label = labelForDestination(item, uiDesignStyle)
-                val selected = destination == item
+                val isSelected = destination == item
                 val useSoftPillHighlight = isGalleryStudio || isMusicUi
                 val activeBg = when {
-                    !selected -> Color.Transparent
+                    !isSelected -> Color.Transparent
                     useSoftPillHighlight -> accentColor.copy(alpha = 0.16f)
                     else -> accentColor
                 }
                 val activeTint = when {
-                    !selected -> LiquidColors.TextSecondary
+                    !isSelected -> LiquidColors.TextSecondary
                     useSoftPillHighlight -> LiquidColors.readableAccent(accentColor)
                     else -> selectedContentTint
                 }
@@ -151,7 +159,11 @@ fun LiquidBottomNav(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
                             .tactilePress(pressedScale = 0.94f) { onDestination(item) }
                             .clip(CircleShape)
                             .background(activeBg),
@@ -168,26 +180,32 @@ fun LiquidBottomNav(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
                             .tactilePress(pressedScale = 0.94f) { onDestination(item) }
                             .clip(CircleShape)
-                            .background(activeBg),
+                            .background(activeBg)
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = activeTint,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = label,
                             style = typeTokens.navLabel.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             color = activeTint,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

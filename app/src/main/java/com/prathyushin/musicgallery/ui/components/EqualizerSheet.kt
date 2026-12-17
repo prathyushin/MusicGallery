@@ -190,7 +190,7 @@ fun EqualizerSheetContent(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "AMBIENT SOUNDSCAPE MIXER",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp),
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
                 color = accentColor
             )
             Row(

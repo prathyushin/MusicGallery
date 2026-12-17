@@ -246,14 +246,14 @@ fun PodcastStudioScreen(
                     Column {
                         Text(
                             text = "PODCAST STUDIO",
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
                             color = StudioLightColors.Amber,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Listen to your\nfavorite shows.",
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
                             color = StudioLightColors.Ink
                         )
                     }
@@ -339,13 +339,13 @@ fun PodcastStudioScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         text = "SUBSCRIBED SHOW",
-                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
                                         color = StudioLightColors.Navy
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = featured.show.title,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = StudioLightColors.Ink,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -628,7 +628,7 @@ private fun PodcastShowDetail(
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = feed.show.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = StudioLightColors.Ink,
                     textAlign = TextAlign.Center
                 )
@@ -795,7 +795,7 @@ private fun PodcastEditorialPlayer(
             }
             Text(
                 text = "EPISODE",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
                 color = StudioLightColors.InkSecondary
             )
             Surface(
@@ -832,7 +832,7 @@ private fun PodcastEditorialPlayer(
 
         Text(
             text = episode.title,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = StudioLightColors.Ink,
             textAlign = TextAlign.Center,
             maxLines = 2,

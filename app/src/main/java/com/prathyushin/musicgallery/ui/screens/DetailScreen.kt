@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Shuffle
@@ -121,7 +121,7 @@ fun CollectionDetailScreen(
                 if (onSmartReorder != null && detail.tracks.size > 2) {
                     IconButton(onClick = onSmartReorder) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = MusicGalleryIcons.SmartQueue,
                             contentDescription = "Smart Reorder by Energy Flow",
                             tint = accentColor
                         )

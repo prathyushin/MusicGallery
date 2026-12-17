@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -186,7 +185,7 @@ fun LiquidUpdateOverlay(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = MusicGalleryIcons.AppUpdate,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(14.dp)
@@ -194,7 +193,7 @@ fun LiquidUpdateOverlay(
                     Text(
                         text = "NEW VERSION · v${update.latestVersionName}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.4.sp,
+                            letterSpacing = 0.2.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = Color.White
@@ -205,7 +204,7 @@ fun LiquidUpdateOverlay(
 
                 Text(
                     text = update.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )

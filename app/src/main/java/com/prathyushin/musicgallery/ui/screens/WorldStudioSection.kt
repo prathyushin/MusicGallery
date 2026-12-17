@@ -22,7 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -400,7 +400,7 @@ fun WorldStudioSection(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WorldCobalt)
             ) {
-                Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                Icon(MusicGalleryIcons.AudioEngine, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Fetch Weekly Mixes")
             }
@@ -567,13 +567,6 @@ private fun CompactPlayableRow(
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(badgeColor)
-        )
-        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = badgeColor, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -600,7 +593,7 @@ private fun WorldCard(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
             color = accentColor,
             fontWeight = FontWeight.Bold
         )

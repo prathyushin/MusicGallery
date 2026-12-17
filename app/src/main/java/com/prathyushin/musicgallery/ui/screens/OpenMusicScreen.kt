@@ -285,7 +285,7 @@ fun OpenMusicScreen(
                             text = "OPEN MUSIC · SONGS, RADIO & CREATIVE COMMONS",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.1.sp
+                                letterSpacing = 0.2.sp
                             ),
                             color = accentColor
                         )

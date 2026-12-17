@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -348,7 +348,7 @@ fun HomeScreen(
                     text = greeting,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.6.sp
+                        letterSpacing = 0.2.sp
                     ),
                     color = labelAccent,
                     maxLines = 1,
@@ -579,7 +579,7 @@ fun HomeScreen(
                                     text = "CONTINUE LISTENING",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.1.sp
+                                        letterSpacing = 0.2.sp
                                     ),
                                     color = labelAccent
                                 )
@@ -718,7 +718,7 @@ fun HomeScreen(
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
+                                    Icon(MusicGalleryIcons.SmartQueue, null, tint = onAccentColor, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "Surprise Me",
@@ -1142,7 +1142,7 @@ private fun SoundtrackHeroCard(
                     text = title,
                     color = Color.White,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         lineHeight = 25.sp
                     ),
                     maxLines = 2,

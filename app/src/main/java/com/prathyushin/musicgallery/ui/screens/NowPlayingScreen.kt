@@ -40,7 +40,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -357,7 +357,7 @@ fun NowPlayingScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
                         color = LiquidColors.TextSecondary
                     )
                     if (sleepTimerRemainingMs != null) {
@@ -670,7 +670,7 @@ fun NowPlayingScreen(
                     IconButton(onClick = onToggleShuffle) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             Icon(
-                                imageVector = if (shuffleMode == ShuffleMode.SMART_SHUFFLE) Icons.Rounded.AutoAwesome else Icons.Rounded.Shuffle,
+                                imageVector = if (shuffleMode == ShuffleMode.SMART_SHUFFLE) MusicGalleryIcons.SmartQueue else Icons.Rounded.Shuffle,
                                 contentDescription = when (shuffleMode) {
                                     ShuffleMode.OFF -> "Shuffle off"
                                     ShuffleMode.SHUFFLE -> "Shuffle on"
@@ -1704,7 +1704,7 @@ private fun CarWorkoutOverlay(
         ) {
             Text(
                 text = "CAR & WORKOUT MODE",
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                 color = accentColor
             )
             Box(
@@ -1721,7 +1721,7 @@ private fun CarWorkoutOverlay(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 maxLines = 2,

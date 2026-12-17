@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.IosShare
@@ -306,7 +306,7 @@ fun GlassPlayerCollectionDetailScreen(
                                 text = detail.subtitle.uppercase(),
                                 style = typeTokens.audioSpecLabel.copy(
                                     fontSize = 11.5.sp,
-                                    letterSpacing = 1.6.sp,
+                                    letterSpacing = 0.2.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = rawTheme.secondaryText,
@@ -385,7 +385,7 @@ fun GlassPlayerCollectionDetailScreen(
                             )
 
                             ImmersionCircleAction(
-                                icon = if (onSmartReorder != null) Icons.Rounded.AutoAwesome else Icons.Rounded.IosShare,
+                                icon = if (onSmartReorder != null) MusicGalleryIcons.SmartQueue else Icons.Rounded.IosShare,
                                 contentDescription = if (onSmartReorder != null) "Smart reorder" else "Export playlist",
                                 fill = rawTheme.glassFill,
                                 border = rawTheme.glassBorder,
@@ -403,7 +403,7 @@ fun GlassPlayerCollectionDetailScreen(
                             text = formatCollectionMetaLine(detail.tracks),
                             style = typeTokens.audioSpecLabel.copy(
                                 fontSize = 10.5.sp,
-                                letterSpacing = 1.3.sp,
+                                letterSpacing = 0.2.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = rawTheme.secondaryText.copy(alpha = 0.72f),

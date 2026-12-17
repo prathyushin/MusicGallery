@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Verified
@@ -130,7 +130,7 @@ fun StatsScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         text = "CRATE RUSH · 60S TRIVIA",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
                                         color = labelAccent
                                     )
                                     Spacer(Modifier.height(3.dp))
@@ -165,7 +165,7 @@ fun StatsScreen(
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "OFFLINE TASTE BLEND (P2P)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
                                     color = labelAccent
                                 )
                                 Text(
@@ -207,7 +207,7 @@ fun StatsScreen(
         item {
             Text(
                 text = "LAST WEEK",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
                 color = LiquidColors.TextSecondary
             )
             Spacer(Modifier.height(12.dp))
@@ -245,7 +245,7 @@ fun StatsScreen(
                 item {
                     Text(
                         text = "On Repeat",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = LiquidColors.TextPrimary
                     )
                     Spacer(Modifier.height(12.dp))
@@ -319,7 +319,7 @@ private fun StatMetricCard(
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = LiquidColors.TextPrimary,
                 maxLines = 1
             )
@@ -367,17 +367,17 @@ private fun YearlyWrapHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(MusicGalleryIcons.ListeningInsights, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Text(
                         text = "${wrap.year} YEARLY WRAP-UP",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                         color = Color.White.copy(alpha = 0.90f)
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Your Year in Sound",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White
                 )
                 Spacer(Modifier.height(4.dp))
@@ -429,7 +429,7 @@ private fun MonthlyRecapSection(
             Text(
                 text = "REPLAY · ${selectedMonth.first}",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    letterSpacing = 2.0.sp,
+                    letterSpacing = 0.2.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = labelAccent
@@ -486,7 +486,7 @@ private fun MonthlyRecapSection(
                 withStyle(SpanStyle(color = LiquidColors.TextSecondary, fontWeight = FontWeight.Medium)) {
                     append("You listened for ")
                 }
-                withStyle(SpanStyle(color = LiquidColors.TextPrimary, fontWeight = FontWeight.Black)) {
+                withStyle(SpanStyle(color = LiquidColors.TextPrimary, fontWeight = FontWeight.Bold)) {
                     append("${recap.minutesPlayed} minutes")
                 }
                 withStyle(SpanStyle(color = LiquidColors.TextSecondary, fontWeight = FontWeight.Medium)) {
@@ -510,7 +510,7 @@ private fun MonthlyRecapSection(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Your Top Artists",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextPrimary
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -563,7 +563,7 @@ private fun MonthlyRecapSection(
                             Text(
                                 text = "${idx + 1}",
                                 style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.Bold,
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.65f),
                                         offset = Offset(0f, 2f),
@@ -609,7 +609,7 @@ private fun MonthlyRecapSection(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Your Top Songs",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextPrimary
                 )
                 LiquidGlassContainer(
@@ -633,7 +633,7 @@ private fun MonthlyRecapSection(
                                 Text(
                                     text = "${idx + 1}",
                                     color = if (idx == 0) labelAccent else LiquidColors.TextSecondary,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     modifier = Modifier.width(24.dp),
                                     textAlign = TextAlign.Center
                                 )
@@ -704,7 +704,7 @@ private fun StreaksAndBadgesCard(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "STREAKS & BADGES",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                         color = labelAccent
                     )
                 }

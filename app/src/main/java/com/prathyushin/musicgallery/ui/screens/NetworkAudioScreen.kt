@@ -200,7 +200,7 @@ fun NetworkAudioSettingsPage(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Network Audio & Radio",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = LiquidColors.TextPrimary
                     )
                     Text(
@@ -409,7 +409,7 @@ fun NetworkAudioSettingsPage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "SAVED STATIONS",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                             color = labelAccent
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -535,15 +535,12 @@ fun NetworkAudioSettingsPage(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(accentColor.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = labelAccent)
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Radio,
+                                contentDescription = null,
+                                tint = labelAccent,
+                                modifier = Modifier.size(24.dp)
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -778,7 +775,7 @@ fun NetworkAudioSettingsPage(
                     ) {
                         Text(
                             text = "OFFLINE CACHED (${cachedTracks.size} · $mb)",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                             color = labelAccent
                         )
                         Text(

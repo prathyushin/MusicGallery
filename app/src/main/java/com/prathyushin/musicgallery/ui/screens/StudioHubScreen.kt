@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Devices
@@ -864,7 +863,7 @@ private fun StudioCard(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
             color = accentColor,
             fontWeight = FontWeight.Bold
         )

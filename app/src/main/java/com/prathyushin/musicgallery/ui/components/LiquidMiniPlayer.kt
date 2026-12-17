@@ -5,16 +5,16 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -23,9 +23,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -66,7 +66,7 @@ fun LiquidMiniPlayer(
 ) {
     val context = LocalContext.current
     val typeTokens = LocalMusicGalleryType.current
-    val height by animateDpAsState(
+    val minHeight by animateDpAsState(
         targetValue = if (playing) 70.dp else 66.dp,
         animationSpec = MotionCraft.Springs.smooth(),
         label = "miniPlayerHeight"
@@ -81,30 +81,31 @@ fun LiquidMiniPlayer(
 
     val hasArtBackdrop = backdropBitmap != null || !track.artworkUri.isNullOrBlank()
     val titleColor = if (hasArtBackdrop) Color.White else LiquidColors.TextPrimary
-    val subtitleColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.78f) else LiquidColors.TextSecondary
+    val subtitleColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.82f) else LiquidColors.TextSecondary
     val iconColor = if (hasArtBackdrop) Color.White else LiquidColors.TextPrimary
-    val favoriteInactiveColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.80f) else LiquidColors.TextSecondary
+    val favoriteInactiveColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.84f) else LiquidColors.TextSecondary
     val borderColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.22f) else LiquidColors.GlassBorder
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = minHeight)
             .clip(shape)
             .background(
                 if (hasArtBackdrop) Color(0xFF0B141D) else LiquidColors.GlassDarkFill
             )
             .border(1.dp, borderColor, shape)
+            .semantics { isTraversalGroup = true }
             .tactilePress(pressedScale = 0.985f, onClick = onOpen)
     ) {
-        // Music Gallery full-bleed artwork backdrop with dark readability scrim
+        // Music Gallery full-bleed artwork backdrop with WCAG-hardened dark readability scrim
         when {
             backdropBitmap != null -> {
                 Image(
                     bitmap = backdropBitmap!!.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.matchParentSize()
                 )
             }
             !track.artworkUri.isNullOrBlank() -> {
@@ -112,7 +113,7 @@ fun LiquidMiniPlayer(
                     model = track.artworkUri,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.matchParentSize()
                 )
             }
         }
@@ -120,13 +121,13 @@ fun LiquidMiniPlayer(
         if (hasArtBackdrop) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xD9071018),
-                                Color(0xB8091520),
-                                Color(0xCC060D14)
+                                Color(0xE0071018),
+                                Color(0xCC091520),
+                                Color(0xD9060D14)
                             )
                         )
                     )
@@ -135,15 +136,23 @@ fun LiquidMiniPlayer(
 
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 9.dp, end = 8.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .padding(start = 9.dp, end = 4.dp, top = 4.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            TrackArtwork(track = track, size = 48.dp, cornerRadius = 14.dp)
+            TrackArtwork(track = track, size = 44.dp, cornerRadius = 13.dp)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .padding(start = 10.dp, end = 4.dp)
+                    .semantics(mergeDescendants = true) {
+                        onClick(label = "Open now playing") {
+                            onOpen()
+                            true
+                        }
+                    }
             ) {
                 Text(
                     text = track.title,
@@ -160,34 +169,46 @@ fun LiquidMiniPlayer(
                     color = subtitleColor
                 )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+            CompactTactileIconButton(
+                onClick = onToggleFavorite,
+                contentDescription = "Favorite track",
+                visualSize = 36.dp,
+                stateDescriptionText = if (isFavorite) "Favorited" else "Not favorited",
+                onClickLabel = if (isFavorite) "Remove from favorites" else "Add to favorites"
+            ) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
+                    contentDescription = null,
                     tint = if (isFavorite) LiquidColors.CrimsonGlow else favoriteInactiveColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .tactilePress(pressedScale = 0.92f, hapticFeedback = true, onClick = onPlayPause)
-                    .clip(CircleShape)
-                    .background(if (hasArtBackdrop) Color.White.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+            CompactTactileIconButton(
+                onClick = onPlayPause,
+                contentDescription = if (playing) "Pause" else "Play",
+                visualSize = 38.dp,
+                containerColor = if (hasArtBackdrop) Color.White.copy(alpha = 0.18f) else accentColor.copy(alpha = 0.14f),
+                stateDescriptionText = if (playing) "Playing" else "Paused",
+                onClickLabel = if (playing) "Pause playback" else "Play track"
             ) {
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play or pause",
+                    contentDescription = null,
                     tint = iconColor,
                     modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+            CompactTactileIconButton(
+                onClick = onNext,
+                contentDescription = "Next track",
+                visualSize = 36.dp,
+                onClickLabel = "Skip to next track"
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next",
-                    tint = iconColor
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

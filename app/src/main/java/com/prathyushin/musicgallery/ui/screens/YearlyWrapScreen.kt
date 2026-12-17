@@ -39,7 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -254,7 +254,7 @@ fun YearlyWrapScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = MusicGalleryIcons.ListeningInsights,
                         contentDescription = null,
                         tint = primaryGlow,
                         modifier = Modifier.size(16.dp)
@@ -262,7 +262,7 @@ fun YearlyWrapScreen(
                     Text(
                         text = "MUSIC GALLERY · ${wrap.year} WRAP",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.8.sp,
+                            letterSpacing = 0.2.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = Color.White.copy(alpha = 0.85f)
@@ -362,7 +362,7 @@ private fun WrapIntroSlide(wrap: YearlyWrapData, glow: Color) {
                 Text(
                     text = wrap.year.toString(),
                     fontSize = 86.sp,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = (-3).sp,
                     color = glow
                 )
@@ -390,15 +390,15 @@ private fun WrapIntroSlide(wrap: YearlyWrapData, glow: Color) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text("${wrap.tracksPlayed}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White)
+                            Text("${wrap.tracksPlayed}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
                             Text("total plays", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                         }
                         Column {
-                            Text("${wrap.uniqueTracks}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White)
+                            Text("${wrap.uniqueTracks}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
                             Text("unique songs", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                         }
                         Column {
-                            Text("${wrap.uniqueArtists}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White)
+                            Text("${wrap.uniqueArtists}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
                             Text("artists", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                         }
                     }
@@ -426,14 +426,14 @@ private fun WrapTimeSlide(wrap: YearlyWrapData, primary: Color, secondary: Color
     ) {
         Text(
             text = "TIME IN YOUR HEADPHONES",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
             color = primary
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = "$animatedMinutes",
             fontSize = 68.sp,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             color = Color.White
         )
         Text(
@@ -449,13 +449,13 @@ private fun WrapTimeSlide(wrap: YearlyWrapData, primary: Color, secondary: Color
         ) {
             LiquidGlassContainer(Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("${wrap.longestStreakDays} days", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = secondary)
+                    Text("${wrap.longestStreakDays} days", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = secondary)
                     Text("longest streak", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                 }
             }
             LiquidGlassContainer(Modifier.weight(1f), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text(wrap.peakMonthLabel, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(wrap.peakMonthLabel, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("peak month (${wrap.peakMonthMinutes}m)", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                 }
             }
@@ -466,7 +466,7 @@ private fun WrapTimeSlide(wrap: YearlyWrapData, primary: Color, secondary: Color
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = "MONTH BY MONTH",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextSecondary
                 )
                 Spacer(Modifier.height(14.dp))
@@ -526,7 +526,7 @@ private fun WrapTopSongSlide(
     ) {
         Text(
             text = "YOUR #1 SONG OF ${wrap.year}",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
             color = glow
         )
         Spacer(Modifier.height(22.dp))
@@ -551,7 +551,7 @@ private fun WrapTopSongSlide(
                     Spacer(Modifier.height(22.dp))
                     Text(
                         text = top.track.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -608,13 +608,13 @@ private fun WrapTopSongsListSlide(
     ) {
         Text(
             text = "TOP 5 ON REPEAT",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
             color = glow
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = "The soundtrack of ${wrap.year}",
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = Color.White
         )
         Spacer(Modifier.height(18.dp))
@@ -631,7 +631,7 @@ private fun WrapTopSongsListSlide(
                         ) {
                             Text(
                                 text = "${index + 1}",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (index == 0) glow else Color.White.copy(alpha = 0.7f),
                                 modifier = Modifier.width(28.dp),
                                 textAlign = TextAlign.Center
@@ -698,7 +698,7 @@ private fun WrapArtistsAndAlbumSlide(
     ) {
         Text(
             text = "TOP ARTISTS & ALBUM",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
             color = glow
         )
         Spacer(Modifier.height(10.dp))
@@ -722,7 +722,7 @@ private fun WrapArtistsAndAlbumSlide(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("#1 ARTIST", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = glow)
-                        Text(topArtist.artist, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(topArtist.artist, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${topArtist.playCount} plays this year", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
                     }
                 }
@@ -782,13 +782,13 @@ private fun WrapSonicSignatureSlide(wrap: YearlyWrapData, primary: Color, second
         Spacer(Modifier.height(10.dp))
         Text(
             text = "YOUR SONIC SIGNATURE",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
             color = primary
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = wrap.listenerRhythmLabel,
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = Color.White
         )
         Spacer(Modifier.height(18.dp))
@@ -847,12 +847,12 @@ private fun WrapFinalePosterSlide(
                     Column {
                         Text(
                             text = "${wrap.year} REPLAY",
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                             color = accentColor
                         )
                         Text(
                             text = if (wrap.userName.isNotBlank()) "${wrap.userName}'s Wrap" else "Your Wrap",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color.White
                         )
                     }
@@ -862,15 +862,15 @@ private fun WrapFinalePosterSlide(
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Text("${wrap.minutesPlayed}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White)
+                        Text("${wrap.minutesPlayed}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
                         Text("MINUTES", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                     }
                     Column {
-                        Text("${wrap.uniqueArtists}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = Color.White)
+                        Text("${wrap.uniqueArtists}", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
                         Text("ARTISTS", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                     }
                     Column {
-                        Text(wrap.peakMonthLabel.take(3).uppercase(), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black), color = accentColor)
+                        Text(wrap.peakMonthLabel.take(3).uppercase(), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = accentColor)
                         Text("PEAK MONTH", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                     }
                 }

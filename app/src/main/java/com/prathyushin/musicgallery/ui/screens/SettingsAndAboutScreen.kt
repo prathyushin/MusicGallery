@@ -44,7 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -394,7 +394,7 @@ private fun SettingsHomeList(
 
         item {
             SettingsCategoryCard(
-                icon = Icons.Rounded.AutoAwesome,
+                icon = MusicGalleryIcons.ThemePalette,
                 title = "Seasonal & Weather Atmosphere",
                 subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge} (${userRegion.label})" else "Ambient effects off",
                 accentColor = accentColor,
@@ -1412,7 +1412,7 @@ fun AboutScreen(
                         ) {
                             Text(
                                 text = "P&P",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
                             )
                         }
@@ -1476,7 +1476,7 @@ fun AboutScreen(
                             Text(
                                 text = "ABOUT THIS APP",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 1.8.sp,
+                                    letterSpacing = 0.2.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = accentColor
@@ -1594,7 +1594,7 @@ private fun SettingsPageTopBar(
 private fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.8.sp, fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
         color = LiquidColors.TextSecondary,
         modifier = Modifier.padding(start = 4.dp)
     )
@@ -1620,15 +1620,12 @@ private fun SettingsCategoryCard(
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(accentColor.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, tint = accentColor, modifier = Modifier.size(22.dp))
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(24.dp)
+            )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1667,7 +1664,7 @@ private fun SettingsGroupCard(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                 color = accentColor
             )
             content()

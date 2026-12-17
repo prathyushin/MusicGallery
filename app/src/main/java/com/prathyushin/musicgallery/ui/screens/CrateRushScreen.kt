@@ -109,7 +109,7 @@ fun CrateRushScreen(
             Column {
                 Text(
                     text = "CRATE RUSH · 60S QUIZ",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
                     color = accentColor
                 )
                 Text(
