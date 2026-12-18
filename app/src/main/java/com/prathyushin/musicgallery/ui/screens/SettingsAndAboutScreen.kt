@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Add
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import android.provider.Settings
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Notifications
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -127,7 +126,6 @@ private enum class SettingsPage {
     BACKUP,
     NETWORK_AUDIO,
     COMMERCIAL_REMOTES,
-    NOTIFICATIONS,
     UPDATES,
     FEEDBACK
 }
@@ -305,11 +303,6 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
 
-            SettingsPage.NOTIFICATIONS -> NotificationsSettingsPage(
-                accentColor = accentColor,
-                onBack = { activePage = SettingsPage.HOME }
-            )
-
             SettingsPage.UPDATES -> UpdatesSettingsPage(
                 updateStatusText = updateStatusText,
                 accentColor = accentColor,
@@ -451,14 +444,6 @@ private fun SettingsHomeList(
             Spacer(Modifier.height(4.dp))
             SettingsSectionLabel("BACKUP, SYSTEM & ABOUT")
             Spacer(Modifier.height(6.dp))
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Notifications,
-                title = "Notifications",
-                subtitle = "Categories, frequency caps & quiet hours",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.NOTIFICATIONS) }
-            )
-            Spacer(Modifier.height(8.dp))
             SettingsCategoryCard(
                 icon = Icons.Rounded.Backup,
                 title = "Backup & Restore",
@@ -1972,164 +1957,5 @@ private fun FeedbackSettingsPage(
                 }
             }
         }
-    }
-}
-
-
-@Composable
-private fun NotificationsSettingsPage(
-    accentColor: Color,
-    onBack: () -> Unit
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var prefs by remember { mutableStateOf(MusicGalleryNotificationCenter.loadPreferences(context)) }
-    val hasSystemPermission = remember(context) {
-        MusicGalleryNotificationCenter.hasNotificationPermission(context)
-    }
-
-    fun updatePrefs(updated: com.prathyushin.musicgallery.data.NotificationPreferences) {
-        prefs = updated
-        MusicGalleryNotificationCenter.savePreferences(context, updated)
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
-    ) {
-        item {
-            SettingsPageTopBar(
-                title = "Notifications",
-                subtitle = "Choose what Music Gallery can notify you about",
-                onBack = onBack
-            )
-        }
-
-        item {
-            SettingsGroupCard("System permission & channels", accentColor) {
-                Text(
-                    text = if (hasSystemPermission) {
-                        "Android notifications are enabled. Each category uses its own Android channel."
-                    } else {
-                        "Notifications are currently blocked in Android settings."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Open Android notification settings",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = accentColor,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                            runCatching { context.startActivity(intent) }
-                        }
-                        .padding(vertical = 6.dp)
-                )
-            }
-        }
-
-        item {
-            SettingsGroupCard("Categories", accentColor) {
-                NotificationToggleRow(
-                    title = "New music and releases",
-                    subtitle = "New additions and artist releases · Max 2 per week",
-                    checked = prefs.newMusicEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(newMusicEnabled = it)) }
-                )
-                NotificationToggleRow(
-                    title = "Music recommendations",
-                    subtitle = "Optional playlist and discovery suggestions · Max 1 per week",
-                    checked = prefs.recommendationsEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(recommendationsEnabled = it)) }
-                )
-                NotificationToggleRow(
-                    title = "App updates",
-                    subtitle = "New features and security updates · Only when relevant",
-                    checked = prefs.appUpdatesEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(appUpdatesEnabled = it)) }
-                )
-                NotificationToggleRow(
-                    title = "Download notifications",
-                    subtitle = "Download completion, errors, and library updates · Immediate",
-                    checked = prefs.downloadsEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(downloadsEnabled = it)) }
-                )
-                NotificationToggleRow(
-                    title = "Listening insights",
-                    subtitle = "Monthly on-device listening summaries · Once per month",
-                    checked = prefs.listeningInsightsEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(listeningInsightsEnabled = it)) }
-                )
-                NotificationToggleRow(
-                    title = "Announcements",
-                    subtitle = "Occasional important news from Music Gallery",
-                    checked = prefs.announcementsEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(announcementsEnabled = it)) }
-                )
-            }
-        }
-
-        item {
-            SettingsGroupCard("Quiet hours", accentColor) {
-                NotificationToggleRow(
-                    title = "Quiet hours (10:00 PM – 8:00 AM)",
-                    subtitle = "Pauses non-urgent alerts overnight. Active downloads still notify immediately.",
-                    checked = prefs.quietHoursEnabled,
-                    onCheckedChange = { updatePrefs(prefs.copy(quietHoursEnabled = it)) }
-                )
-            }
-        }
-
-        item {
-            SettingsGroupCard("Playback controls", accentColor) {
-                Text(
-                    text = "Lock-screen and shade playback controls stay active through Android's media notification system even if you turn off all categories above.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotificationToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-        ) {
-            Text(
-                text = title,
-                color = LiquidColors.TextPrimary,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-            )
-            Text(
-                text = subtitle,
-                color = LiquidColors.TextSecondary,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
