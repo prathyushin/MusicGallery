@@ -298,6 +298,7 @@ fun MusicGalleryApp(
     val weatherMix by libraryViewModel.weatherMix.collectAsState()
     val habitMix by libraryViewModel.habitMix.collectAsState()
     val daylistMix by libraryViewModel.daylistMix.collectAsState()
+    val weeklyDiscoveryDrop by libraryViewModel.weeklyDiscoveryDrop.collectAsState()
     val rediscoverMix by libraryViewModel.rediscoverMix.collectAsState()
     val deepCutsMix by libraryViewModel.deepCutsMix.collectAsState()
     val constellationMix by libraryViewModel.constellationMix.collectAsState()
@@ -1406,6 +1407,7 @@ fun MusicGalleryApp(
                                         weatherMix = weatherMix,
                                         habitMix = habitMix,
                                         daylistMix = daylistMix,
+                                        weeklyDiscoveryDrop = weeklyDiscoveryDrop,
                                         lastCollection = lastCollection,
                                         onResumeLastCollection = {
                                             val saved = lastCollection

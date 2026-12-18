@@ -13,6 +13,8 @@ import com.prathyushin.musicgallery.data.DuplicateGroup
 import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.RecapEngine
 import com.prathyushin.musicgallery.data.StreaksAndBadges
+import com.prathyushin.musicgallery.data.WeeklyDiscoveryDrop
+import com.prathyushin.musicgallery.data.WeeklyDiscoveryEngine
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.data.TrackMetadataFetcher
 import com.prathyushin.musicgallery.data.YearlyWrapData
@@ -109,6 +111,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _daylistMix = MutableStateFlow<DaylistMix?>(null)
     val daylistMix: StateFlow<DaylistMix?> = _daylistMix.asStateFlow()
+
+    private val _weeklyDiscoveryDrop = MutableStateFlow<WeeklyDiscoveryDrop?>(null)
+    val weeklyDiscoveryDrop: StateFlow<WeeklyDiscoveryDrop?> = _weeklyDiscoveryDrop.asStateFlow()
 
     private val _rediscoverMix = MutableStateFlow<CuratedMix?>(null)
     val rediscoverMix: StateFlow<CuratedMix?> = _rediscoverMix.asStateFlow()
@@ -621,6 +626,13 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             nowMs = nowMs,
             diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
+
+        _weeklyDiscoveryDrop.value = WeeklyDiscoveryEngine.buildWeeklyDiscoveryDrop(
+            tracks = scanned,
+            events = yearEvents,
+            favoriteIds = favIds,
+            nowMs = nowMs
+        )
 
         _rediscoverMix.value = VibeRecommendationEngine.buildRediscoverMix(
             tracks = scanned,

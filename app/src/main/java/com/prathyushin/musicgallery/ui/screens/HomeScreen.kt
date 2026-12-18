@@ -59,6 +59,7 @@ import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.PrimaryActionKind
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.data.WeeklyDiscoveryDrop
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerHomeScreen
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
@@ -90,6 +91,7 @@ fun HomeScreen(
     weatherMix: CuratedMix? = null,
     habitMix: CuratedMix? = null,
     daylistMix: DaylistMix? = null,
+    weeklyDiscoveryDrop: WeeklyDiscoveryDrop? = null,
     lastCollection: Pair<String, String>? = null,
     onResumeLastCollection: (() -> Unit)? = null,
     rediscoverMix: CuratedMix? = null,
@@ -781,6 +783,64 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isFullStudio && weeklyDiscoveryDrop != null && weeklyDiscoveryDrop.tracks.isNotEmpty()) {
+                item {
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onOpenMix(
+                                    weeklyDiscoveryDrop.title,
+                                    "${weeklyDiscoveryDrop.refreshCountdown} · ${weeklyDiscoveryDrop.subtitle}",
+                                    weeklyDiscoveryDrop.tracks
+                                )
+                            },
+                        shape = RoundedCornerShape(22.dp),
+                        tint = accentColor.copy(alpha = 0.10f)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(
+                                track = weeklyDiscoveryDrop.tracks.firstOrNull(),
+                                size = 56.dp,
+                                cornerRadius = 14.dp
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "WEEKLY DISCOVERY · ${weeklyDiscoveryDrop.refreshCountdown.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = labelAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = weeklyDiscoveryDrop.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${weeklyDiscoveryDrop.tracks.size} tracks · ${weeklyDiscoveryDrop.subtitle}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
