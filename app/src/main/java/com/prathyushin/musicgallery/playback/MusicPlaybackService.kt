@@ -35,6 +35,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -158,7 +159,19 @@ class MusicPlaybackService : MediaLibraryService() {
             liveDirectFactory = resolvingFactory
         )
 
+        // Fast-start buffer profile: start internet audio in ~750ms instead of ExoPlayer's 2.5s default
+        val fastLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 12_000,
+                /* maxBufferMs = */ 45_000,
+                /* bufferForPlaybackMs = */ 750,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         val player = ExoPlayer.Builder(this, renderersFactory)
+            .setLoadControl(fastLoadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(routingDataSourceFactory))
             .build().apply {
             setAudioAttributes(

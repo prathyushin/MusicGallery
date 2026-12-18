@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -507,21 +508,27 @@ object FreeMusicMegaAggregator {
 
             val batches: List<List<LegalCatalogTrack>> = coroutineScope {
                 val audiusDeferred = async {
-                    AudiusCatalogClient.searchTracks(cleanQuery, limit = limitPerSource + 6, offset = offset)
-                        .getOrNull().orEmpty()
+                    withTimeoutOrNull(4_000L) {
+                        AudiusCatalogClient.searchTracks(cleanQuery, limit = limitPerSource + 6, offset = offset)
+                            .getOrNull().orEmpty()
+                    }.orEmpty()
                 }
                 val ccMixterDeferred = async {
-                    CcMixterCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, offset = offset)
-                        .getOrNull().orEmpty()
+                    withTimeoutOrNull(3_000L) {
+                        CcMixterCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, offset = offset)
+                            .getOrNull().orEmpty()
+                    }.orEmpty()
                 }
                 val openverseDeferred = async {
                     if (safePage <= 3) {
-                        val ovQuery = cleanQuery.ifBlank {
-                            listOf("music song", "lofi beat", "indie vocal")[(safePage - 1) % 3]
-                        }
-                        OpenverseAudioClient.searchAudio(ovQuery, limitPerSource)
-                            .getOrNull().orEmpty()
-                            .map { it.toLegalCatalogTrack() }
+                        withTimeoutOrNull(3_000L) {
+                            val ovQuery = cleanQuery.ifBlank {
+                                listOf("music song", "lofi beat", "indie vocal")[(safePage - 1) % 3]
+                            }
+                            OpenverseAudioClient.searchAudio(ovQuery, limitPerSource)
+                                .getOrNull().orEmpty()
+                                .map { it.toLegalCatalogTrack() }
+                        }.orEmpty()
                     } else {
                         emptyList()
                     }
@@ -532,8 +539,10 @@ object FreeMusicMegaAggregator {
                         cleanQuery.contains("violin", ignoreCase = true) ||
                         safePage % 3 == 0
                     ) {
-                        MusopenCommonsClient.searchRecordings(cleanQuery.ifBlank { "Musopen" }, limit = 8, offset = offset)
-                            .getOrNull().orEmpty()
+                        withTimeoutOrNull(3_000L) {
+                            MusopenCommonsClient.searchRecordings(cleanQuery.ifBlank { "Musopen" }, limit = 8, offset = offset)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
                     } else {
                         emptyList()
                     }
@@ -956,8 +965,8 @@ private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
 private fun httpGet(urlStr: String, extraHeaders: Map<String, String> = emptyMap()): String {
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 8_000
-        readTimeout = 10_000
+        connectTimeout = 5_000
+        readTimeout = 6_500
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
         setRequestProperty("Api-User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
