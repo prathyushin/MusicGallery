@@ -37,9 +37,18 @@ object MusicGalleryNotificationCenter {
     private const val KEY_QUIET_END = "quiet_end_hour"
     private const val KEY_HISTORY_PREFIX = "history_"
 
+    const val EXTRA_NOTIF_ACTION = "mg_notif_deep_link_action"
+    const val ACTION_PLAY_DAYLIST = "PLAY_DAYLIST"
+    const val ACTION_RESUME_LAST = "RESUME_LAST"
+    const val ACTION_SURPRISE_ME = "SURPRISE_ME"
+    const val ACTION_OPEN_STATS = "OPEN_STATS"
+    const val ACTION_OPEN_EXPLORE = "OPEN_EXPLORE"
+
+    private const val CHANNEL_ENGAGEMENT_ID = "mg_listening_cues"
     private const val ID_DOWNLOAD = 6301
     private const val ID_LIBRARY_SCAN = 6302
     private const val ID_MONTHLY_RECAP = 6303
+    private const val ID_ENGAGEMENT_CUE = 6304
 
     fun loadPreferences(context: Context): NotificationPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -89,6 +98,16 @@ object MusicGalleryNotificationCenter {
                 }
                 manager.createNotificationChannel(channel)
             }
+        }
+        if (manager.getNotificationChannel(CHANNEL_ENGAGEMENT_ID) == null) {
+            val cueChannel = NotificationChannel(
+                CHANNEL_ENGAGEMENT_ID,
+                "Daily Mix & Listening Cues",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Timely Daylist updates, resume prompts, streak nudges, and weekly listening recaps"
+            }
+            manager.createNotificationChannel(cueChannel)
         }
     }
 
@@ -190,6 +209,55 @@ object MusicGalleryNotificationCenter {
             title = "$monthLabel listening summary ready",
             message = "You listened for $minutesPlayed minutes.$artistPart"
         )
+    }
+
+    /**
+     * Posts a high-craft, 1-tap deep-linked engagement notification (Daylist ready,
+     * Pick up where you left off, Gentle Streak nudge, or Weekly Recap gift).
+     */
+    fun postSmartEngagementNotification(
+        context: Context,
+        title: String,
+        message: String,
+        actionLabel: String = "Play Now",
+        deepLinkAction: String = ACTION_PLAY_DAYLIST
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureAllChannels(context)
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_NOTIF_ACTION, deepLinkAction)
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            ID_ENGAGEMENT_CUE,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val actionPi = PendingIntent.getActivity(
+            context,
+            ID_ENGAGEMENT_CUE + 10,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ENGAGEMENT_ID)
+            .setSmallIcon(R.drawable.ic_music_notification)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setAutoCancel(true)
+            .setContentIntent(contentPi)
+            .addAction(R.drawable.ic_music_notification, actionLabel, actionPi)
+            .build()
+
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(ID_ENGAGEMENT_CUE, notification)
+            true
+        }.getOrDefault(false)
     }
 
     private fun postNotification(

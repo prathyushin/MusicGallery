@@ -392,6 +392,27 @@ class SessionStore(context: Context) {
         prefs.edit().putInt(KEY_DAILY_REMINDER_HOUR, hour?.coerceIn(0, 23) ?: -1).apply()
     }
 
+    fun isSmartRemindersEnabled(): Boolean =
+        prefs.getBoolean(KEY_SMART_REMINDERS_ENABLED, true)
+
+    fun setSmartRemindersEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_REMINDERS_ENABLED, enabled).apply()
+    }
+
+    fun getLastActivePlayAtMs(): Long =
+        prefs.getLong(KEY_LAST_ACTIVE_PLAY_MS, 0L)
+
+    fun saveLastActivePlayAtMs(tsMs: Long) {
+        prefs.edit().putLong(KEY_LAST_ACTIVE_PLAY_MS, tsMs).apply()
+    }
+
+    fun getLastEngagementNotifAtMs(): Long =
+        prefs.getLong(KEY_LAST_ENGAGEMENT_NOTIF_MS, 0L)
+
+    fun saveLastEngagementNotifAtMs(tsMs: Long) {
+        prefs.edit().putLong(KEY_LAST_ENGAGEMENT_NOTIF_MS, tsMs).apply()
+    }
+
     companion object {
         const val MODE_MUSIC = "MUSIC"
         const val MODE_PODCAST = "PODCAST"
@@ -429,6 +450,9 @@ class SessionStore(context: Context) {
         private const val KEY_WEEKLY_GOAL_MINUTES = "core_loop_weekly_goal_minutes"
         private const val KEY_COMPLETED_SESSIONS = "core_loop_completed_sessions"
         private const val KEY_DAILY_REMINDER_HOUR = "core_loop_daily_reminder_hour"
+        private const val KEY_SMART_REMINDERS_ENABLED = "core_loop_smart_reminders_enabled"
+        private const val KEY_LAST_ACTIVE_PLAY_MS = "core_loop_last_active_play_ms"
+        private const val KEY_LAST_ENGAGEMENT_NOTIF_MS = "core_loop_last_engagement_notif_ms"
         private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"
         private const val KEY_ACTIVE_UI_PROFILE_ID = "design_lab_active_profile_id"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"

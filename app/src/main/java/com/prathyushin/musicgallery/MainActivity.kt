@@ -108,6 +108,7 @@ import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.LiquidNavStyle
 import com.prathyushin.musicgallery.data.ListeningFocus
+import com.prathyushin.musicgallery.data.ListeningNotificationScheduler
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.SessionProgressSnapshot
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
@@ -729,13 +730,26 @@ fun MusicGalleryApp(
             ?: queueTracks.getOrNull(currentQueueIndex)
     }
 
+    var pendingNotifAction by remember {
+        mutableStateOf(
+            activity?.intent?.getStringExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        ListeningNotificationScheduler.scheduleNext(context)
+    }
+
+
     LaunchedEffect(currentTrack?.id) {
         if (currentTrack == null) return@LaunchedEffect
+        val nowMs = System.currentTimeMillis()
+        sessionStore.saveLastActivePlayAtMs(nowMs)
         if (sessionStartedAtMs == 0L) {
-            sessionStartedAtMs = System.currentTimeMillis()
+            sessionStartedAtMs = nowMs
         }
         sessionTracksPlayed += 1
-        val elapsedMin = ((System.currentTimeMillis() - sessionStartedAtMs) / 60_000L).toInt().coerceAtLeast(1)
+        val elapsedMin = ((nowMs - sessionStartedAtMs) / 60_000L).toInt().coerceAtLeast(1)
         if (!sessionCreditedThisRun && ListeningSessionEngine.isMeaningfulSession(sessionTracksPlayed, elapsedMin)) {
             sessionCreditedThisRun = true
             completedSessionsCount = sessionStore.incrementCompletedSessionsCount()
@@ -1014,6 +1028,60 @@ fun MusicGalleryApp(
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         controller.playQueue(list, index)
+    }
+
+    LaunchedEffect(pendingNotifAction, tracks.size, daylistMix) {
+        val action = pendingNotifAction ?: return@LaunchedEffect
+        when (action) {
+            MusicGalleryNotificationCenter.ACTION_OPEN_STATS -> {
+                destination = AppDestination.STATS
+                pendingNotifAction = null
+                activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+            }
+            MusicGalleryNotificationCenter.ACTION_OPEN_EXPLORE -> {
+                destination = AppDestination.DISCOVER
+                pendingNotifAction = null
+                activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+            }
+            MusicGalleryNotificationCenter.ACTION_PLAY_DAYLIST -> {
+                val mixTracks = daylistMix?.tracks.orEmpty()
+                if (mixTracks.isNotEmpty()) {
+                    playList(mixTracks, 0)
+                    pendingNotifAction = null
+                    activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+                } else if (tracks.isNotEmpty()) {
+                    libraryViewModel.surpriseMeRadio { q -> playList(q, 0) }
+                    pendingNotifAction = null
+                    activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+                }
+            }
+            MusicGalleryNotificationCenter.ACTION_RESUME_LAST -> {
+                if (tracks.isNotEmpty()) {
+                    val saved = lastCollection
+                    if (saved != null) {
+                        val matchAlbum = albums.firstOrNull { it.name == saved.first }
+                        val matchArtist = artists.firstOrNull { it.name == saved.first }
+                        val matchPl = playlists.firstOrNull { it.name == saved.first }
+                        val toPlay = matchAlbum?.tracks
+                            ?: matchArtist?.tracks
+                            ?: matchPl?.trackIds?.mapNotNull { tracksById[it] }
+                            ?: tracks.take(25)
+                        if (toPlay.isNotEmpty()) playList(toPlay, 0)
+                    } else {
+                        libraryViewModel.surpriseMeRadio { q -> playList(q, 0) }
+                    }
+                    pendingNotifAction = null
+                    activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+                }
+            }
+            MusicGalleryNotificationCenter.ACTION_SURPRISE_ME -> {
+                if (tracks.isNotEmpty()) {
+                    libraryViewModel.surpriseMeRadio { q -> playList(q, 0) }
+                    pendingNotifAction = null
+                    activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_ACTION)
+                }
+            }
+        }
     }
 
     fun startRadioFrom(seed: Track) {
@@ -2467,6 +2535,12 @@ fun MusicGalleryApp(
                         val nextHour = if (enabled) currentHourNow else null
                         dailyReminderHour = nextHour
                         sessionStore.saveDailyReminderHour(nextHour)
+                        sessionStore.setSmartRemindersEnabled(enabled)
+                        if (enabled) {
+                            ListeningNotificationScheduler.scheduleNext(context, nextHour)
+                        } else {
+                            ListeningNotificationScheduler.cancel(context)
+                        }
                         Toast.makeText(
                             context,
                             if (enabled) "Daily listening cue saved for this hour" else "Daily listening cue turned off",
