@@ -81,6 +81,7 @@ class SessionStore(context: Context) {
             )
             .putBoolean(KEY_BOTTOM_NAV_ICON_ONLY, c.bottomNavConfig.iconOnly)
             .putBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, c.bottomNavConfig.isCustomized)
+            .putString(KEY_BOTTOM_NAV_STYLE, c.bottomNavConfig.navStyle.name)
             .apply()
     }
 
@@ -138,7 +139,12 @@ class SessionStore(context: Context) {
             bottomNavConfig = BottomNavConfig(
                 destinations = parsedDestinations,
                 iconOnly = prefs.getBoolean(KEY_BOTTOM_NAV_ICON_ONLY, false),
-                isCustomized = prefs.getBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, false)
+                isCustomized = prefs.getBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, false),
+                navStyle = runCatching {
+                    LiquidNavStyle.valueOf(
+                        prefs.getString(KEY_BOTTOM_NAV_STYLE, LiquidNavStyle.GLASS_LENS.name)!!
+                    )
+                }.getOrDefault(LiquidNavStyle.GLASS_LENS)
             )
         )
     }
@@ -383,6 +389,7 @@ class SessionStore(context: Context) {
         private const val KEY_BOTTOM_NAV_DESTINATIONS = "cust_bottom_nav_destinations"
         private const val KEY_BOTTOM_NAV_ICON_ONLY = "cust_bottom_nav_icon_only"
         private const val KEY_BOTTOM_NAV_CUSTOMIZED = "cust_bottom_nav_customized"
+        private const val KEY_BOTTOM_NAV_STYLE = "cust_bottom_nav_style"
         private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"
         private const val KEY_ACTIVE_UI_PROFILE_ID = "design_lab_active_profile_id"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"

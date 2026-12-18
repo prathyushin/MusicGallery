@@ -232,6 +232,13 @@ object HomeOrderEngine {
     }
 }
 
+enum class LiquidNavStyle(val label: String, val shortLabel: String) {
+    GLASS_LENS("Glass Lens", "Lens"),
+    HOP("Hop", "Hop"),
+    LIQUID_NOTCH("Liquid Notch", "Notch"),
+    NAME_PILL("Name Pill", "Pill")
+}
+
 data class BottomNavConfig(
     val destinations: List<AppDestination> = listOf(
         AppDestination.HOME,
@@ -240,7 +247,8 @@ data class BottomNavConfig(
         AppDestination.STATS
     ),
     val iconOnly: Boolean = false,
-    val isCustomized: Boolean = false
+    val isCustomized: Boolean = false,
+    val navStyle: LiquidNavStyle = LiquidNavStyle.GLASS_LENS
 ) {
     fun toggleDestination(dest: AppDestination): BottomNavConfig {
         val current = destinations

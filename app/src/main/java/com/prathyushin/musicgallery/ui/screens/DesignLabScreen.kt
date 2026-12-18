@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.BottomNavConfig
+import com.prathyushin.musicgallery.data.LiquidNavStyle
 import com.prathyushin.musicgallery.data.DesignerPlaygroundEngine
 import com.prathyushin.musicgallery.data.DynamicLauncherIcon
 import com.prathyushin.musicgallery.data.ExtendedScrubberStyle
@@ -478,6 +479,20 @@ fun DesignLabScreen(
                                     checked = bottomNavConfig.iconOnly,
                                     onCheckedChange = { onUpdateBottomNavConfig(bottomNavConfig.copy(iconOnly = it)) }
                                 )
+                            }
+                            Text(
+                                text = "Liquid Glass Navigation Style",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary
+                            )
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LiquidNavStyle.entries.forEach { styleOpt ->
+                                    FilterChip(
+                                        selected = bottomNavConfig.navStyle == styleOpt,
+                                        onClick = { onUpdateBottomNavConfig(bottomNavConfig.copy(navStyle = styleOpt)) },
+                                        label = { Text(styleOpt.label) }
+                                    )
+                                }
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AppDestination.entries.forEach { dest ->

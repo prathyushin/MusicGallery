@@ -106,6 +106,7 @@ import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.data.ExperienceMode
+import com.prathyushin.musicgallery.data.LiquidNavStyle
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
@@ -1987,7 +1988,41 @@ fun MusicGalleryApp(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Liquid Glass Navigation",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LiquidNavStyle.entries.forEach { styleOpt ->
+                                val selected = customization.bottomNavConfig.navStyle == styleOpt
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) activePalette.accent else LiquidColors.SurfaceElevated)
+                                        .clickable {
+                                            customization = customization.copy(
+                                                bottomNavConfig = customization.bottomNavConfig.copy(navStyle = styleOpt)
+                                            )
+                                            sessionStore.saveCustomization(customization)
+                                        }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = styleOpt.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
