@@ -57,6 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Star
+import com.prathyushin.musicgallery.ui.components.TrackArtwork
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -318,82 +322,54 @@ fun GlassPlayerCollectionDetailScreen(
 
                         Spacer(Modifier.height(16.dp))
 
-                        // Iconic 5-Control Action Strip: Balanced Play Pill + 4 Circular Glass Buttons
+                        // Iconic Centered 3-Control Hero Row: [Shuffle Glass Orb] [Crisp White Play Circle] [Pin/Star Glass Orb]
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .width(102.dp)
-                                    .height(42.dp)
-                                    .clip(CircleShape)
-                                    .background(playPillColor)
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                                    .tactilePress(pressedScale = 0.94f) {
-                                        if (detail.tracks.isNotEmpty()) onPlayTracks(detail.tracks, 0)
-                                    },
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play all",
-                                    tint = rawTheme.playPillTextColor,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "Play",
-                                    style = typeTokens.buttonLabel.copy(
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = rawTheme.playPillTextColor
-                                )
-                            }
-
                             ImmersionCircleAction(
                                 icon = Icons.Rounded.Shuffle,
-                                contentDescription = "Shuffle album",
-                                fill = rawTheme.glassFill,
-                                border = rawTheme.glassBorder,
+                                contentDescription = "Shuffle collection",
+                                fill = Color.White.copy(alpha = 0.14f),
+                                border = Color.White.copy(alpha = 0.30f),
                                 tint = rawTheme.primaryText,
                                 onClick = {
                                     if (detail.tracks.isNotEmpty()) onPlayTracks(detail.tracks.shuffled(), 0)
                                 }
                             )
 
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .shadow(
+                                        elevation = 14.dp,
+                                        shape = CircleShape,
+                                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                                        spotColor = Color.Black.copy(alpha = 0.45f)
+                                    )
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .tactilePress(pressedScale = 0.92f) {
+                                        if (detail.tracks.isNotEmpty()) onPlayTracks(detail.tracks, 0)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play all",
+                                    tint = Color(0xFF101216),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+
                             ImmersionCircleAction(
-                                icon = Icons.Rounded.PushPin,
+                                icon = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                 contentDescription = if (isPinned) "Unpin collection" else "Pin collection",
-                                fill = if (isPinned) playPillColor.copy(alpha = 0.45f) else rawTheme.glassFill,
-                                border = if (isPinned) playPillColor else rawTheme.glassBorder,
+                                fill = if (isPinned) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.14f),
+                                border = if (isPinned) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.30f),
                                 tint = rawTheme.primaryText,
                                 onClick = onTogglePin
-                            )
-
-                            ImmersionCircleAction(
-                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                contentDescription = "Add all to queue",
-                                fill = rawTheme.glassFill,
-                                border = rawTheme.glassBorder,
-                                tint = rawTheme.primaryText,
-                                onClick = {
-                                    detail.tracks.forEach { onAddToQueue(it) }
-                                }
-                            )
-
-                            ImmersionCircleAction(
-                                icon = if (onSmartReorder != null) MusicGalleryIcons.SmartQueue else Icons.Rounded.IosShare,
-                                contentDescription = if (onSmartReorder != null) "Smart reorder" else "Export playlist",
-                                fill = rawTheme.glassFill,
-                                border = rawTheme.glassBorder,
-                                tint = rawTheme.primaryText,
-                                onClick = {
-                                    onSmartReorder?.invoke() ?: onExportM3u8?.invoke()
-                                }
                             )
                         }
 
@@ -413,6 +389,80 @@ fun GlassPlayerCollectionDetailScreen(
 
                         Spacer(Modifier.height(12.dp))
                         HorizontalDivider(thickness = 0.5.dp, color = rawTheme.dividerColor)
+                    }
+                }
+            }
+
+            // 1.5. Frosted Translucent Glass Featured Top Track Card
+            val featuredTrack = detail.tracks.firstOrNull()
+            if (featuredTrack != null) {
+                item(key = "featured_top_track") {
+                    val cardShape = RoundedCornerShape(22.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .clip(cardShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.White.copy(alpha = 0.03f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.36f),
+                                        Color.White.copy(alpha = 0.08f),
+                                        Color.White.copy(alpha = 0.22f)
+                                    )
+                                ),
+                                shape = cardShape
+                            )
+                            .tactilePress(pressedScale = 0.98f) { onPlayTracks(detail.tracks, 0) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        TrackArtwork(
+                            track = featuredTrack,
+                            size = 58.dp,
+                            cornerRadius = 14.dp
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Top Song",
+                                style = typeTokens.audioSpecLabel.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = rawTheme.secondaryText.copy(alpha = 0.80f),
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = featuredTrack.title,
+                                style = typeTokens.trackTitleRow.copy(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = rawTheme.primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = featuredTrack.artist,
+                                style = typeTokens.albumMeta.copy(fontSize = 13.sp),
+                                color = rawTheme.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

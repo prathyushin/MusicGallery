@@ -118,18 +118,18 @@ fun LiquidGlassContainer(
     val isLight = LiquidColors.isLightMode
     val glassIntensity = LocalGlassIntensity.current.coerceIn(0.25f, 1.0f)
     val effectiveTint = tint.copy(alpha = (tint.alpha * (1.22f - 0.36f * glassIntensity)).coerceIn(0.25f, 0.96f))
-    val specularBorder = Brush.verticalGradient(
+    val specularBorder = Brush.linearGradient(
         colors = if (isLight) {
             listOf(
-                Color(0xFFFFFFFF),
+                Color(0xF2FFFFFF),
                 Color(0x220F172A),
-                Color(0x180F172A)
+                Color(0xCCFFFFFF)
             )
         } else {
             listOf(
-                LiquidColors.GlassHighlightTop,
-                Color(0x18B8D0DE),
-                LiquidColors.GlassHighlightBottom
+                Color.White.copy(alpha = 0.40f),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.24f)
             )
         }
     )

@@ -1,16 +1,19 @@
 package com.prathyushin.musicgallery.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
@@ -20,9 +23,12 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -35,8 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.BottomNavConfig
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
-import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerBottomNav
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerBottomNav
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.ui.typography.LocalMusicGalleryType
 
@@ -113,102 +119,199 @@ fun LiquidBottomNav(
         AppDestination.STATS to Icons.Rounded.BarChart,
         AppDestination.SEARCH to Icons.Rounded.Search
     )
-    val isGalleryStudio = uiDesignStyle == UiDesignStyle.GALLERY_STUDIO
-    val isMusicUi = uiDesignStyle == UiDesignStyle.MUSIC_UI
     val visibleDestinations = resolveNavigationDestinations(experienceMode, bottomNavConfig)
-    val typeTokens = LocalMusicGalleryType.current
-    val selectedContentTint = LiquidColors.contentOnAccent(accentColor)
-    val barTint = when {
-        isGalleryStudio && !LiquidColors.isLightMode -> Color(0xEB151519)
-        LiquidColors.isLightMode -> Color(0xEBFFFFFF)
-        else -> Color(0xEB0B1822)
+    val hasDetachedSearch = AppDestination.SEARCH in visibleDestinations && visibleDestinations.size >= 3
+    val capsuleDestinations = if (hasDetachedSearch) {
+        visibleDestinations.filter { it != AppDestination.SEARCH }
+    } else {
+        visibleDestinations
     }
 
-    LiquidGlassContainer(
+    val typeTokens = LocalMusicGalleryType.current
+    val isLight = LiquidColors.isLightMode
+
+    // True translucent crystal Liquid Glass surface with diagonal specular rim refraction
+    val glassBaseFill = if (isLight) Color(0x99FFFFFF) else Color(0x5C121923)
+    val glassSheen = Brush.linearGradient(
+        colors = if (isLight) {
+            listOf(
+                Color.White.copy(alpha = 0.65f),
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.45f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.03f),
+                Color.White.copy(alpha = 0.10f)
+            )
+        }
+    )
+    val specularRim = Brush.linearGradient(
+        colors = if (isLight) {
+            listOf(
+                Color.White.copy(alpha = 0.92f),
+                Color(0x240F172A),
+                Color.White.copy(alpha = 0.80f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.44f),
+                Color.White.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.30f)
+            )
+        }
+    )
+    val activeGlassPillFill = if (isLight) Color(0x260F172A) else Color.White.copy(alpha = 0.17f)
+    val activeGlassPillRim = if (isLight) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.26f)
+    val selectedTint = if (isLight) LiquidColors.readableAccent(accentColor) else Color.White
+    val inactiveTint = if (isLight) Color(0xB30F172A) else Color.White.copy(alpha = 0.66f)
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { isTraversalGroup = true },
-        shape = RoundedCornerShape(32.dp),
-        tint = barTint,
-        opticalRefraction = isMusicUi
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        // Main floating translucent Liquid Glass capsule
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .weight(1f)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.45f)
+                )
+                .clip(CircleShape)
+                .background(glassBaseFill)
+                .background(glassSheen)
+                .border(1.dp, specularRim, CircleShape)
         ) {
-            visibleDestinations.forEach { item ->
-                val icon = iconMap.getValue(item)
-                val label = labelForDestination(item, uiDesignStyle)
-                val isSelected = destination == item
-                val useSoftPillHighlight = isGalleryStudio || isMusicUi
-                val activeBg = when {
-                    !isSelected -> Color.Transparent
-                    useSoftPillHighlight -> accentColor.copy(alpha = 0.16f)
-                    else -> accentColor
-                }
-                val activeTint = when {
-                    !isSelected -> LiquidColors.TextSecondary
-                    useSoftPillHighlight -> LiquidColors.readableAccent(accentColor)
-                    else -> selectedContentTint
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                capsuleDestinations.forEach { item ->
+                    val icon = iconMap.getValue(item)
+                    val label = labelForDestination(item, uiDesignStyle)
+                    val isSelected = destination == item
+                    val itemTint by animateColorAsState(
+                        targetValue = if (isSelected) selectedTint else inactiveTint,
+                        animationSpec = tween(180),
+                        label = "navItemTint"
+                    )
+                    val pillModifier = if (isSelected) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(activeGlassPillFill)
+                            .border(0.75.dp, activeGlassPillRim, CircleShape)
+                    } else {
+                        Modifier.clip(CircleShape)
+                    }
 
-                if (bottomNavConfig.iconOnly) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                role = Role.Tab
-                                selected = isSelected
-                            }
-                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
-                            .clip(CircleShape)
-                            .background(activeBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = activeTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Tab
-                                selected = isSelected
-                            }
-                            .tactilePress(pressedScale = 0.94f) { onDestination(item) }
-                            .clip(CircleShape)
-                            .background(activeBg)
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = activeTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = label,
-                            style = typeTokens.navLabel.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = activeTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (bottomNavConfig.iconOnly) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = isSelected
+                                }
+                                .tactilePress(pressedScale = 0.94f) { onDestination(item) }
+                                .then(pillModifier),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = itemTint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Tab
+                                    selected = isSelected
+                                }
+                                .tactilePress(pressedScale = 0.94f) { onDestination(item) }
+                                .then(pillModifier)
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = itemTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = label,
+                                style = typeTokens.navLabel.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = itemTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Detached floating circular Liquid Glass Search orb
+        if (hasDetachedSearch) {
+            val isSearchSelected = destination == AppDestination.SEARCH
+            val searchTint by animateColorAsState(
+                targetValue = if (isSearchSelected) selectedTint else inactiveTint,
+                animationSpec = tween(180),
+                label = "searchOrbTint"
+            )
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = 0.45f)
+                    )
+                    .clip(CircleShape)
+                    .background(if (isSearchSelected) activeGlassPillFill else glassBaseFill)
+                    .background(glassSheen)
+                    .border(
+                        width = 1.dp,
+                        brush = if (isSearchSelected) {
+                            Brush.linearGradient(listOf(accentColor.copy(alpha = 0.85f), Color.White.copy(alpha = 0.45f)))
+                        } else {
+                            specularRim
+                        },
+                        shape = CircleShape
+                    )
+                    .semantics {
+                        role = Role.Tab
+                        selected = isSearchSelected
+                    }
+                    .tactilePress(pressedScale = 0.92f) { onDestination(AppDestination.SEARCH) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = if (isSearchSelected && !isLight) accentColor else searchTint,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }

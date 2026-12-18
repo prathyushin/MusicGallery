@@ -84,7 +84,7 @@ fun LiquidMiniPlayer(
         label = "miniPlayerHeight"
     )
     val smoothProgress = rememberSmoothFloat(progress.coerceIn(0f, 1f), label = "miniPlayerProgress")
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
     var backdropBitmap by remember(track.id, track.albumId, coverVersion) { mutableStateOf<Bitmap?>(null) }
 
@@ -105,9 +105,19 @@ fun LiquidMiniPlayer(
             .heightIn(min = minHeight)
             .clip(shape)
             .background(
-                if (hasArtBackdrop) Color(0xFF0B141D) else LiquidColors.GlassDarkFill
+                if (hasArtBackdrop) Color(0xCC0B141D) else Color(0x66121923)
             )
-            .border(1.dp, borderColor, shape)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.42f),
+                        Color.White.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = 0.26f)
+                    )
+                ),
+                shape = shape
+            )
             .semantics { isTraversalGroup = true }
             .tactilePress(pressedScale = 0.985f, onClick = onOpen)
     ) {
