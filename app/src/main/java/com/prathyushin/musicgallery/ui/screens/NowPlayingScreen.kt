@@ -604,53 +604,95 @@ fun NowPlayingScreen(
                 }
             }
 
-            when (customization.scrubberStyle) {
-                ScrubberStyle.WAVEFORM -> {
-                    WaveformScrubber(
-                        trackId = track.id,
-                        progress = progress,
-                        activeColor = palette.accent,
-                        onSeekFraction = { fraction ->
-                            onSeekTo((fraction * effectiveDuration).toLong())
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                    )
-                }
-                ScrubberStyle.WAVY -> {
-                    ExpressiveWavyScrubber(
-                        progress = progress,
-                        playing = playing,
-                        activeColor = palette.accent,
-                        onSeekFraction = { fraction ->
-                            onSeekTo((fraction * effectiveDuration).toLong())
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
-                    )
-                }
-                ScrubberStyle.SMOOTH_BAR -> {
-                    Slider(
-                        value = progress,
-                        onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
-                        colors = SliderDefaults.colors(
-                            thumbColor = palette.accent,
-                            activeTrackColor = palette.accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+            val isLiveRadioStream = track.album.equals("Live Radio", ignoreCase = true) ||
+                track.folderName.equals("Live Radio", ignoreCase = true) ||
+                (track.durationMs <= 0L && (track.contentUri?.startsWith("http") == true || track.contentUri?.startsWith("mg://radio/") == true))
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(formatDuration(positionMs), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text(formatDuration(effectiveDuration), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            if (isLiveRadioStream) {
+                LiquidGlassContainer(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    tint = palette.accent.copy(alpha = 0.14f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = "Live radio stream",
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "LIVE RADIO STREAM",
+                                color = palette.accent,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Text(
+                            text = formatDuration(positionMs),
+                            color = LiquidColors.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            } else {
+                when (customization.scrubberStyle) {
+                    ScrubberStyle.WAVEFORM -> {
+                        WaveformScrubber(
+                            trackId = track.id,
+                            progress = progress,
+                            activeColor = palette.accent,
+                            onSeekFraction = { fraction ->
+                                onSeekTo((fraction * effectiveDuration).toLong())
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                        )
+                    }
+                    ScrubberStyle.WAVY -> {
+                        ExpressiveWavyScrubber(
+                            progress = progress,
+                            playing = playing,
+                            activeColor = palette.accent,
+                            onSeekFraction = { fraction ->
+                                onSeekTo((fraction * effectiveDuration).toLong())
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                        )
+                    }
+                    ScrubberStyle.SMOOTH_BAR -> {
+                        Slider(
+                            value = progress,
+                            onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(formatDuration(positionMs), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(formatDuration(effectiveDuration), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
             }
 
             Spacer(Modifier.weight(1f))

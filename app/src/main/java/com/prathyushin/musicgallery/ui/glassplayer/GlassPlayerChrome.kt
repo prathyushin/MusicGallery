@@ -513,40 +513,17 @@ fun GlassPlayerFloatingChrome(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (currentTrack != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GlassPlayerMiniPlayer(
-                            track = currentTrack,
-                            playing = playing,
-                            progress = progress,
-                            accentColor = accentColor,
-                            onOpen = onOpenPlayer,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            onPrevious = onPrevious,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(GlassPlayerTokens.MiniPlayerHeight)
-                                .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.30f))
-                                .clip(CircleShape)
-                                .background(circleBg)
-                                .border(0.85.dp, circleBorder, CircleShape)
-                                .tactilePress(pressedScale = 0.90f) { onDestination(AppDestination.SEARCH) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search",
-                                tint = iconTint,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    GlassPlayerMiniPlayer(
+                        track = currentTrack,
+                        playing = playing,
+                        progress = progress,
+                        accentColor = accentColor,
+                        onOpen = onOpenPlayer,
+                        onPlayPause = onPlayPause,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 GlassPlayerBottomNav(
                     destination = destination,

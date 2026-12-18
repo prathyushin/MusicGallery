@@ -10,7 +10,11 @@ import android.util.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.palette.graphics.Palette
+import com.prathyushin.musicgallery.data.CoverArtFetcher
 import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -30,16 +34,59 @@ data class ArtworkPalette(
 
 object ArtworkRepository {
     private val bitmapCache = object : LruCache<Long, Bitmap>(48) {}
+    private val trackBitmapCache = object : LruCache<Long, Bitmap>(64) {}
     private val paletteCache = object : LruCache<Long, ArtworkPalette>(64) {}
 
+    private val _coverUpdateVersion = MutableStateFlow(0)
+    val coverUpdateVersion: StateFlow<Int> = _coverUpdateVersion.asStateFlow()
+
+    fun notifyCoverUpdated(trackId: Long, albumId: Long) {
+        trackBitmapCache.remove(trackId)
+        if (albumId != 0L) {
+            bitmapCache.remove(albumId)
+            paletteCache.remove(albumId)
+        }
+        _coverUpdateVersion.value = _coverUpdateVersion.value + 1
+    }
+
     suspend fun loadBitmap(context: Context, track: Track, sizePx: Int = 512): Bitmap? {
-        bitmapCache.get(track.albumId)?.let { return it }
+        trackBitmapCache.get(track.id)?.let { return it }
+        // 1. User-chosen custom cover always takes top priority
+        val customCover = withContext(Dispatchers.IO) {
+            val f = CoverArtFetcher.customCoverFile(context, track.id)
+            if (f.exists() && f.length() > 0L) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+        }
+        if (customCover != null) {
+            trackBitmapCache.put(track.id, customCover)
+            return customCover
+        }
+
+        if (track.albumId != 0L) {
+            bitmapCache.get(track.albumId)?.let { return it }
+        }
         return withContext(Dispatchers.IO) {
-            val loaded = loadFromMediaStore(context, track, sizePx)
-            if (loaded != null && track.albumId != 0L) {
-                bitmapCache.put(track.albumId, loaded)
+            val local = loadFromMediaStore(context, track, sizePx)
+            if (local != null) {
+                if (track.albumId != 0L) bitmapCache.put(track.albumId, local)
+                trackBitmapCache.put(track.id, local)
+                return@withContext local
             }
-            loaded
+            // 2. Fallback: auto-fetch cover from internet by song title + artist for local songs missing art
+            val isLiveRadio = track.album.equals("Live Radio", ignoreCase = true) ||
+                track.folderName.equals("Live Radio", ignoreCase = true)
+            if (!isLiveRadio) {
+                val fetched = CoverArtFetcher.autoFetchAndCacheCover(
+                    context = context,
+                    trackId = track.id,
+                    title = track.title,
+                    artist = track.artist
+                )
+                if (fetched != null) {
+                    trackBitmapCache.put(track.id, fetched)
+                    return@withContext fetched
+                }
+            }
+            null
         }
     }
 

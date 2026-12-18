@@ -149,38 +149,25 @@ fun LiquidGlassContainer(
         }
     )
 
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    val runtimeShader = remember(opticalRefraction) {
-        if (opticalRefraction && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(LIQUID_GLASS_AGSL) }.getOrNull()
-        } else null
-    }
-
-    val opticalModifier = if (
-        opticalRefraction &&
-        runtimeShader != null &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        boxSize.width > 0 &&
-        boxSize.height > 0
-    ) {
-        Modifier.graphicsLayer {
-            renderEffect = runCatching {
-                runtimeShader.setFloatUniform("size", boxSize.width.toFloat(), boxSize.height.toFloat())
-                RenderEffect.createRuntimeShaderEffect(runtimeShader, "composable")
-                    .asComposeRenderEffect()
-            }.getOrNull()
-        }
+    // Pure Compose specular glass rendering (avoids Android 13+/14+ GPU RenderEffect
+    // hardware-layer vertical bleed artifacts across LazyColumns and bottom bars).
+    val refractionSheen = if (opticalRefraction) {
+        Brush.verticalGradient(
+            colors = if (isLight) {
+                listOf(Color(0x55FFFFFF), Color(0x18FFFFFF), Color(0x28FFFFFF))
+            } else {
+                listOf(Color(0x22FFFFFF), Color(0x06FFFFFF), Color(0x14CBE9FD))
+            }
+        )
     } else {
-        Modifier
+        innerSheen
     }
 
     Box(
         modifier = modifier
-            .onSizeChanged { boxSize = it }
-            .then(opticalModifier)
             .clip(shape)
             .background(effectiveTint)
-            .background(innerSheen)
+            .background(refractionSheen)
             .border(borderWidth, specularBorder, shape),
         content = content
     )

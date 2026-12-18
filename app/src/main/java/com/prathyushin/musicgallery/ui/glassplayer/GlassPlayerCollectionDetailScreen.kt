@@ -318,14 +318,15 @@ fun GlassPlayerCollectionDetailScreen(
 
                         Spacer(Modifier.height(16.dp))
 
-                        // Iconic 5-Control Action Strip: Wide Play Pill + 4 Circular Glass Buttons
+                        // Iconic 5-Control Action Strip: Balanced Play Pill + 4 Circular Glass Buttons
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .width(136.dp)
+                                    .width(102.dp)
                                     .height(42.dp)
                                     .clip(CircleShape)
                                     .background(playPillColor)

@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,9 +71,10 @@ fun TrackArtwork(
     cornerRadius: Dp = 16.dp
 ) {
     val context = LocalContext.current
-    var bitmap by remember(track?.id, track?.albumId) { mutableStateOf<Bitmap?>(null) }
+    val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
+    var bitmap by remember(track?.id, track?.albumId, coverVersion) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(track?.id, track?.albumId) {
+    LaunchedEffect(track?.id, track?.albumId, coverVersion) {
         bitmap = if (track != null) ArtworkRepository.loadBitmap(context, track) else null
     }
 

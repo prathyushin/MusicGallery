@@ -1,5 +1,7 @@
 package com.prathyushin.musicgallery.ui.components
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,11 +9,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -20,18 +27,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.data.AudioInspector
 import com.prathyushin.musicgallery.data.AudioTechnicalInfo
+import com.prathyushin.musicgallery.data.CoverArtCandidate
+import com.prathyushin.musicgallery.data.CoverArtFetcher
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -42,11 +57,19 @@ fun TrackInfoAndEditorSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var techInfo by remember(track.id) { mutableStateOf<AudioTechnicalInfo?>(null) }
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
     var yearText by remember(track.id) { mutableStateOf(if (track.year > 0) track.year.toString() else "") }
+
+    var coverQuery by remember(track.id) {
+        mutableStateOf(CoverArtFetcher.buildCleanSearchQuery(track.title, track.artist))
+    }
+    var coverResults by remember(track.id) { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
+    var isSearchingCovers by remember(track.id) { mutableStateOf(false) }
+    var coverStatus by remember(track.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(track.id) {
         techInfo = withContext(Dispatchers.IO) { AudioInspector.inspect(context, track) }
@@ -64,6 +87,135 @@ fun TrackInfoAndEditorSheet(
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = LiquidColors.TextPrimary
         )
+
+        // Online Album Cover Search & Apply
+        LiquidGlassContainer(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrackArtwork(
+                        track = track,
+                        size = 64.dp,
+                        cornerRadius = 14.dp
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Album Cover Art",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = coverStatus ?: "Search online by song name to add or replace cover art.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = coverQuery,
+                        onValueChange = { coverQuery = it },
+                        label = { Text("Search cover art") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (coverQuery.isBlank() || isSearchingCovers) return@Button
+                            isSearchingCovers = true
+                            coverStatus = "Searching online covers…"
+                            scope.launch {
+                                val found = CoverArtFetcher.searchCovers(coverQuery, limit = 8)
+                                coverResults = found
+                                isSearchingCovers = false
+                                coverStatus = if (found.isEmpty()) {
+                                    "No covers found. Try a shorter song title."
+                                } else {
+                                    "Tap any cover below to apply it."
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = LiquidColors.contentOnAccent(accentColor)
+                        ),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        if (isSearchingCovers) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = LiquidColors.contentOnAccent(accentColor)
+                            )
+                        } else {
+                            Text("Find", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (coverResults.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(coverResults, key = { it.artworkUrl }) { candidate ->
+                            Column(
+                                modifier = Modifier
+                                    .width(88.dp)
+                                    .clickable {
+                                        coverStatus = "Saving cover…"
+                                        scope.launch {
+                                            val saved = CoverArtFetcher.saveCustomCover(
+                                                context = context,
+                                                trackId = track.id,
+                                                imageUrl = candidate.artworkUrl
+                                            )
+                                            if (saved != null) {
+                                                ArtworkRepository.notifyCoverUpdated(track.id, track.albumId)
+                                                coverStatus = "Cover applied!"
+                                            } else {
+                                                coverStatus = "Could not download cover. Try another."
+                                            }
+                                        }
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                AsyncImage(
+                                    model = candidate.artworkUrl,
+                                    contentDescription = candidate.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = candidate.album.ifBlank { candidate.title },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         techInfo?.let { info ->
             LiquidGlassContainer(

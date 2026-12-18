@@ -500,7 +500,7 @@ private fun MonthlyRecapSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatMetricCard(recap.minutesPlayed.toString(), "min in $monthWord", Modifier.weight(1f))
+            StatMetricCard(recap.minutesPlayed.toString(), "min · ${monthWord.take(3)}", Modifier.weight(1f))
             StatMetricCard(recap.activeDays.toString(), "active days", Modifier.weight(1f))
             StatMetricCard(recap.uniqueArtists.toString(), "artists", Modifier.weight(1f))
         }

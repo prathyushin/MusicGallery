@@ -118,7 +118,7 @@ fun HomeScreen(
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, userName) }
+    val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, if (customization.uiDesignStyle == UiDesignStyle.LIQUID_GLASS) "" else userName) }
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
