@@ -106,6 +106,7 @@ import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.data.WeatherCity
+import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.playback.AudioEffectsState
@@ -127,6 +128,7 @@ private enum class SettingsPage {
     BACKUP,
     NETWORK_AUDIO,
     COMMERCIAL_REMOTES,
+    UPDATES,
     FEEDBACK
 }
 
@@ -159,6 +161,8 @@ fun SettingsScreen(
     weatherCity: WeatherCity,
     weatherStatusText: String?,
     backupStatusText: String?,
+    updateStatusText: String?,
+    availableUpdate: UpdatePromptState? = null,
     onBack: () -> Unit,
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
@@ -183,6 +187,8 @@ fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenProfile: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (String) -> Unit = {},
     onPlayNetworkTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     onOpenStudioHub: () -> Unit = {},
     onOpenAbout: () -> Unit
@@ -204,6 +210,7 @@ fun SettingsScreen(
                 algorithmConfig = algorithmConfig,
                 trackCount = trackCount,
                 accentColor = accentColor,
+                updateStatusText = updateStatusText,
                 onBack = onBack,
                 onNavigate = { activePage = it },
                 onOpenStudioHub = onOpenStudioHub,
@@ -301,6 +308,15 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
 
+            SettingsPage.UPDATES -> UpdatesSettingsPage(
+                updateStatusText = updateStatusText,
+                availableUpdate = availableUpdate,
+                accentColor = accentColor,
+                onCheckUpdates = onCheckUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
             SettingsPage.FEEDBACK -> FeedbackSettingsPage(
                 customization = customization,
                 accentColor = accentColor,
@@ -320,6 +336,7 @@ private fun SettingsHomeList(
     algorithmConfig: AlgorithmConfig,
     trackCount: Int,
     accentColor: Color,
+    updateStatusText: String?,
     onBack: () -> Unit,
     onNavigate: (SettingsPage) -> Unit,
     onOpenStudioHub: () -> Unit,
@@ -453,6 +470,16 @@ private fun SettingsHomeList(
             )
         }
 
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Updates",
+                subtitle = updateStatusText ?: "v${AppVersion.NAME} · Check for new releases",
+                accentColor = accentColor,
+                onClick = { onNavigate(SettingsPage.UPDATES) }
+            )
+        }
 
         item {
             SettingsCategoryCard(
@@ -1228,9 +1255,82 @@ private fun BackupSettingsPage(
 }
 
 @Composable
+private fun UpdatesSettingsPage(
+    updateStatusText: String?,
+    availableUpdate: UpdatePromptState?,
+    accentColor: Color,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
+    ) {
+        item {
+            SettingsPageTopBar("Updates", "Background checks & notifications", onBack)
+        }
+
+        item {
+            SettingsGroupCard("CURRENT BUILD", accentColor) {
+                AboutMetaRow("Version", "v${AppVersion.NAME}")
+                AboutMetaRow("Build Code", "${AppVersion.VERSION_CODE}")
+                AboutMetaRow("Status", updateStatusText ?: "Ready to check")
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onCheckUpdates),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Check for Updates Now", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (availableUpdate != null) {
+            item {
+                LiquidGlassContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable { onDownloadUpdate(availableUpdate.downloadUrl) },
+                    shape = CircleShape
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Download v${availableUpdate.latestVersionName}",
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AboutScreen(
     accentColor: Color,
-    onBack: () -> Unit
+    updateStatusText: String? = null,
+    onBack: () -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     val context = LocalContext.current
     var showMoreInfo by remember { mutableStateOf(true) }
@@ -1480,7 +1580,28 @@ fun AboutScreen(
                             }
                         }
 
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable(onClick = onCheckUpdates),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Check Update", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    }
 
+                    if (!updateStatusText.isNullOrBlank()) {
+                        Text(
+                            text = updateStatusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentColor
+                        )
                     }
 
                     Text(

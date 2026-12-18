@@ -113,6 +113,7 @@ import com.prathyushin.musicgallery.data.ListeningNotificationScheduler
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.SessionProgressSnapshot
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
+import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
@@ -124,6 +125,7 @@ import com.prathyushin.musicgallery.data.TasteCard
 import com.prathyushin.musicgallery.data.LiveWeatherService
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.WeatherCity
+import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
@@ -350,6 +352,8 @@ fun MusicGalleryApp(
         }
     }
     val systemHealth by systemHardeningMonitor.snapshot.collectAsState()
+    var availableUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
     var streamTracksById by remember { mutableStateOf<Map<Long, Track>>(emptyMap()) }
@@ -790,7 +794,13 @@ fun MusicGalleryApp(
 
     LaunchedEffect(Unit) {
         MusicGalleryNotificationCenter.ensureAllChannels(context)
-        UpdateNotificationManager.cancelBackgroundChecks(context)
+        UpdateNotificationManager.scheduleBackgroundChecks(context)
+        val update = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
+        availableUpdate = update
+        if (update != null) {
+            updateStatusText = "Update available: v${update.latestVersionName}"
+            UpdateNotificationManager.postIfNew(context, update)
+        }
     }
 
     LaunchedEffect(liveWeatherEnabled, weatherCity) {
@@ -1920,6 +1930,8 @@ fun MusicGalleryApp(
                     weatherCity = weatherCity,
                     weatherStatusText = weatherStatusText,
                     backupStatusText = backupStatusText,
+                    updateStatusText = updateStatusText,
+                    availableUpdate = availableUpdate,
                     onBack = { showSettings = false },
                     onUpdateCustomization = { updated ->
                         customization = updated
@@ -1994,6 +2006,24 @@ fun MusicGalleryApp(
                         backupImportLauncher.launch(arrayOf("application/json", "*/*"))
                     },
                     onOpenProfile = { showOnboardingDialog = true },
+                    onCheckUpdates = {
+                        updateStatusText = "Checking for updates…"
+                        appScope.launch {
+                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+                            availableUpdate = result
+                            if (result != null) {
+                                updateStatusText = "Update available: v${result.latestVersionName}"
+                                UpdateNotificationManager.postIfNew(context, result)
+                            } else {
+                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
+                            }
+                        }
+                    },
+                    onDownloadUpdate = { url ->
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
                     onPlayNetworkTracks = ::playList,
                     onOpenStudioHub = {
                         showSettings = false
@@ -2010,7 +2040,24 @@ fun MusicGalleryApp(
             ) {
                 AboutScreen(
                     accentColor = activePalette.accent,
-                    onBack = { showAbout = false }
+                    updateStatusText = updateStatusText,
+                    onBack = { showAbout = false },
+                    onCheckUpdates = {
+                        updateStatusText = "Checking for updates…"
+                        appScope.launch {
+                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
+                            availableUpdate = result
+                            if (result != null) {
+                                updateStatusText = "Update available: v${result.latestVersionName}"
+                                UpdateNotificationManager.postIfNew(context, result)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl)))
+                                }
+                            } else {
+                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
+                            }
+                        }
+                    }
                 )
             }
 

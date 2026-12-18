@@ -1,15 +1,14 @@
 {
-  "latestVersionCode": 63,
-  "latestVersionName": "6.2.0 (Pre-Christmas)",
+  "latestVersionCode": 62,
+  "latestVersionName": "6.1.0",
   "minSupportedVersionCode": 60,
   "forceUpdate": false,
-  "title": "Big Pre-Christmas Update Coming Soon!",
-  "message": "Our next major Music Gallery update will launch in pre-Christmas time. The exact release date is not confirmed yet — stay tuned while we finish polishing everything!",
+  "title": "Music Gallery v6.1.0",
+  "message": "Music Gallery is up to date.",
   "releaseNotes": [
-    "Launching in pre-Christmas time (exact date not confirmed yet)",
-    "Redesigned high-contrast Dark & White Mode UI + Official Logo",
-    "Pure Player, Audiophile & Full Studio modes, Android Auto & TV, and bug fixes",
-    "Tap 'Maybe later' to keep listening for now"
+    "Liquid Glass UI with 4 animated navigation styles",
+    "Offline-first core listening loop and smart daily notifications",
+    "Open Music legal streaming and Studio DSP"
   ],
-  "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases"
+  "downloadUrl": "https://github.com/prathyushin/MusicGallery/releases/latest"
 }
