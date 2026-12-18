@@ -127,7 +127,6 @@ private enum class SettingsPage {
     BACKUP,
     NETWORK_AUDIO,
     COMMERCIAL_REMOTES,
-    UPDATES,
     FEEDBACK
 }
 
@@ -160,7 +159,6 @@ fun SettingsScreen(
     weatherCity: WeatherCity,
     weatherStatusText: String?,
     backupStatusText: String?,
-    updateStatusText: String?,
     onBack: () -> Unit,
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
@@ -185,8 +183,6 @@ fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenProfile: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onPreviewUpdateBubble: () -> Unit,
     onPlayNetworkTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     onOpenStudioHub: () -> Unit = {},
     onOpenAbout: () -> Unit
@@ -208,7 +204,6 @@ fun SettingsScreen(
                 algorithmConfig = algorithmConfig,
                 trackCount = trackCount,
                 accentColor = accentColor,
-                updateStatusText = updateStatusText,
                 onBack = onBack,
                 onNavigate = { activePage = it },
                 onOpenStudioHub = onOpenStudioHub,
@@ -306,14 +301,6 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
 
-            SettingsPage.UPDATES -> UpdatesSettingsPage(
-                updateStatusText = updateStatusText,
-                accentColor = accentColor,
-                onCheckUpdates = onCheckUpdates,
-                onPreviewUpdateBubble = onPreviewUpdateBubble,
-                onBack = { activePage = SettingsPage.HOME }
-            )
-
             SettingsPage.FEEDBACK -> FeedbackSettingsPage(
                 customization = customization,
                 accentColor = accentColor,
@@ -333,7 +320,6 @@ private fun SettingsHomeList(
     algorithmConfig: AlgorithmConfig,
     trackCount: Int,
     accentColor: Color,
-    updateStatusText: String?,
     onBack: () -> Unit,
     onNavigate: (SettingsPage) -> Unit,
     onOpenStudioHub: () -> Unit,
@@ -467,15 +453,6 @@ private fun SettingsHomeList(
             )
         }
 
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.SystemUpdate,
-                title = "Updates",
-                subtitle = updateStatusText ?: "v${AppVersion.NAME} · Check for new releases",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.UPDATES) }
-            )
-        }
 
         item {
             SettingsCategoryCard(
@@ -1251,77 +1228,9 @@ private fun BackupSettingsPage(
 }
 
 @Composable
-private fun UpdatesSettingsPage(
-    updateStatusText: String?,
-    accentColor: Color,
-    onCheckUpdates: () -> Unit,
-    onPreviewUpdateBubble: () -> Unit,
-    onBack: () -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LiquidColors.Background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
-    ) {
-        item {
-            SettingsPageTopBar("Updates", "Remote version.json check", onBack)
-        }
-
-        item {
-            SettingsGroupCard("CURRENT BUILD", accentColor) {
-                AboutMetaRow("Version", "v${AppVersion.NAME}")
-                AboutMetaRow("Build Code", "${AppVersion.VERSION_CODE}")
-                AboutMetaRow("Status", updateStatusText ?: "Ready to check")
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-                    .clickable(onClick = onCheckUpdates),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Check for Updates Now", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        item {
-            LiquidGlassContainer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clickable(onClick = onPreviewUpdateBubble),
-                shape = CircleShape
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Preview Liquid Glass Update Popup",
-                        color = LiquidColors.TextPrimary,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun AboutScreen(
     accentColor: Color,
-    onBack: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     var showMoreInfo by remember { mutableStateOf(true) }
@@ -1571,20 +1480,7 @@ fun AboutScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .background(accentColor)
-                                .clickable(onClick = onCheckUpdates),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.SystemUpdate, null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Check Update", color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
+
                     }
 
                     Text(

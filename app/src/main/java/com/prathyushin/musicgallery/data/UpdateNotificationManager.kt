@@ -121,6 +121,13 @@ object UpdateNotificationManager {
         }.getOrDefault(false)
     }
 
+    fun cancelBackgroundChecks(context: Context) {
+        runCatching {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        }
+    }
+
     fun scheduleBackgroundChecks(context: Context) {
         runCatching {
             val constraints = Constraints.Builder()

@@ -113,7 +113,6 @@ import com.prathyushin.musicgallery.data.ListeningNotificationScheduler
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.SessionProgressSnapshot
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
-import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
@@ -125,7 +124,6 @@ import com.prathyushin.musicgallery.data.TasteCard
 import com.prathyushin.musicgallery.data.LiveWeatherService
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.WeatherCity
-import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
@@ -157,7 +155,6 @@ import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
 import com.prathyushin.musicgallery.ui.components.SessionSummarySheet
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerFloatingChrome
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerMiniPlayer
-import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
 import com.prathyushin.musicgallery.ui.components.TrackInfoAndEditorSheet
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import com.prathyushin.musicgallery.ui.components.SeasonalAtmosphereOverlay
@@ -326,7 +323,6 @@ fun MusicGalleryApp(
     var showYearlyWrap by remember { mutableStateOf(false) }
     var showCrateRush by remember { mutableStateOf(false) }
     var blendSummaryText by remember { mutableStateOf<String?>(null) }
-    var pendingUpdate by remember { mutableStateOf<UpdatePromptState?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showStudioHub by remember { mutableStateOf(false) }
@@ -354,7 +350,6 @@ fun MusicGalleryApp(
         }
     }
     val systemHealth by systemHardeningMonitor.snapshot.collectAsState()
-    var updateStatusText by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
     var streamTracksById by remember { mutableStateOf<Map<Long, Track>>(emptyMap()) }
@@ -795,12 +790,7 @@ fun MusicGalleryApp(
 
     LaunchedEffect(Unit) {
         MusicGalleryNotificationCenter.ensureAllChannels(context)
-        UpdateNotificationManager.scheduleBackgroundChecks(context)
-        val update = runCatching { AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE) }.getOrNull()
-        pendingUpdate = update
-        if (update != null) {
-            UpdateNotificationManager.postIfNew(context, update)
-        }
+        UpdateNotificationManager.cancelBackgroundChecks(context)
     }
 
     LaunchedEffect(liveWeatherEnabled, weatherCity) {
@@ -1930,7 +1920,6 @@ fun MusicGalleryApp(
                     weatherCity = weatherCity,
                     weatherStatusText = weatherStatusText,
                     backupStatusText = backupStatusText,
-                    updateStatusText = updateStatusText,
                     onBack = { showSettings = false },
                     onUpdateCustomization = { updated ->
                         customization = updated
@@ -2005,33 +1994,6 @@ fun MusicGalleryApp(
                         backupImportLauncher.launch(arrayOf("application/json", "*/*"))
                     },
                     onOpenProfile = { showOnboardingDialog = true },
-                    onCheckUpdates = {
-                        updateStatusText = "Checking for updates…"
-                        appScope.launch {
-                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
-                            if (result != null) {
-                                updateStatusText = "Update available: v${result.latestVersionName}"
-                                pendingUpdate = result
-                            } else {
-                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
-                            }
-                        }
-                    },
-                    onPreviewUpdateBubble = {
-                        pendingUpdate = UpdatePromptState(
-                            latestVersionCode = AppVersion.VERSION_CODE + 10,
-                            latestVersionName = "7.0.0",
-                            isMandatory = false,
-                            title = "Music Gallery new version is out",
-                            message = "Please update to v7.0.0 now.",
-                            releaseNotes = listOf(
-                                "Liquid Glass Spatial Carousel & Wrap-Up",
-                                "Local lossless audio playback",
-                                "Faster library scanning"
-                            ),
-                            downloadUrl = "https://github.com/prathyushin/MusicGallery/releases/latest"
-                        )
-                    },
                     onPlayNetworkTracks = ::playList,
                     onOpenStudioHub = {
                         showSettings = false
@@ -2048,17 +2010,7 @@ fun MusicGalleryApp(
             ) {
                 AboutScreen(
                     accentColor = activePalette.accent,
-                    onBack = { showAbout = false },
-                    onCheckUpdates = {
-                        appScope.launch {
-                            val result = AppUpdateChecker.checkForUpdate(AppVersion.VERSION_CODE)
-                            if (result != null) {
-                                pendingUpdate = result
-                            } else {
-                                updateStatusText = "You're up to date (v${AppVersion.NAME})"
-                            }
-                        }
-                    }
+                    onBack = { showAbout = false }
                 )
             }
 
@@ -2066,26 +2018,6 @@ fun MusicGalleryApp(
                 isLightMode = customization.isLightMode,
                 transitionNonce = themeSpreadNonce
             )
-
-            AnimatedVisibility(
-                visible = pendingUpdate != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                pendingUpdate?.let { update ->
-                    LiquidUpdateOverlay(
-                        update = update,
-                        accentColor = activePalette.accent,
-                        onUpdateNow = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
-                            runCatching { context.startActivity(intent) }
-                        },
-                        onDismiss = {
-                            if (!update.isMandatory) pendingUpdate = null
-                        }
-                    )
-                }
-            }
 
             val dialogRadioColors = RadioButtonDefaults.colors(
                 selectedColor = activePalette.accent,
