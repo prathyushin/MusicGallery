@@ -161,16 +161,32 @@ object AudiusCatalogClient {
         resolved
     }
 
-    suspend fun searchTracks(query: String, limit: Int = 20): Result<List<LegalCatalogTrack>> =
+    private val TRENDING_TIME_WINDOWS = listOf("week", "month", "allTime")
+    private val TRENDING_GENRES = listOf(
+        "", "Electronic", "Hip-Hop/Rap", "Pop", "R&B/Soul",
+        "Lo-Fi", "Jazz", "Rock", "Ambient", "World", "Acoustic", "Classical"
+    )
+
+    suspend fun searchTracks(
+        query: String,
+        limit: Int = 20,
+        offset: Int = 0
+    ): Result<List<LegalCatalogTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val host = discoverHost()
                 val clean = InputSanitizer.sanitizeSearchQuery(query)
                 val safeLimit = limit.coerceIn(5, 40)
+                val safeOffset = offset.coerceAtLeast(0)
                 val url = if (clean.isBlank()) {
-                    "$host/v1/tracks/trending?app_name=$APP_NAME&limit=$safeLimit"
+                    val pageBucket = safeOffset / safeLimit
+                    val timeWin = TRENDING_TIME_WINDOWS[pageBucket % TRENDING_TIME_WINDOWS.size]
+                    val genre = TRENDING_GENRES[(pageBucket / TRENDING_TIME_WINDOWS.size) % TRENDING_GENRES.size]
+                    val genreParam = if (genre.isNotBlank()) "&genre=${urlEnc(genre)}" else ""
+                    val pageOffset = (safeOffset % 100)
+                    "$host/v1/tracks/trending?app_name=$APP_NAME&time=$timeWin$genreParam&limit=$safeLimit&offset=$pageOffset"
                 } else {
-                    "$host/v1/tracks/search?query=${urlEnc(clean)}&app_name=$APP_NAME&limit=$safeLimit"
+                    "$host/v1/tracks/search?query=${urlEnc(clean)}&app_name=$APP_NAME&limit=$safeLimit&offset=$safeOffset"
                 }
                 val primary = parseTracksJson(httpGet(url), host)
                 if (primary.isNotEmpty() || clean.isBlank() || !clean.contains(" ")) {
@@ -179,7 +195,7 @@ object AudiusCatalogClient {
                     // Fallback to primary language/genre token if multi-word query had no exact hits
                     val firstWord = clean.substringBefore(" ").trim()
                     if (firstWord.length >= 3) {
-                        val fallbackUrl = "$host/v1/tracks/search?query=${urlEnc(firstWord)}&app_name=$APP_NAME&limit=$safeLimit"
+                        val fallbackUrl = "$host/v1/tracks/search?query=${urlEnc(firstWord)}&app_name=$APP_NAME&limit=$safeLimit&offset=$safeOffset"
                         parseTracksJson(httpGet(fallbackUrl), host)
                     } else {
                         primary
@@ -241,18 +257,23 @@ object RadioMusicCatalogClient {
         "https://nl1.api.radio-browser.info"
     )
 
-    suspend fun searchMusicStations(query: String, limit: Int = 24): Result<List<LegalCatalogTrack>> =
+    suspend fun searchMusicStations(
+        query: String,
+        limit: Int = 24,
+        offset: Int = 0
+    ): Result<List<LegalCatalogTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val clean = InputSanitizer.sanitizeSearchQuery(query).lowercase().trim()
                 val safeLimit = limit.coerceIn(5, 40)
+                val safeOffset = offset.coerceAtLeast(0)
                 val tag = clean.ifBlank { "pop" }
                 val paths = if (clean.isBlank()) {
-                    listOf("/json/stations/topvote/$safeLimit?hidebroken=true")
+                    listOf("/json/stations/search?hidebroken=true&order=votes&reverse=true&limit=$safeLimit&offset=$safeOffset")
                 } else {
                     listOf(
-                        "/json/stations/bytag/${urlEnc(tag)}?hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit",
-                        "/json/stations/search?name=${urlEnc(clean)}&hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit"
+                        "/json/stations/bytag/${urlEnc(tag)}?hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit&offset=$safeOffset",
+                        "/json/stations/search?name=${urlEnc(clean)}&hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit&offset=$safeOffset"
                     )
                 }
                 var lastErr: Throwable? = null
@@ -320,20 +341,22 @@ object JamendoCatalogClient {
     suspend fun searchTracks(
         context: Context,
         query: String,
-        limit: Int = 40
+        limit: Int = 40,
+        offset: Int = 0
     ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
         runCatching {
             val credStore = LegalCatalogCredStore(context)
             val clientId = credStore.getJamendoClientId()
             require(clientId.isNotBlank()) { "Add your Jamendo client_id in Optional Catalog Settings" }
             val clean = InputSanitizer.sanitizeSearchQuery(query)
-            val cacheKey = "jamendo_${clean.lowercase()}_$limit"
+            val safeOffset = offset.coerceAtLeast(0)
+            val cacheKey = "jamendo_${clean.lowercase()}_${limit}_$safeOffset"
             val cached = credStore.getTtlCache(cacheKey)
             val raw = if (cached != null) {
                 cached
             } else {
                 val url = "$ENDPOINT?client_id=${urlEnc(clientId)}&format=json" +
-                    "&type=single+albumtrack&limit=${limit.coerceIn(10, 200)}&include=licenses" +
+                    "&type=single+albumtrack&limit=${limit.coerceIn(10, 200)}&offset=$safeOffset&include=licenses" +
                     if (clean.isNotBlank()) "&search=${urlEnc(clean)}" else "&order=popularity_total"
                 httpGet(url).also { credStore.saveTtlCache(cacheKey, it) }
             }
@@ -378,11 +401,12 @@ object JamendoCatalogClient {
 object CcMixterCatalogClient {
     private const val ENDPOINT = "https://ccmixter.org/api/query?f=json"
 
-    suspend fun searchTracks(query: String, limit: Int = 20): Result<List<LegalCatalogTrack>> =
+    suspend fun searchTracks(query: String, limit: Int = 20, offset: Int = 0): Result<List<LegalCatalogTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val clean = InputSanitizer.sanitizeSearchQuery(query)
-                val url = "$ENDPOINT&limit=${limit.coerceIn(5, 40)}" +
+                val safeOffset = offset.coerceAtLeast(0)
+                val url = "$ENDPOINT&limit=${limit.coerceIn(5, 40)}&offset=$safeOffset" +
                     if (clean.isNotBlank()) "&tags=${urlEnc(clean.replace(' ', ','))}" else "&tags=remix,instrumental"
                 parseResponse(httpGet(url))
             }
@@ -430,12 +454,13 @@ object CcMixterCatalogClient {
 object MusopenCommonsClient {
     private const val API = "https://commons.wikimedia.org/w/api.php"
 
-    suspend fun searchRecordings(query: String = "Musopen", limit: Int = 20): Result<List<LegalCatalogTrack>> =
+    suspend fun searchRecordings(query: String = "Musopen", limit: Int = 20, offset: Int = 0): Result<List<LegalCatalogTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val clean = InputSanitizer.sanitizeSearchQuery(query).ifBlank { "Musopen" }
+                val safeOffset = offset.coerceAtLeast(0)
                 val url = "$API?action=query&generator=search&gsrnamespace=6&gsrsearch=${urlEnc("$clean filetype:audio")}" +
-                    "&gsrlimit=${limit.coerceIn(5, 30)}&prop=imageinfo&iiprop=url|size|mime&format=json"
+                    "&gsrlimit=${limit.coerceIn(5, 30)}&gsroffset=$safeOffset&prop=imageinfo&iiprop=url|size|mime&format=json"
                 parseResponse(httpGet(url))
             }
         }
@@ -475,11 +500,12 @@ object MusopenCommonsClient {
 object LibriVoxCatalogClient {
     private const val ENDPOINT = "https://librivox.org/api/feed/audiobooks/?format=json&extended=1"
 
-    suspend fun searchAudiobooks(query: String, limit: Int = 15): Result<List<LegalCatalogTrack>> =
+    suspend fun searchAudiobooks(query: String, limit: Int = 15, offset: Int = 0): Result<List<LegalCatalogTrack>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val clean = InputSanitizer.sanitizeSearchQuery(query)
-                val url = "$ENDPOINT&limit=${limit.coerceIn(5, 30)}" +
+                val safeOffset = offset.coerceAtLeast(0)
+                val url = "$ENDPOINT&limit=${limit.coerceIn(5, 30)}&offset=$safeOffset" +
                     if (clean.isNotBlank()) "&title=${urlEnc("^$clean")}" else ""
                 parseResponse(httpGet(url), clean)
             }

@@ -405,6 +405,16 @@ class PlaybackController(
         }
     }
 
+    fun addAllToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        enqueueOrRun {
+            controller?.apply {
+                addMediaItems(tracks.map(::toMediaItem))
+                syncQueue()
+            }
+        }
+    }
+
     fun skipToQueueIndex(index: Int) {
         enqueueOrRun {
             controller?.apply {

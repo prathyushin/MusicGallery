@@ -148,14 +148,16 @@ object OpenMusicCatalog {
     suspend fun fetchCatalog(
         category: OpenMusicCategory = OpenMusicCategory.SHORT_BEATS,
         userQuery: String = "",
-        limit: Int = 20
+        limit: Int = 20,
+        page: Int = 1
     ): Result<List<OpenMusicItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val fullQuery = buildCatalogQuery(category, userQuery)
+            val safePage = page.coerceAtLeast(1)
 
             val urlStr = "$SEARCH_ENDPOINT?q=${urlEncode(fullQuery)}" +
                 "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=downloads" +
-                "&sort[]=downloads+desc&rows=${limit.coerceIn(5, 40)}&page=1&output=json"
+                "&sort[]=downloads+desc&rows=${limit.coerceIn(5, 40)}&page=$safePage&output=json"
 
             val body = httpGetString(urlStr)
             parseSearchResponse(body)

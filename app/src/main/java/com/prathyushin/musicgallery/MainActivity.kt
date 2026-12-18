@@ -127,6 +127,7 @@ import com.prathyushin.musicgallery.playback.MusicHapticsEngine
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
 import com.prathyushin.musicgallery.playback.ShakeDetector
+import com.prathyushin.musicgallery.radio.HybridEndlessQueueEngine
 import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -344,6 +345,8 @@ fun MusicGalleryApp(
     val appScope = rememberCoroutineScope()
 
     var streamTracksById by remember { mutableStateOf<Map<Long, Track>>(emptyMap()) }
+    var endlessOnlinePage by remember { mutableStateOf(0) }
+    var isRefillingOnlineQueue by remember { mutableStateOf(false) }
     val tracksById = remember(tracks, streamTracksById) { tracks.associateBy { it.id } + streamTracksById }
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
@@ -747,22 +750,57 @@ fun MusicGalleryApp(
         currentQueueIndex,
         queueTracks.size,
         similarTracks.size,
-        algorithmConfig.autoQueueSimilar
+        algorithmConfig.autoQueueSimilar,
+        algorithmConfig.radioMode
     ) {
         val active = currentTrack ?: return@LaunchedEffect
-        if (
-            algorithmConfig.autoQueueSimilar &&
-            queueTracks.isNotEmpty() &&
-            currentQueueIndex >= queueTracks.lastIndex &&
-            similarTracks.isNotEmpty() &&
-            lastAutoQueuedSeedId != active.id
-        ) {
+        if (!algorithmConfig.autoQueueSimilar || queueTracks.isEmpty()) return@LaunchedEffect
+
+        val nearEnd = currentQueueIndex >= (queueTracks.lastIndex - 3).coerceAtLeast(0)
+        if (!nearEnd) return@LaunchedEffect
+
+        val isHybridOnlineQueue = HybridEndlessQueueEngine.isOnlineTrack(active) ||
+            queueTracks.any { HybridEndlessQueueEngine.isOnlineTrack(it) && !HybridEndlessQueueEngine.isLiveRadioTrack(it) }
+
+        if (isHybridOnlineQueue && !HybridEndlessQueueEngine.isLiveRadioTrack(active)) {
+            if (isRefillingOnlineQueue) return@LaunchedEffect
+            isRefillingOnlineQueue = true
+            try {
+                val existingIds = queueTracks.map { it.id }.toSet()
+                val nextPage = endlessOnlinePage
+                endlessOnlinePage = nextPage + 1
+                val batch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
+                    seed = active,
+                    offlineLibrary = tracks,
+                    excludedIds = existingIds,
+                    topArtistNames = weeklyStats.topArtists.map { it.artist },
+                    favoriteIds = favorites,
+                    config = algorithmConfig,
+                    pageIndex = nextPage,
+                    batchSize = 10
+                )
+                if (batch.isNotEmpty()) {
+                    val onlineEntries = batch
+                        .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                        .associateBy { it.id }
+                    if (onlineEntries.isNotEmpty()) {
+                        streamTracksById = streamTracksById + onlineEntries
+                    }
+                    controller.addAllToQueue(batch)
+                }
+            } finally {
+                isRefillingOnlineQueue = false
+            }
+        } else if (lastAutoQueuedSeedId != active.id) {
             lastAutoQueuedSeedId = active.id
             val existingIds = queueTracks.map { it.id }.toSet()
-            similarTracks
+            val nextOffline = similarTracks
                 .filter { it.id !in existingIds }
+                .ifEmpty { tracks.filter { it.id !in existingIds }.shuffled() }
                 .take(8)
-                .forEach { controller.addToQueue(it) }
+            if (nextOffline.isNotEmpty()) {
+                controller.addAllToQueue(nextOffline)
+            }
         }
     }
 
@@ -1355,7 +1393,39 @@ fun MusicGalleryApp(
                                         currentTrackId = currentTrack?.id,
                                         onPlayStreamTrack = { streamTrack ->
                                             streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
+                                            endlessOnlinePage = 0
+                                            lastAutoQueuedSeedId = null
                                             playList(listOf(streamTrack), 0)
+                                            if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
+                                                appScope.launch {
+                                                    if (isRefillingOnlineQueue) return@launch
+                                                    isRefillingOnlineQueue = true
+                                                    try {
+                                                        val batch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
+                                                            seed = streamTrack,
+                                                            offlineLibrary = tracks,
+                                                            excludedIds = setOf(streamTrack.id),
+                                                            topArtistNames = weeklyStats.topArtists.map { it.artist },
+                                                            favoriteIds = favorites,
+                                                            config = algorithmConfig,
+                                                            pageIndex = 0,
+                                                            batchSize = 10
+                                                        )
+                                                        endlessOnlinePage = 1
+                                                        if (batch.isNotEmpty()) {
+                                                            val onlineEntries = batch
+                                                                .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                                                                .associateBy { it.id }
+                                                            if (onlineEntries.isNotEmpty()) {
+                                                                streamTracksById = streamTracksById + onlineEntries
+                                                            }
+                                                            controller.addAllToQueue(batch)
+                                                        }
+                                                    } finally {
+                                                        isRefillingOnlineQueue = false
+                                                    }
+                                                }
+                                            }
                                         },
                                         onDownloadStreamTrack = { streamTrack ->
                                             Toast.makeText(context, "Saving '${streamTrack.title}' offline…", Toast.LENGTH_SHORT).show()

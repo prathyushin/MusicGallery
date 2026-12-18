@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +76,7 @@ import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val TurquoiseSea = Color(0xFF64DBE8)
@@ -140,11 +143,48 @@ fun OpenMusicScreen(
     var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
     var directTracks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var hiddenKeys by remember { mutableStateOf(reportStore.getHiddenIds()) }
+    val listState = rememberLazyListState()
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var currentPage by remember { mutableStateOf(1) }
+    var rotationStep by remember { mutableStateOf(0) }
+    var feedSessionId by remember { mutableStateOf(0) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
+
+    suspend fun fetchDirectPage(
+        provider: OpenCatalogProvider,
+        songQuery: String,
+        radioQuery: String,
+        pageIndex: Int
+    ): Result<List<LegalCatalogTrack>> {
+        val pageSize = 24
+        val offset = ((pageIndex - 1) * pageSize).coerceAtLeast(0)
+        return when (provider) {
+            OpenCatalogProvider.SONGS -> {
+                val primary = AudiusCatalogClient.searchTracks(songQuery, pageSize, offset)
+                val primaryList = primary.getOrNull().orEmpty()
+                if (primaryList.isNotEmpty() || songQuery.isBlank()) {
+                    primary
+                } else {
+                    RadioMusicCatalogClient.searchMusicStations(radioQuery, 20, offset)
+                }
+            }
+            OpenCatalogProvider.LIVE_RADIO ->
+                RadioMusicCatalogClient.searchMusicStations(radioQuery, pageSize, offset)
+            OpenCatalogProvider.OPENVERSE ->
+                OpenverseAudioClient.searchAudio(songQuery.ifBlank { "ambient lofi piano" }, 20)
+                    .map { list -> list.map { it.toLegalCatalogTrack() } }
+            OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(songQuery, pageSize, offset)
+            OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(songQuery.ifBlank { "Musopen" }, 20, offset)
+            OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(songQuery, 15, offset)
+            OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, songQuery, pageSize, offset)
+            OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
+            OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
+        }
+    }
 
     fun loadCatalog(
         cat: OpenMusicCategory,
@@ -152,14 +192,20 @@ fun OpenMusicScreen(
         provider: OpenCatalogProvider = selectedProvider,
         quickFilter: OpenMusicQuickFilter = selectedQuickFilter
     ) {
+        val session = feedSessionId + 1
+        feedSessionId = session
         loading = true
+        loadingMore = false
+        currentPage = 1
+        rotationStep = 0
         errorText = null
         scope.launch {
             if (provider == OpenCatalogProvider.ARCHIVE) {
                 directTracks = emptyList()
                 val archiveQuery = query.ifBlank { quickFilter.songQuery }
-                OpenMusicCatalog.fetchCatalog(category = cat, userQuery = archiveQuery, limit = 24)
+                OpenMusicCatalog.fetchCatalog(category = cat, userQuery = archiveQuery, limit = 24, page = 1)
                     .onSuccess { list ->
+                        if (feedSessionId != session) return@onSuccess
                         items = list.filterNot { "${provider.name}:${it.identifier}" in hiddenKeys }
                         loading = false
                         if (items.isEmpty()) {
@@ -167,6 +213,7 @@ fun OpenMusicScreen(
                         }
                     }
                     .onFailure { err ->
+                        if (feedSessionId != session) return@onFailure
                         loading = false
                         errorText = "Couldn't reach Internet Archive (${err.message ?: "offline"}). Check connection and retry."
                     }
@@ -174,36 +221,18 @@ fun OpenMusicScreen(
                 items = emptyList()
                 val effectiveSongQuery = query.ifBlank { quickFilter.songQuery }
                 val effectiveRadioQuery = query.ifBlank { quickFilter.radioQuery }
-                val res = when (provider) {
-                    OpenCatalogProvider.SONGS -> {
-                        val primary = AudiusCatalogClient.searchTracks(effectiveSongQuery, 30)
-                        val primaryList = primary.getOrNull().orEmpty()
-                        if (primaryList.isNotEmpty() || effectiveSongQuery.isBlank()) {
-                            primary
-                        } else {
-                            // Seamless fallback to Live Radio stations if a niche language query has zero hits
-                            RadioMusicCatalogClient.searchMusicStations(effectiveRadioQuery, 20)
-                        }
-                    }
-                    OpenCatalogProvider.LIVE_RADIO ->
-                        RadioMusicCatalogClient.searchMusicStations(effectiveRadioQuery, 30)
-                    OpenCatalogProvider.OPENVERSE ->
-                        OpenverseAudioClient.searchAudio(effectiveSongQuery.ifBlank { "ambient lofi piano" }, 20)
-                            .map { list -> list.map { it.toLegalCatalogTrack() } }
-                    OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(effectiveSongQuery, 24)
-                    OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(effectiveSongQuery.ifBlank { "Musopen" }, 20)
-                    OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(query, 15)
-                    OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, effectiveSongQuery, 30)
-                    OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, effectiveSongQuery)
-                    OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
-                }
+                val res = fetchDirectPage(provider, effectiveSongQuery, effectiveRadioQuery, pageIndex = 1)
                 res.onSuccess { list ->
-                    directTracks = list.filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                    if (feedSessionId != session) return@onSuccess
+                    directTracks = list
+                        .distinctBy { "${it.provider}_${it.id}" }
+                        .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
                     loading = false
                     if (directTracks.isEmpty()) {
                         errorText = "No songs matched in ${provider.label}. Try searching Malayalam, Hindi, English, Hip Hop, or Jazz."
                     }
                 }.onFailure { err ->
+                    if (feedSessionId != session) return@onFailure
                     loading = false
                     errorText = "Couldn't reach ${provider.label} (${err.message ?: "offline"}). Check connection and retry."
                 }
@@ -211,8 +240,108 @@ fun OpenMusicScreen(
         }
     }
 
+    fun loadMoreCatalog() {
+        if (loading || loadingMore || errorText != null) return
+        val session = feedSessionId
+        loadingMore = true
+        val nextPage = currentPage + 1
+        val provider = selectedProvider
+        val quickFilter = selectedQuickFilter
+        val query = activeQuery
+        val cat = selectedCategory
+        val currentRotation = rotationStep
+
+        scope.launch {
+            if (provider == OpenCatalogProvider.ARCHIVE) {
+                val existingIds = items.map { it.identifier }.toSet()
+                val archiveCats = OpenMusicCategory.entries
+                val activeCat = if (currentRotation == 0) cat else archiveCats[(cat.ordinal + currentRotation) % archiveCats.size]
+                val archiveQuery = if (currentRotation == 0) query.ifBlank { quickFilter.songQuery } else ""
+                val fetched = OpenMusicCatalog.fetchCatalog(
+                    category = activeCat,
+                    userQuery = archiveQuery,
+                    limit = 24,
+                    page = nextPage
+                ).getOrNull().orEmpty()
+                if (feedSessionId != session) return@launch
+                var fresh = fetched.filterNot { it.identifier in existingIds || "${provider.name}:${it.identifier}" in hiddenKeys }
+                if (fresh.isEmpty()) {
+                    // Seamless endless rotation into next open category so scrolling never stops
+                    val nextRot = currentRotation + 1
+                    val rotCat = archiveCats[(cat.ordinal + nextRot) % archiveCats.size]
+                    val rotPage = (nextRot / archiveCats.size) + 1
+                    val rotFetched = OpenMusicCatalog.fetchCatalog(
+                        category = rotCat,
+                        userQuery = "",
+                        limit = 24,
+                        page = rotPage
+                    ).getOrNull().orEmpty()
+                    if (feedSessionId != session) return@launch
+                    fresh = rotFetched.filterNot { it.identifier in existingIds || "${provider.name}:${it.identifier}" in hiddenKeys }
+                    rotationStep = nextRot
+                    currentPage = rotPage
+                } else {
+                    currentPage = nextPage
+                }
+                if (fresh.isNotEmpty()) {
+                    items = items + fresh
+                }
+                loadingMore = false
+            } else {
+                val existingKeys = directTracks.map { "${it.provider}_${it.id}" }.toSet()
+                val filters = OpenMusicQuickFilter.entries
+                val activeFilter = if (currentRotation == 0) quickFilter else filters[(quickFilter.ordinal + currentRotation) % filters.size]
+                val songQ = if (currentRotation == 0) query.ifBlank { activeFilter.songQuery } else activeFilter.songQuery
+                val radioQ = if (currentRotation == 0) query.ifBlank { activeFilter.radioQuery } else activeFilter.radioQuery
+
+                val fetched = fetchDirectPage(provider, songQ, radioQ, nextPage).getOrNull().orEmpty()
+                if (feedSessionId != session) return@launch
+                var fresh = fetched
+                    .distinctBy { "${it.provider}_${it.id}" }
+                    .filterNot { "${it.provider}_${it.id}" in existingKeys || "${provider.name}:${it.id}" in hiddenKeys }
+
+                if (fresh.isEmpty()) {
+                    // Rotate into next discovery filter so endless scrolling always surfaces fresh music
+                    val nextRot = currentRotation + 1
+                    val rotFilter = filters[(quickFilter.ordinal + nextRot) % filters.size]
+                    val rotPage = (nextRot / filters.size) + 1
+                    val rotFetched = fetchDirectPage(provider, rotFilter.songQuery, rotFilter.radioQuery, rotPage).getOrNull().orEmpty()
+                    if (feedSessionId != session) return@launch
+                    fresh = rotFetched
+                        .distinctBy { "${it.provider}_${it.id}" }
+                        .filterNot { "${it.provider}_${it.id}" in existingKeys || "${provider.name}:${it.id}" in hiddenKeys }
+                    rotationStep = nextRot
+                    currentPage = rotPage
+                } else {
+                    currentPage = nextPage
+                }
+                if (fresh.isNotEmpty()) {
+                    directTracks = directTracks + fresh
+                }
+                loadingMore = false
+            }
+        }
+    }
+
     LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery) {
         loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
+    }
+
+    // Endless scroll trigger: automatically load more tracks as user approaches the bottom
+    LaunchedEffect(listState, feedSessionId) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = layout.totalItemsCount
+            lastVisible to total
+        }
+            .distinctUntilChanged()
+            .collect { (lastVisible, total) ->
+                val hasItems = if (selectedProvider == OpenCatalogProvider.ARCHIVE) items.isNotEmpty() else directTracks.isNotEmpty()
+                if (hasItems && total > 4 && lastVisible >= total - 5 && !loading && !loadingMore) {
+                    loadMoreCatalog()
+                }
+            }
     }
 
     attributionTrack?.let { infoTrack ->
@@ -260,6 +389,7 @@ fun OpenMusicScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp),
@@ -749,8 +879,36 @@ fun OpenMusicScreen(
                 }
             }
         }
-        item {
-            CulturalArchivesSection(accentColor = accentColor)
+        if (loadingMore) {
+            item(key = "endless_loading_footer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 18.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        color = accentColor,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Loading more tracks…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (selectedProvider == OpenCatalogProvider.ARCHIVE && !loading && items.isNotEmpty() && currentPage == 1) {
+            item {
+                CulturalArchivesSection(accentColor = accentColor)
+            }
         }
     }
 }
