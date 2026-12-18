@@ -878,7 +878,10 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(currentTrack?.id) {
-        if (currentTrack != null) trackChangeNonce++
+        if (currentTrack != null) {
+            trackChangeNonce++
+            libraryViewModel.enrichTrackMetadataIfMissing(currentTrack)
+        }
     }
 
     BackHandler(enabled = showDesignLab || showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {

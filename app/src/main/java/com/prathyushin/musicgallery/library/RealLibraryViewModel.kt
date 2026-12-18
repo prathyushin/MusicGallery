@@ -14,6 +14,7 @@ import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.RecapEngine
 import com.prathyushin.musicgallery.data.StreaksAndBadges
 import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.TrackMetadataFetcher
 import com.prathyushin.musicgallery.data.YearlyWrapData
 import java.util.Calendar
 import com.prathyushin.musicgallery.model.AlbumGroup
@@ -34,6 +35,7 @@ import com.prathyushin.musicgallery.radio.TrackFilter
 import com.prathyushin.musicgallery.radio.VibeRecommendationEngine
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -169,6 +171,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 refreshUserData(scanned)
                 runCatching { indicSearchDb.indexTracks(scanned) }
                 syncSmartQueueIndex(scanned)
+                autoEnrichMissingArtistsInBackground(scanned)
             } finally {
                 _isScanning.value = false
             }
@@ -372,15 +375,79 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         scanLibrary()
     }
 
+    /**
+     * Automatically looks up missing artist/album/year metadata online for a single track
+     * (for example when it starts playing) and persists the resolved override to SQLite.
+     */
+    fun enrichTrackMetadataIfMissing(track: Track) {
+        if (!TrackMetadataFetcher.needsMetadataEnrichment(track)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val match = TrackMetadataFetcher.autoFetchMetadata(track) ?: return@launch
+            val merged = TrackMetadataFetcher.mergeMetadata(track, match) ?: return@launch
+            db.saveTrackOverride(track.id, merged.title, merged.artist, merged.album, merged.year)
+            val updated = _tracks.value.map { t ->
+                if (t.id == track.id) {
+                    t.copy(
+                        title = merged.title,
+                        artist = merged.artist,
+                        album = merged.album,
+                        year = merged.year
+                    )
+                } else t
+            }
+            _tracks.value = updated
+            runCatching { indicSearchDb.indexTracks(updated) }
+            buildGroups(updated)
+            refreshUserData(updated)
+        }
+    }
+
+    private fun autoEnrichMissingArtistsInBackground(scanned: List<Track>, maxPerLaunch: Int = 10) {
+        val candidates = scanned.filter { TrackMetadataFetcher.needsMetadataEnrichment(it) }.take(maxPerLaunch)
+        if (candidates.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            var anyUpdated = false
+            for (t in candidates) {
+                val match = TrackMetadataFetcher.autoFetchMetadata(t)
+                if (match != null) {
+                    val merged = TrackMetadataFetcher.mergeMetadata(t, match)
+                    if (merged != null) {
+                        db.saveTrackOverride(t.id, merged.title, merged.artist, merged.album, merged.year)
+                        val updated = _tracks.value.map { existing ->
+                            if (existing.id == t.id) {
+                                existing.copy(
+                                    title = merged.title,
+                                    artist = merged.artist,
+                                    album = merged.album,
+                                    year = merged.year
+                                )
+                            } else existing
+                        }
+                        _tracks.value = updated
+                        anyUpdated = true
+                    }
+                }
+                delay(350L)
+            }
+            if (anyUpdated) {
+                val latest = _tracks.value
+                runCatching { indicSearchDb.indexTracks(latest) }
+                buildGroups(latest)
+                refreshUserData(latest)
+            }
+        }
+    }
+
     fun cleanUnknownMetadata(onDone: (Int) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             var fixed = 0
+            var onlineLookups = 0
+            val maxOnlinePerBatch = 30
             val current = _tracks.value
             for (t in current) {
-                val unknownArtist = t.artist.isBlank() ||
-                    t.artist.equals("Unknown artist", ignoreCase = true) ||
-                    t.artist.equals("<unknown>", ignoreCase = true)
-                if (!unknownArtist) continue
+                if (!TrackMetadataFetcher.needsMetadataEnrichment(t)) continue
+
+                // 1. Fast offline pass: parse "Artist - Title" from filename if present
                 val baseName = File(t.filePath).nameWithoutExtension
                     .replace('_', ' ')
                     .replace(Regex("\\s+"), " ")
@@ -389,10 +456,25 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 if (sepIdx > 1 && sepIdx < baseName.length - 3) {
                     val parsedArtist = baseName.substring(0, sepIdx).trim()
                     val parsedTitle = baseName.substring(sepIdx + 3).trim()
-                    if (parsedArtist.isNotBlank() && parsedTitle.isNotBlank()) {
+                    if (parsedArtist.isNotBlank() && parsedTitle.isNotBlank() && !TrackMetadataFetcher.isUnknownArtist(parsedArtist)) {
                         db.saveTrackOverride(t.id, parsedTitle, parsedArtist, t.album, t.year)
                         fixed++
+                        continue
                     }
+                }
+
+                // 2. Online pass: search iTunes catalog by song title for artist, album & year
+                if (onlineLookups < maxOnlinePerBatch) {
+                    onlineLookups++
+                    val match = TrackMetadataFetcher.autoFetchMetadata(t, force = true)
+                    if (match != null) {
+                        val merged = TrackMetadataFetcher.mergeMetadata(t, match)
+                        if (merged != null) {
+                            db.saveTrackOverride(t.id, merged.title, merged.artist, merged.album, merged.year)
+                            fixed++
+                        }
+                    }
+                    delay(350L)
                 }
             }
             if (fixed > 0) {

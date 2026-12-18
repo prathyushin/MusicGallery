@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -881,21 +882,24 @@ private fun LibrarySettingsPage(
             SettingsGroupCard("METADATA HYGIENE", accentColor) {
                 AboutMetaRow(
                     "Auto-Fix Unknown Artists",
-                    tagCleanupStatus ?: "Parses 'Artist - Title' filenames"
+                    tagCleanupStatus ?: "Parses filenames & searches online by song title"
                 )
                 Spacer(Modifier.height(8.dp))
                 LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .clickable(onClick = onCleanUnknownMetadata),
                     shape = CircleShape
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Clean Missing Artist Tags",
+                            text = "Find & Fix Missing Artists Online",
                             color = accentColor,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

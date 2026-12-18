@@ -43,6 +43,8 @@ import com.prathyushin.musicgallery.data.AudioInspector
 import com.prathyushin.musicgallery.data.AudioTechnicalInfo
 import com.prathyushin.musicgallery.data.CoverArtCandidate
 import com.prathyushin.musicgallery.data.CoverArtFetcher
+import com.prathyushin.musicgallery.data.OnlineTrackMetadata
+import com.prathyushin.musicgallery.data.TrackMetadataFetcher
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +72,13 @@ fun TrackInfoAndEditorSheet(
     var coverResults by remember(track.id) { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
     var isSearchingCovers by remember(track.id) { mutableStateOf(false) }
     var coverStatus by remember(track.id) { mutableStateOf<String?>(null) }
+
+    var metaQuery by remember(track.id) {
+        mutableStateOf(TrackMetadataFetcher.buildCleanTitleQuery(track.title, track.filePath))
+    }
+    var metaResults by remember(track.id) { mutableStateOf<List<OnlineTrackMetadata>>(emptyList()) }
+    var isSearchingMeta by remember(track.id) { mutableStateOf(false) }
+    var metaStatus by remember(track.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(track.id) {
         techInfo = withContext(Dispatchers.IO) { AudioInspector.inspect(context, track) }
@@ -258,6 +267,129 @@ fun TrackInfoAndEditorSheet(
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = LiquidColors.TextPrimary
         )
+
+        // Online Artist, Album & Year Lookup
+        LiquidGlassContainer(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Find Artist & Song Info Online",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+                Text(
+                    text = metaStatus ?: "Search by song name to auto-fill artist, album, and release year.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = metaQuery,
+                        onValueChange = { metaQuery = it },
+                        label = { Text("Search song title") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (metaQuery.isBlank() || isSearchingMeta) return@Button
+                            isSearchingMeta = true
+                            metaStatus = "Searching song info…"
+                            scope.launch {
+                                val found = TrackMetadataFetcher.searchMetadata(metaQuery, limit = 6)
+                                metaResults = found
+                                isSearchingMeta = false
+                                metaStatus = if (found.isEmpty()) {
+                                    "No matches found. Try a shorter song title."
+                                } else {
+                                    "Tap a match below to fill Artist, Album & Year."
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = LiquidColors.contentOnAccent(accentColor)
+                        ),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        if (isSearchingMeta) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = LiquidColors.contentOnAccent(accentColor)
+                            )
+                        } else {
+                            Text(
+                                text = "Lookup",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (metaResults.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        metaResults.take(5).forEach { match ->
+                            val subtitleParts = buildList {
+                                add(match.artist)
+                                if (match.album.isNotBlank()) add(match.album)
+                                if (match.year > 0) add(match.year.toString())
+                            }.joinToString(" · ")
+                            LiquidGlassContainer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (match.artist.isNotBlank()) artist = match.artist
+                                        if (match.album.isNotBlank()) album = match.album
+                                        if (match.year > 0) yearText = match.year.toString()
+                                        if (title.isBlank() && match.title.isNotBlank()) title = match.title
+                                        metaStatus = "Filled from online match — tap Save Metadata below."
+                                    },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = match.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = LiquidColors.TextPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = subtitleParts,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = title,
