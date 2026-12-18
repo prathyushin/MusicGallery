@@ -1040,53 +1040,46 @@ fun MusicGalleryApp(
                                                 ActiveSeason.FESTIVE -> Icons.Rounded.Celebration
                                                 ActiveSeason.NONE -> Icons.Rounded.WbSunny
                                             }
-                                            val weatherLine = weatherStatusText
+                                            val rawWeather = weatherStatusText
                                                 ?.substringBefore("->")
                                                 ?.trim()
                                                 ?.takeIf { liveWeatherEnabled && it.isNotBlank() }
-                                                ?: "${seasonPref.label.substringBefore(" (")} Atmosphere"
-                                            LiquidGlassContainer(
+                                            // Keep weather whisper compact: "32°C · Kochi" instead of a bloated full-width banner
+                                            val compactWeather = if (rawWeather != null) {
+                                                val parts = rawWeather.split("·").map { it.trim() }
+                                                val cityShort = parts.firstOrNull()?.substringBefore(",")?.trim().orEmpty()
+                                                val temp = parts.getOrNull(1).orEmpty()
+                                                if (cityShort.isNotEmpty() && temp.isNotEmpty()) "$temp · $cityShort" else rawWeather
+                                            } else {
+                                                seasonPref.label.substringBefore(" (")
+                                            }
+                                            Row(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 44.dp)
-                                                    .clickable { showSeasonDialog = true },
-                                                shape = RoundedCornerShape(16.dp),
-                                                tint = LiquidColors.SurfaceElevated
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                    .clickable { showSeasonDialog = true }
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.weight(1f),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = seasonIcon,
-                                                            contentDescription = "${activeSeason.badge} weather and season",
-                                                            tint = activePalette.accent,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                        Text(
-                                                            text = weatherLine,
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = LiquidColors.TextPrimary,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        text = activeSeason.badge,
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = activePalette.accent,
-                                                        maxLines = 1
-                                                    )
-                                                }
+                                                Icon(
+                                                    imageVector = seasonIcon,
+                                                    contentDescription = "${activeSeason.badge} weather",
+                                                    tint = activePalette.accent.copy(alpha = 0.90f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = compactWeather,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = LiquidColors.TextPrimary.copy(alpha = 0.86f),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }

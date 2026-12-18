@@ -19,7 +19,7 @@ data class AudioEffectsState(
     val maxBandLevelMb: Int = 1500,
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
-    val crossfadeSeconds: Int = 0
+    val crossfadeSeconds: Int = 3
 )
 
 class AudioEffectsEngine {

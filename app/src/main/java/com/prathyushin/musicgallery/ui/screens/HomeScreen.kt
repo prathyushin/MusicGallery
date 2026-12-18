@@ -341,21 +341,26 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {
-        // Two-tone personalized greeting header (inspired by modern editorial & monochrome audio players)
+        // Smooth, understated personalized greeting header
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            ) {
+                val cleanGreeting = greeting.substringBefore("·").trim()
+                val trimmedName = userName.trim()
                 Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.2.sp
+                    text = cleanGreeting,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.6.sp
                     ),
-                    color = labelAccent,
+                    color = labelAccent.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(5.dp))
-                val trimmedName = userName.trim()
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = buildAnnotatedString {
                         if (trimmedName.isNotEmpty()) {
@@ -371,22 +376,26 @@ fun HomeScreen(
                             }
                         }
                     },
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.8).sp
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = if (tracks.isEmpty()) {
-                        "Music Gallery scans audio stored on your device."
+                        "Scanning audio stored on your device."
                     } else {
-                        "${tracks.size} songs · ${albums.size} albums · ${favorites.size} favorites"
+                        "${tracks.size} songs · ${albums.size} albums"
                     },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LiquidColors.TextSecondary
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = LiquidColors.TextSecondary.copy(alpha = 0.72f)
                 )
             }
         }

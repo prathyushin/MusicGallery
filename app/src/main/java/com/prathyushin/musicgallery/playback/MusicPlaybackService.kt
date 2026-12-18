@@ -81,6 +81,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private val hapticsEngine = MusicHapticsEngine()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var crossfadeRunnable: Runnable? = null
+    private var fadeInRunnable: Runnable? = null
     private var loudnessCodecController: Any? = null
     private var lockScreenReceiver: BroadcastReceiver? = null
 
@@ -465,26 +466,38 @@ class MusicPlaybackService : MediaLibraryService() {
         return VolumeNormalizer.computeGainForRmsDb(rms)
     }
 
+    private fun equalPowerGain(progress: Float): Float {
+        val clamped = progress.coerceIn(0f, 1f)
+        return kotlin.math.sin(clamped * (Math.PI / 2.0)).toFloat()
+    }
+
     private fun fadeInIfNeeded(player: ExoPlayer) {
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeInRunnable = null
         val target = targetTrackVolume.coerceIn(0.45f, 1.0f)
         val cfMs = effectsEngine.state.crossfadeSeconds * 1000L
         if (cfMs <= 0L) {
             player.volume = target
             return
         }
-        player.volume = (0.15f * target)
+        // Silky equal-power sine fade-in (smooth perceived loudness like fluid AutoMix transitions)
+        player.volume = 0.08f * target
         val start = System.currentTimeMillis()
         val ramp = object : Runnable {
             override fun run() {
                 val active = exoPlayer ?: return
                 val elapsed = System.currentTimeMillis() - start
                 val frac = (elapsed.toFloat() / cfMs.toFloat()).coerceIn(0f, 1f)
-                active.volume = (0.15f + 0.85f * frac) * target
+                val curve = equalPowerGain(frac)
+                active.volume = (0.08f + 0.92f * curve) * target
                 if (frac < 1f) {
-                    mainHandler.postDelayed(this, 60L)
+                    mainHandler.postDelayed(this, 40L)
+                } else {
+                    fadeInRunnable = null
                 }
             }
         }
+        fadeInRunnable = ramp
         mainHandler.post(ramp)
     }
 
@@ -494,15 +507,19 @@ class MusicPlaybackService : MediaLibraryService() {
             override fun run() {
                 val player = exoPlayer ?: return
                 val cfMs = effectsEngine.state.crossfadeSeconds * 1000L
-                if (cfMs > 0L && player.isPlaying && player.duration > cfMs) {
+                val target = targetTrackVolume.coerceIn(0.45f, 1.0f)
+                if (cfMs > 0L && player.isPlaying && player.duration > cfMs * 2) {
                     val remaining = player.duration - player.currentPosition
                     if (remaining in 1L..cfMs) {
-                        val frac = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.1f, 1f)
-                        player.volume = frac * targetTrackVolume.coerceIn(0.45f, 1.0f)
+                        val frac = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0f, 1f)
+                        val curve = equalPowerGain(frac)
+                        player.volume = (0.08f + 0.92f * curve) * target
+                        mainHandler.postDelayed(this, 40L)
+                        return
                     }
                 }
                 if (player.isPlaying) {
-                    mainHandler.postDelayed(this, 120L)
+                    mainHandler.postDelayed(this, 100L)
                 }
             }
         }
@@ -513,6 +530,8 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun stopCrossfadeMonitor() {
         crossfadeRunnable?.let { mainHandler.removeCallbacks(it) }
         crossfadeRunnable = null
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeInRunnable = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
