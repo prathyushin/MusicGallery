@@ -130,14 +130,30 @@ fun LiquidBottomNav(
     val typeTokens = LocalMusicGalleryType.current
     val isLight = LiquidColors.isLightMode
 
-    // True translucent crystal Liquid Glass surface with diagonal specular rim refraction
-    val glassBaseFill = if (isLight) Color(0x99FFFFFF) else Color(0x5C121923)
+    // Frosted translucent Liquid Glass surface (iOS / One UI / ColorOS style):
+    // lets scrolling content softly show through underneath without harsh raw bleed
+    val glassBaseFill = if (isLight) Color(0xB8F4F8FC) else Color(0xAA0C141F)
+    val glassFrostTint = Brush.verticalGradient(
+        colors = if (isLight) {
+            listOf(
+                Color.White.copy(alpha = 0.42f),
+                accentColor.copy(alpha = 0.06f),
+                Color.White.copy(alpha = 0.24f)
+            )
+        } else {
+            listOf(
+                accentColor.copy(alpha = 0.09f),
+                Color.White.copy(alpha = 0.04f),
+                Color(0x18040A12)
+            )
+        }
+    )
     val glassSheen = Brush.linearGradient(
         colors = if (isLight) {
             listOf(
-                Color.White.copy(alpha = 0.65f),
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.45f)
+                Color.White.copy(alpha = 0.68f),
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.46f)
             )
         } else {
             listOf(
@@ -186,6 +202,7 @@ fun LiquidBottomNav(
                 )
                 .clip(CircleShape)
                 .background(glassBaseFill)
+                .background(glassFrostTint)
                 .background(glassSheen)
                 .border(1.dp, specularRim, CircleShape)
         ) {
@@ -289,6 +306,7 @@ fun LiquidBottomNav(
                     )
                     .clip(CircleShape)
                     .background(if (isSearchSelected) activeGlassPillFill else glassBaseFill)
+                    .background(glassFrostTint)
                     .background(glassSheen)
                     .border(
                         width = 1.dp,

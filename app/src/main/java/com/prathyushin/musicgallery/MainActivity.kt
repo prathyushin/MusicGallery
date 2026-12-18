@@ -96,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -1132,9 +1133,23 @@ fun MusicGalleryApp(
                             },
                             bottomBar = {
                                 if (!showPlayer) {
+                                    val bottomFeatherScrim = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.00f to Color.Transparent,
+                                            0.28f to LiquidColors.Background.copy(alpha = 0.22f),
+                                            0.68f to LiquidColors.Background.copy(alpha = 0.54f),
+                                            1.00f to LiquidColors.Background.copy(alpha = 0.76f)
+                                        )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(bottomFeatherScrim)
+                                    ) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .padding(top = 18.dp)
                                             .navigationBarsPadding()
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
@@ -1204,10 +1219,12 @@ fun MusicGalleryApp(
                                             )
                                         }
                                     }
+                                    }
                                 }
                             }
                         ) { padding ->
-                            val screenModifier = Modifier.padding(padding)
+                            // Single unified edge-to-edge canvas: content flows behind the floating Liquid Glass dock
+                            val screenModifier = Modifier.padding(top = padding.calculateTopPadding())
                             val reducedMotion = rememberReducedMotion()
                             val detail = activeDetail
 
@@ -1258,7 +1275,7 @@ fun MusicGalleryApp(
                                     },
                                     onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
-                                    modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
+                                    modifier = Modifier.statusBarsPadding()
                                 )
                             } else {
                                 when (targetDestination) {
