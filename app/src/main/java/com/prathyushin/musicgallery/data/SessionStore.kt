@@ -159,7 +159,7 @@ class SessionStore(context: Context) {
         prefs.edit().putBoolean(KEY_LIVE_WEATHER_ENABLED, enabled).apply()
     }
 
-    fun isLiveWeatherEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false)
+    fun isLiveWeatherEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, true)
 
     fun saveWeatherCityId(cityId: String) {
         prefs.edit().putString(KEY_WEATHER_CITY_ID, cityId).apply()
@@ -246,6 +246,12 @@ class SessionStore(context: Context) {
     }
 
     fun isShakeToSkipEnabled(): Boolean = prefs.getBoolean(KEY_SHAKE_SKIP, false)
+
+    fun setLockScreenPlayerEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCK_SCREEN_PLAYER, enabled).apply()
+    }
+
+    fun isLockScreenPlayerEnabled(): Boolean = prefs.getBoolean(KEY_LOCK_SCREEN_PLAYER, true)
 
     fun setMusicHapticsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MUSIC_HAPTICS, enabled).apply()
@@ -398,6 +404,7 @@ class SessionStore(context: Context) {
         private const val KEY_PINNED_MIXES = "home_pinned_mixes"
         private const val KEY_SKIP_SILENCE = "audio_skip_silence"
         private const val KEY_SHAKE_SKIP = "gesture_shake_skip"
+        private const val KEY_LOCK_SCREEN_PLAYER = "lock_screen_player_enabled"
         private const val KEY_MUSIC_HAPTICS = "audio_music_haptics"
         private const val KEY_EXCLUDED_TASTE = "algo_excluded_taste_titles"
         private const val KEY_LAST_COLLECTION_TITLE = "last_collection_title"

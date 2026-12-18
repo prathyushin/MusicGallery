@@ -151,8 +151,9 @@ private data class Particle(
 )
 
 /**
- * First-layer (deep background) whisper-subtle seasonal ambience.
- * Always drawn behind all UI cards, text, and controls with ultra-low density and opacity.
+ * First-layer (deep background) seasonal & weather atmosphere overlay.
+ * Drawn behind all UI cards and controls with a soft seasonal top-edge wash
+ * and crisp, legible animated particles (snow, rain, petals, leaves, sun rays).
  */
 @Composable
 fun SeasonalAtmosphereOverlay(
@@ -168,9 +169,10 @@ fun SeasonalAtmosphereOverlay(
     }
 
     val particleCount = when (season) {
-        ActiveSeason.MONSOON -> 12
-        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 9
-        else -> 7
+        ActiveSeason.MONSOON -> 36
+        ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 28
+        ActiveSeason.WINTER -> 26
+        else -> 24
     }
 
     val particles = remember(season) {
@@ -179,17 +181,17 @@ fun SeasonalAtmosphereOverlay(
             Particle(
                 xFraction = rng.nextFloat(),
                 yOffset = rng.nextFloat(),
-                speed = if (season == ActiveSeason.MONSOON) 0.18f + rng.nextFloat() * 0.10f else 0.016f + rng.nextFloat() * 0.020f,
+                speed = if (season == ActiveSeason.MONSOON) 0.28f + rng.nextFloat() * 0.16f else 0.022f + rng.nextFloat() * 0.028f,
                 radiusDp = when (season) {
-                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 0.7f + rng.nextFloat() * 0.8f
-                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 0.9f + rng.nextFloat() * 0.9f
-                    ActiveSeason.AUTUMN -> 1.1f + rng.nextFloat() * 0.9f
-                    ActiveSeason.FESTIVE -> 0.8f + rng.nextFloat() * 0.8f
-                    else -> 0.9f
+                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 1.8f + rng.nextFloat() * 2.4f
+                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 2.2f + rng.nextFloat() * 2.4f
+                    ActiveSeason.AUTUMN -> 2.4f + rng.nextFloat() * 2.6f
+                    ActiveSeason.FESTIVE -> 1.8f + rng.nextFloat() * 2.2f
+                    else -> 2.0f
                 },
-                driftAmplitude = if (season == ActiveSeason.MONSOON) 1.2f else 5f + rng.nextFloat() * 8f,
+                driftAmplitude = if (season == ActiveSeason.MONSOON) 2.0f else 10f + rng.nextFloat() * 16f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = if (season == ActiveSeason.MONSOON) 0.05f + rng.nextFloat() * 0.07f else 0.05f + rng.nextFloat() * 0.08f,
+                alpha = if (season == ActiveSeason.MONSOON) 0.24f + rng.nextFloat() * 0.26f else 0.26f + rng.nextFloat() * 0.32f,
                 tintIndex = rng.nextInt(3)
             )
         }
@@ -206,68 +208,96 @@ fun SeasonalAtmosphereOverlay(
         }
     }
 
+    val topWashColor = when (season) {
+        ActiveSeason.WINTER -> if (isLightSurface) Color(0xFF60A5FA) else Color(0xFF7DD3FC)
+        ActiveSeason.CHRISTMAS -> if (isLightSurface) Color(0xFFD97706) else Color(0xFFF59E0B)
+        ActiveSeason.MONSOON -> if (isLightSurface) Color(0xFF3B82F6) else Color(0xFF38BDF8)
+        ActiveSeason.SPRING -> Color(0xFFF472B6)
+        ActiveSeason.AUTUMN -> Color(0xFFEA580C)
+        ActiveSeason.ONAM -> Color(0xFFF59E0B)
+        ActiveSeason.VISHU -> Color(0xFFEAB308)
+        ActiveSeason.FESTIVE -> Color(0xFFFB923C)
+        else -> Color.Transparent
+    }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
         val t = timeSec
 
+        // Soft top-edge atmospheric sky wash so the active season reads immediately
+        val washAlpha = if (isLightSurface) 0.14f else 0.18f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    topWashColor.copy(alpha = washAlpha),
+                    topWashColor.copy(alpha = washAlpha * 0.35f),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.5f, 0f),
+                radius = (w * 0.92f).coerceAtLeast(1f)
+            ),
+            radius = (w * 0.92f).coerceAtLeast(1f),
+            center = Offset(w * 0.5f, 0f)
+        )
+
         particles.forEach { p ->
             val yFrac = (p.yOffset + t * p.speed) % 1.0f
-            val y = yFrac * (h + 40f) - 20f
-            val x = (p.xFraction * w + sin(t * 0.6f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val y = yFrac * (h + 60f) - 30f
+            val x = (p.xFraction * w + sin(t * 0.7f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
             val radiusPx = p.radiusDp.dp.toPx()
 
             if (season == ActiveSeason.MONSOON) {
                 val rainColor = if (isLightSurface) {
-                    Color(0xFF4A6FA5).copy(alpha = p.alpha * 1.1f)
+                    Color(0xFF2563EB).copy(alpha = p.alpha * 0.95f)
                 } else {
-                    Color(0xFF90CAF9).copy(alpha = p.alpha)
+                    Color(0xFF93C5FD).copy(alpha = p.alpha)
                 }
-                val dropLen = 10.dp.toPx()
+                val dropLen = (14f + (p.tintIndex * 4f)).dp.toPx()
                 drawLine(
                     color = rainColor,
                     start = Offset(x, y),
-                    end = Offset(x - 1.8.dp.toPx(), y + dropLen),
-                    strokeWidth = 0.8.dp.toPx(),
+                    end = Offset(x - 3.2.dp.toPx(), y + dropLen),
+                    strokeWidth = 1.25.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 return@forEach
             }
 
             val color = when (season) {
-                ActiveSeason.WINTER -> if (isLightSurface) Color(0xFF64748B).copy(alpha = p.alpha * 0.85f) else Color(0xFFCBE9FD).copy(alpha = p.alpha)
+                ActiveSeason.WINTER -> if (isLightSurface) Color(0xFF3B82F6).copy(alpha = p.alpha * 0.75f) else Color(0xFFE0F2FE).copy(alpha = p.alpha)
                 ActiveSeason.CHRISTMAS -> when (p.tintIndex) {
-                    0 -> Color(0xFFFFD54F).copy(alpha = p.alpha * 0.85f)
-                    1 -> Color(0xFFFF5252).copy(alpha = p.alpha * 0.65f)
-                    else -> if (isLightSurface) Color(0xFF64748B).copy(alpha = p.alpha * 0.8f) else Color(0xFFCBE9FD).copy(alpha = p.alpha)
+                    0 -> Color(0xFFFFD54F).copy(alpha = p.alpha)
+                    1 -> Color(0xFFFF6B6B).copy(alpha = p.alpha * 0.85f)
+                    else -> if (isLightSurface) Color(0xFF3B82F6).copy(alpha = p.alpha * 0.75f) else Color(0xFFE0F2FE).copy(alpha = p.alpha)
                 }
                 ActiveSeason.SPRING -> when (p.tintIndex) {
                     0 -> Color(0xFFFFB7C5).copy(alpha = p.alpha)
-                    1 -> Color(0xFFFFD1DC).copy(alpha = p.alpha)
-                    else -> Color(0xFFF48FB1).copy(alpha = p.alpha * 0.85f)
+                    1 -> Color(0xFFF9A8D4).copy(alpha = p.alpha)
+                    else -> Color(0xFFF472B6).copy(alpha = p.alpha * 0.9f)
                 }
                 ActiveSeason.AUTUMN -> when (p.tintIndex) {
                     0 -> Color(0xFFFF9800).copy(alpha = p.alpha)
-                    1 -> Color(0xFFE65100).copy(alpha = p.alpha * 0.9f)
-                    else -> Color(0xFFFFB74D).copy(alpha = p.alpha)
+                    1 -> Color(0xFFEA580C).copy(alpha = p.alpha * 0.9f)
+                    else -> Color(0xFFFBBF24).copy(alpha = p.alpha)
                 }
                 ActiveSeason.ONAM -> when (p.tintIndex) {
                     0 -> Color(0xFFFFC107).copy(alpha = p.alpha)
-                    1 -> Color(0xFFFF6D00).copy(alpha = p.alpha * 0.9f)
-                    else -> Color(0xFFE91E63).copy(alpha = p.alpha * 0.8f)
+                    1 -> Color(0xFFFF6D00).copy(alpha = p.alpha * 0.95f)
+                    else -> Color(0xFFEC4899).copy(alpha = p.alpha * 0.85f)
                 }
-                ActiveSeason.VISHU -> Color(0xFFFFD600).copy(alpha = p.alpha)
+                ActiveSeason.VISHU -> Color(0xFFFACC15).copy(alpha = p.alpha)
                 ActiveSeason.FESTIVE -> when (p.tintIndex) {
                     0 -> Color(0xFFFFD54F).copy(alpha = p.alpha)
                     1 -> Color(0xFFFF7043).copy(alpha = p.alpha)
-                    else -> Color(0xFFFFECB3).copy(alpha = p.alpha * 0.85f)
+                    else -> Color(0xFFFFECB3).copy(alpha = p.alpha * 0.9f)
                 }
                 else -> Color.White.copy(alpha = p.alpha)
             }
 
             if (season == ActiveSeason.AUTUMN || season == ActiveSeason.SPRING || season == ActiveSeason.ONAM || season == ActiveSeason.VISHU) {
-                rotate(degrees = (t * 15f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
+                rotate(degrees = (t * 20f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
                     drawOval(
                         color = color,
                         topLeft = Offset(x - radiusPx, y - radiusPx * 0.6f),
@@ -275,6 +305,12 @@ fun SeasonalAtmosphereOverlay(
                     )
                 }
             } else {
+                // Soft glow halo + crisp core for snow/festive sparks
+                drawCircle(
+                    color = color.copy(alpha = (color.alpha * 0.35f).coerceIn(0f, 1f)),
+                    radius = radiusPx * 2.1f,
+                    center = Offset(x, y)
+                )
                 drawCircle(
                     color = color,
                     radius = radiusPx,
@@ -292,8 +328,8 @@ private fun SummerSunEmblem(
 ) {
     val transition = rememberInfiniteTransition(label = "summerSun")
     val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
+        initialValue = 0.92f,
+        targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
             tween(4200, easing = LinearEasing),
             RepeatMode.Reverse
@@ -304,18 +340,46 @@ private fun SummerSunEmblem(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            tween(42000, easing = LinearEasing),
+            tween(36000, easing = LinearEasing),
             RepeatMode.Restart
         ),
         label = "sunRotate"
     )
 
+    val motes = remember {
+        val rng = Random(404)
+        List(16) {
+            Particle(
+                xFraction = rng.nextFloat(),
+                yOffset = rng.nextFloat() * 0.55f,
+                speed = 0.012f + rng.nextFloat() * 0.014f,
+                radiusDp = 1.6f + rng.nextFloat() * 2.0f,
+                driftAmplitude = 10f + rng.nextFloat() * 14f,
+                phase = rng.nextFloat() * (2f * PI.toFloat()),
+                alpha = 0.22f + rng.nextFloat() * 0.24f,
+                tintIndex = 0
+            )
+        }
+    }
+
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val startNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { frameNanos ->
+                timeSec = (frameNanos - startNanos) / 1_000_000_000f
+            }
+        }
+    }
+
     Canvas(modifier = modifier.fillMaxSize()) {
-        if (size.width <= 1f || size.height <= 1f) return@Canvas
-        val center = Offset(size.width - 34.dp.toPx(), 48.dp.toPx())
-        val baseRadius = 52.dp.toPx() * pulse
-        val glowAlpha = if (isLightSurface) 0.08f else 0.06f
-        val coreAlpha = if (isLightSurface) 0.10f else 0.08f
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+        val center = Offset(w - 36.dp.toPx(), 64.dp.toPx())
+        val baseRadius = 110.dp.toPx() * pulse
+        val glowAlpha = if (isLightSurface) 0.24f else 0.26f
+        val coreAlpha = if (isLightSurface) 0.36f else 0.42f
 
         drawCircle(
             brush = Brush.radialGradient(
@@ -331,17 +395,37 @@ private fun SummerSunEmblem(
             center = center
         )
 
-        val rayCount = 8
+        drawCircle(
+            color = Color(0xFFFFE082).copy(alpha = coreAlpha * 0.6f),
+            radius = 16.dp.toPx() * pulse,
+            center = center
+        )
+
+        val rayCount = 12
         for (i in 0 until rayCount) {
             val angleRad = ((rotation + i * (360f / rayCount)) * PI / 180.0).toFloat()
-            val inner = 16.dp.toPx()
-            val outer = 26.dp.toPx() * pulse
+            val inner = 22.dp.toPx()
+            val outer = 38.dp.toPx() * pulse
             drawLine(
                 color = Color(0xFFFFE082).copy(alpha = coreAlpha),
                 start = Offset(center.x + cos(angleRad) * inner, center.y + sin(angleRad) * inner),
                 end = Offset(center.x + cos(angleRad) * outer, center.y + sin(angleRad) * outer),
-                strokeWidth = 1.1.dp.toPx(),
+                strokeWidth = 1.6.dp.toPx(),
                 cap = StrokeCap.Round
+            )
+        }
+
+        // Warm drifting sunlit dust motes
+        val t = timeSec
+        motes.forEach { p ->
+            val yFrac = (p.yOffset + t * p.speed) % 0.6f
+            val y = yFrac * h
+            val x = (p.xFraction * w + sin(t * 0.6f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val r = p.radiusDp.dp.toPx()
+            drawCircle(
+                color = Color(0xFFFFE082).copy(alpha = p.alpha),
+                radius = r,
+                center = Offset(x, y)
             )
         }
     }

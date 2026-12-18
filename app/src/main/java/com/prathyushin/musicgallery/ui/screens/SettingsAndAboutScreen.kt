@@ -148,6 +148,7 @@ fun SettingsScreen(
     headsetAutoResumeEnabled: Boolean,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
+    lockScreenPlayerEnabled: Boolean = true,
     musicHapticsEnabled: Boolean = false,
     musicHapticsSupported: Boolean = false,
     allFolders: List<String>,
@@ -174,6 +175,7 @@ fun SettingsScreen(
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
+    onToggleLockScreenPlayer: (Boolean) -> Unit = {},
     onToggleMusicHaptics: (Boolean) -> Unit = {},
     onToggleFolderExcluded: (String) -> Unit,
     onCleanUnknownMetadata: () -> Unit,
@@ -225,6 +227,7 @@ fun SettingsScreen(
                 headsetAutoResumeEnabled = headsetAutoResumeEnabled,
                 skipSilenceEnabled = skipSilenceEnabled,
                 shakeToSkipEnabled = shakeToSkipEnabled,
+                lockScreenPlayerEnabled = lockScreenPlayerEnabled,
                 musicHapticsEnabled = musicHapticsEnabled,
                 musicHapticsSupported = musicHapticsSupported,
                 accentColor = accentColor,
@@ -236,6 +239,7 @@ fun SettingsScreen(
                 onToggleHeadsetAutoResume = onToggleHeadsetAutoResume,
                 onToggleSkipSilence = onToggleSkipSilence,
                 onToggleShakeToSkip = onToggleShakeToSkip,
+                onToggleLockScreenPlayer = onToggleLockScreenPlayer,
                 onToggleMusicHaptics = onToggleMusicHaptics,
                 onBack = { activePage = SettingsPage.HOME }
             )
@@ -715,6 +719,7 @@ private fun PlaybackSettingsPage(
     headsetAutoResumeEnabled: Boolean,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
+    lockScreenPlayerEnabled: Boolean = true,
     musicHapticsEnabled: Boolean = false,
     musicHapticsSupported: Boolean = false,
     accentColor: Color,
@@ -726,6 +731,7 @@ private fun PlaybackSettingsPage(
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
+    onToggleLockScreenPlayer: (Boolean) -> Unit = {},
     onToggleMusicHaptics: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -796,6 +802,11 @@ private fun PlaybackSettingsPage(
                     label = "Shake Phone to Skip Track",
                     checked = shakeToSkipEnabled,
                     onCheckedChange = onToggleShakeToSkip
+                )
+                ToggleRow(
+                    label = "Full-Screen Lock Screen Player",
+                    checked = lockScreenPlayerEnabled,
+                    onCheckedChange = onToggleLockScreenPlayer
                 )
                 ToggleRow(
                     label = "Music Haptics (Tactile Audio)",

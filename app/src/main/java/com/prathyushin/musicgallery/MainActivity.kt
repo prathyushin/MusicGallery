@@ -48,6 +48,14 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Park
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -293,6 +301,7 @@ fun MusicGalleryApp(
     var headsetAutoResumeEnabled by remember { mutableStateOf(sessionStore.isHeadsetAutoResumeEnabled()) }
     var skipSilenceEnabled by remember { mutableStateOf(sessionStore.isSkipSilenceEnabled()) }
     var shakeToSkipEnabled by remember { mutableStateOf(sessionStore.isShakeToSkipEnabled()) }
+    var lockScreenPlayerEnabled by remember { mutableStateOf(sessionStore.isLockScreenPlayerEnabled()) }
     var musicHapticsEnabled by remember { mutableStateOf(sessionStore.isMusicHapticsEnabled()) }
     val musicHapticsSupported = remember { MusicHapticsEngine.isHardwareSupported() }
     var excludedTasteTitles by remember { mutableStateOf(sessionStore.getExcludedTasteTitles()) }
@@ -958,59 +967,124 @@ fun MusicGalleryApp(
                             contentWindowInsets = WindowInsets(0),
                             topBar = {
                                 if (!showPlayer && activeDetail == null) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .statusBarsPadding()
                                             .padding(horizontal = 20.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        if (customization.experienceMode == ExperienceMode.PURE_PLAYER) {
-                                            LiquidGlassContainer(shape = CircleShape) {
-                                                Text(
-                                                    text = "Music Gallery",
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    color = LiquidColors.TextPrimary,
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                                )
-                                            }
-                                        } else {
-                                            StudioModeToggle(
-                                                isPodcastMode = false,
-                                                onSelectMusic = {},
-                                                onSelectPodcast = { switchMode(true) },
-                                                accentColor = activePalette.accent
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            LiquidGlassContainer(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clickable { showQuickToolsSheet = true },
-                                                shape = CircleShape
-                                            ) {
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Tune,
-                                                        contentDescription = "Appearance & Studio tools",
-                                                        tint = activePalette.accent,
-                                                        modifier = Modifier.size(20.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (customization.experienceMode == ExperienceMode.PURE_PLAYER) {
+                                                LiquidGlassContainer(shape = CircleShape) {
+                                                    Text(
+                                                        text = "Music Gallery",
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                        color = LiquidColors.TextPrimary,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                                     )
                                                 }
+                                            } else {
+                                                StudioModeToggle(
+                                                    isPodcastMode = false,
+                                                    onSelectMusic = {},
+                                                    onSelectPodcast = { switchMode(true) },
+                                                    accentColor = activePalette.accent
+                                                )
                                             }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                LiquidGlassContainer(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clickable { showQuickToolsSheet = true },
+                                                    shape = CircleShape
+                                                ) {
+                                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Tune,
+                                                            contentDescription = "Appearance & Studio tools",
+                                                            tint = activePalette.accent,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                                LiquidGlassContainer(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clickable { showSettings = true },
+                                                    shape = CircleShape
+                                                ) {
+                                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Settings,
+                                                            contentDescription = "Settings",
+                                                            tint = LiquidColors.TextPrimary,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (destination == AppDestination.HOME && customization.seasonalEffectsEnabled && activeSeason != ActiveSeason.NONE) {
+                                            val seasonIcon = when (activeSeason) {
+                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
+                                                ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
+                                                ActiveSeason.MONSOON -> Icons.Rounded.WaterDrop
+                                                ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> Icons.Rounded.LocalFlorist
+                                                ActiveSeason.AUTUMN -> Icons.Rounded.Park
+                                                ActiveSeason.FESTIVE -> Icons.Rounded.Celebration
+                                                ActiveSeason.NONE -> Icons.Rounded.WbSunny
+                                            }
+                                            val weatherLine = weatherStatusText
+                                                ?.substringBefore("->")
+                                                ?.trim()
+                                                ?.takeIf { liveWeatherEnabled && it.isNotBlank() }
+                                                ?: "${seasonPref.label.substringBefore(" (")} Atmosphere"
                                             LiquidGlassContainer(
                                                 modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clickable { showSettings = true },
-                                                shape = CircleShape
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 44.dp)
+                                                    .clickable { showSeasonDialog = true },
+                                                shape = RoundedCornerShape(16.dp),
+                                                tint = LiquidColors.SurfaceElevated
                                             ) {
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Settings,
-                                                        contentDescription = "Settings",
-                                                        tint = LiquidColors.TextPrimary,
-                                                        modifier = Modifier.size(20.dp)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = seasonIcon,
+                                                            contentDescription = "${activeSeason.badge} weather and season",
+                                                            tint = activePalette.accent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Text(
+                                                            text = weatherLine,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = LiquidColors.TextPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        text = activeSeason.badge,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = activePalette.accent,
+                                                        maxLines = 1
                                                     )
                                                 }
                                             }
@@ -1582,6 +1656,7 @@ fun MusicGalleryApp(
                     headsetAutoResumeEnabled = headsetAutoResumeEnabled,
                     skipSilenceEnabled = skipSilenceEnabled,
                     shakeToSkipEnabled = shakeToSkipEnabled,
+                    lockScreenPlayerEnabled = lockScreenPlayerEnabled,
                     musicHapticsEnabled = musicHapticsEnabled,
                     musicHapticsSupported = musicHapticsSupported,
                     allFolders = allDiscoveredFolders,
@@ -1632,6 +1707,10 @@ fun MusicGalleryApp(
                     onToggleShakeToSkip = { enabled ->
                         shakeToSkipEnabled = enabled
                         sessionStore.setShakeToSkipEnabled(enabled)
+                    },
+                    onToggleLockScreenPlayer = { enabled ->
+                        lockScreenPlayerEnabled = enabled
+                        sessionStore.setLockScreenPlayerEnabled(enabled)
                     },
                     onToggleMusicHaptics = { enabled ->
                         musicHapticsEnabled = enabled
@@ -2413,6 +2492,50 @@ fun MusicGalleryApp(
                                     },
                                     colors = dialogSwitchColors
                                 )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Live Weather Sync", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                    weatherStatusText?.let { status ->
+                                        Text(status, color = LiquidColors.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Switch(
+                                    checked = liveWeatherEnabled,
+                                    onCheckedChange = { enabled ->
+                                        liveWeatherEnabled = enabled
+                                        sessionStore.saveLiveWeatherEnabled(enabled)
+                                    },
+                                    colors = dialogSwitchColors
+                                )
+                            }
+                            if (liveWeatherEnabled) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(WeatherCity.entries) { city ->
+                                        val selected = city == weatherCity
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (selected) activePalette.accent.copy(alpha = 0.22f) else LiquidColors.SurfaceElevated)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (selected) activePalette.accent else LiquidColors.GlassBorder,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable {
+                                                    weatherCity = city
+                                                    sessionStore.saveWeatherCityId(city.id)
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = city.label.substringBefore(","),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+                                                color = if (selected) activePalette.accent else LiquidColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             Text("Atmosphere Style", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                             SeasonPreference.entries.forEach { option ->

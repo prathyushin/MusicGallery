@@ -1,6 +1,13 @@
 package com.prathyushin.musicgallery.playback
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.prathyushin.musicgallery.ui.lockscreen.LockScreenPlayerActivity
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceCallback
@@ -75,6 +82,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var crossfadeRunnable: Runnable? = null
     private var loudnessCodecController: Any? = null
+    private var lockScreenReceiver: BroadcastReceiver? = null
 
     @Volatile
     private var latestTeePeakAmplitude: Float = 0f
@@ -226,6 +234,7 @@ class MusicPlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        ensurePublicPlaybackChannel()
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(CHANNEL_ID)
             .setChannelName(R.string.playback_channel_name)
@@ -427,6 +436,7 @@ class MusicPlaybackService : MediaLibraryService() {
         }
         audioDeviceCallback = deviceCb
         runCatching { am?.registerAudioDeviceCallback(deviceCb, mainHandler) }
+        registerLockScreenReceiver()
     }
 
     private fun refreshCustomLayout() {
@@ -557,6 +567,8 @@ class MusicPlaybackService : MediaLibraryService() {
         stopCrossfadeMonitor()
         audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
         audioDeviceCallback = null
+        lockScreenReceiver?.let { r -> runCatching { unregisterReceiver(r) } }
+        lockScreenReceiver = null
         PlaybackTelemetryBus.reset()
         DualAudioCacheManager.release()
         effectsEngine.release()
@@ -614,9 +626,59 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun ensurePublicPlaybackChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.playback_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Lock-screen and notification media playback controls"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun registerLockScreenReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        val player = exoPlayer ?: return
+                        if (player.isPlaying && sessionStore.isLockScreenPlayerEnabled()) {
+                            runCatching {
+                                val lockIntent = Intent(this@MusicPlaybackService, LockScreenPlayerActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                }
+                                startActivity(lockIntent)
+                            }
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        sendBroadcast(
+                            Intent(ACTION_DISMISS_LOCK_SCREEN_PLAYER).setPackage(packageName)
+                        )
+                    }
+                }
+            }
+        }
+        lockScreenReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
     companion object {
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"
+        const val ACTION_DISMISS_LOCK_SCREEN_PLAYER = "com.prathyushin.musicgallery.DISMISS_LOCK_SCREEN_PLAYER"
 
         const val CMD_TOGGLE_FAVORITE = "com.prathyushin.musicgallery.CMD_TOGGLE_FAVORITE"
         const val CMD_CYCLE_REPEAT = "com.prathyushin.musicgallery.CMD_CYCLE_REPEAT"

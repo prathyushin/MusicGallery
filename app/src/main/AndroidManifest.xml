@@ -126,6 +126,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity
+            android:name=".ui.lockscreen.LockScreenPlayerActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="false"
+            android:theme="@style/Theme.MusicGallery" />
         <service
             android:name=".playback.MusicPlaybackService"
             android:exported="true"
