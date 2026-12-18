@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.UserRegion
 import java.util.Calendar
@@ -167,8 +168,9 @@ fun SeasonalAtmosphereOverlay(
 
     val particleCount = when (season) {
         ActiveSeason.MONSOON -> 36
+        ActiveSeason.WINTER -> 32
         ActiveSeason.CHRISTMAS, ActiveSeason.ONAM -> 28
-        ActiveSeason.WINTER -> 26
+        ActiveSeason.AUTUMN -> 22
         else -> 24
     }
 
@@ -180,10 +182,10 @@ fun SeasonalAtmosphereOverlay(
                 yOffset = rng.nextFloat(),
                 speed = if (season == ActiveSeason.MONSOON) 0.28f + rng.nextFloat() * 0.16f else 0.022f + rng.nextFloat() * 0.028f,
                 radiusDp = when (season) {
-                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 5.2f + rng.nextFloat() * 4.6f
+                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 3.6f + rng.nextFloat() * 4.4f
                     ActiveSeason.ONAM, ActiveSeason.VISHU -> 5.6f + rng.nextFloat() * 4.4f
                     ActiveSeason.SPRING -> 5.2f + rng.nextFloat() * 4.0f
-                    ActiveSeason.AUTUMN -> 6.0f + rng.nextFloat() * 4.5f
+                    ActiveSeason.AUTUMN -> 4.8f + rng.nextFloat() * 4.2f
                     ActiveSeason.FESTIVE -> 4.6f + rng.nextFloat() * 3.8f
                     else -> 4.0f
                 },
@@ -313,12 +315,21 @@ fun SeasonalAtmosphereOverlay(
             val spinDeg = (t * 18f + p.phase * 57f) % 360f
             when (season) {
                 ActiveSeason.WINTER -> {
-                    drawCrystalSnowflake(
-                        center = Offset(x, y),
-                        radius = radiusPx,
-                        color = color,
-                        rotationDeg = spinDeg
-                    )
+                    if (p.tintIndex == 2) {
+                        // Soft background depth-of-field snow bokeh orb
+                        drawSnowBokehOrb(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.72f,
+                            color = color.copy(alpha = (color.alpha * 0.65f).coerceIn(0f, 1f))
+                        )
+                    } else {
+                        drawCrystalSnowflake(
+                            center = Offset(x, y),
+                            radius = radiusPx,
+                            color = color,
+                            rotationDeg = spinDeg
+                        )
+                    }
                 }
                 ActiveSeason.CHRISTMAS -> {
                     when (p.tintIndex) {
@@ -359,11 +370,14 @@ fun SeasonalAtmosphereOverlay(
                     }
                 }
                 ActiveSeason.AUTUMN -> {
+                    val flutter = 0.42f + 0.58f * kotlin.math.abs(cos(t * 1.15f + p.phase))
                     drawMapleLeaf(
                         center = Offset(x, y),
                         radius = radiusPx,
                         color = color,
-                        rotationDeg = spinDeg
+                        rotationDeg = spinDeg,
+                        flutterScaleX = flutter,
+                        softBackground = p.tintIndex == 2 && p.alpha < 0.36f
                     )
                 }
                 ActiveSeason.ONAM -> {
@@ -440,36 +454,36 @@ private fun SummerSunEmblem(
 ) {
     val transition = rememberInfiniteTransition(label = "summerSun")
     val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
+        initialValue = 0.94f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
-            tween(4200, easing = LinearEasing),
+            tween(5200, easing = LinearEasing),
             RepeatMode.Reverse
         ),
         label = "sunPulse"
     )
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
+    val flareDrift by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            tween(36000, easing = LinearEasing),
-            RepeatMode.Restart
+            tween(9000, easing = LinearEasing),
+            RepeatMode.Reverse
         ),
-        label = "sunRotate"
+        label = "sunFlareDrift"
     )
 
     val motes = remember {
         val rng = Random(404)
-        List(16) {
+        List(18) {
             Particle(
                 xFraction = rng.nextFloat(),
-                yOffset = rng.nextFloat() * 0.55f,
-                speed = 0.012f + rng.nextFloat() * 0.014f,
-                radiusDp = 1.6f + rng.nextFloat() * 2.0f,
+                yOffset = rng.nextFloat() * 0.70f,
+                speed = 0.008f + rng.nextFloat() * 0.012f,
+                radiusDp = 1.8f + rng.nextFloat() * 2.8f,
                 driftAmplitude = 10f + rng.nextFloat() * 14f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                alpha = 0.22f + rng.nextFloat() * 0.24f,
-                tintIndex = 0
+                alpha = 0.14f + rng.nextFloat() * 0.22f,
+                tintIndex = rng.nextInt(3)
             )
         }
     }
@@ -488,65 +502,151 @@ private fun SummerSunEmblem(
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
-        val center = Offset(w - 36.dp.toPx(), 64.dp.toPx())
-        val baseRadius = 110.dp.toPx() * pulse
-        val glowAlpha = if (isLightSurface) 0.24f else 0.26f
-        val coreAlpha = if (isLightSurface) 0.36f else 0.42f
 
+        // Miniature optical sun tucked softly in the upper-right sky (clear of Settings gear)
+        val sunCenter = Offset(w * 0.95f, 14.dp.toPx())
+        val outerGlowR = 135.dp.toPx() * pulse
+        val midGlowR = 58.dp.toPx() * pulse
+        val coreR = 16.dp.toPx() * pulse
+        val intensity = if (isLightSurface) 0.85f else 1.0f
+
+        // 1. Atmospheric warm golden sky bloom
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFFFF8E1).copy(alpha = 0.26f * intensity),
+                    0.22f to Color(0xFFFDE68A).copy(alpha = 0.20f * intensity),
+                    0.55f to Color(0xFFFB923C).copy(alpha = 0.09f * intensity),
+                    1.00f to Color.Transparent
+                ),
+                center = sunCenter,
+                radius = outerGlowR.coerceAtLeast(1f)
+            ),
+            radius = outerGlowR.coerceAtLeast(1f),
+            center = sunCenter
+        )
+
+        // 2. Soft radiant solar halo + luminous miniature core
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFFFFBEB).copy(alpha = 0.52f * intensity),
+                    0.45f to Color(0xFFFDE047).copy(alpha = 0.22f * intensity),
+                    1.00f to Color.Transparent
+                ),
+                center = sunCenter,
+                radius = midGlowR.coerceAtLeast(1f)
+            ),
+            radius = midGlowR.coerceAtLeast(1f),
+            center = sunCenter
+        )
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFD54F).copy(alpha = glowAlpha),
-                    Color(0xFFFF9800).copy(alpha = glowAlpha * 0.45f),
+                    Color(0xFFFFFFFF).copy(alpha = 0.65f * intensity),
+                    Color(0xFFFFF3C4).copy(alpha = 0.30f * intensity),
                     Color.Transparent
                 ),
-                center = center,
-                radius = baseRadius.coerceAtLeast(1f)
+                center = sunCenter,
+                radius = coreR.coerceAtLeast(1f)
             ),
-            radius = baseRadius.coerceAtLeast(1f),
-            center = center
+            radius = coreR.coerceAtLeast(1f),
+            center = sunCenter
         )
 
+        // 3. Delicate photographic lens-flare bokeh disc along the diagonal optical axis
+        val axisDx = -w * 0.24f + flareDrift * 6.dp.toPx()
+        val axisDy = 74.dp.toPx() + flareDrift * 3.dp.toPx()
+        val warmFlareCenter = Offset(sunCenter.x + axisDx * 0.55f, sunCenter.y + axisDy * 0.55f)
+        val warmFlareR = 26.dp.toPx() * pulse
         drawCircle(
-            color = Color(0xFFFFE082).copy(alpha = coreAlpha * 0.6f),
-            radius = 16.dp.toPx() * pulse,
-            center = center
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFFB923C).copy(alpha = 0.03f * intensity),
+                    0.72f to Color(0xFFFB923C).copy(alpha = 0.09f * intensity),
+                    0.94f to Color(0xFFFED7AA).copy(alpha = 0.14f * intensity),
+                    1.00f to Color.Transparent
+                ),
+                center = warmFlareCenter,
+                radius = warmFlareR.coerceAtLeast(1f)
+            ),
+            radius = warmFlareR.coerceAtLeast(1f),
+            center = warmFlareCenter
         )
 
-        val rayCount = 12
-        for (i in 0 until rayCount) {
-            val angleRad = ((rotation + i * (360f / rayCount)) * PI / 180.0).toFloat()
-            val inner = 22.dp.toPx()
-            val outer = 38.dp.toPx() * pulse
-            drawLine(
-                color = Color(0xFFFFE082).copy(alpha = coreAlpha),
-                start = Offset(center.x + cos(angleRad) * inner, center.y + sin(angleRad) * inner),
-                end = Offset(center.x + cos(angleRad) * outer, center.y + sin(angleRad) * outer),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round
+        // 4. Whisper-subtle iridescent chromatic lens halo ring (inspired by real optical flare)
+        val haloCenter = Offset(sunCenter.x + axisDx * 1.15f, sunCenter.y + axisDy * 1.15f)
+        val haloR = 54.dp.toPx()
+        val spectralColors = listOf(
+            Color(0xFFF59E0B) to 1.00f,
+            Color(0xFFF472B6) to 0.96f,
+            Color(0xFF38BDF8) to 0.92f
+        )
+        spectralColors.forEach { (tint, frac) ->
+            drawCircle(
+                color = tint.copy(alpha = 0.055f * intensity),
+                radius = haloR * frac,
+                center = haloCenter,
+                style = Stroke(width = 2.2.dp.toPx())
             )
         }
 
-        // Original sunlit drifting dandelion pappus seeds
+        // 5. Miniature luminous golden sun-motes (soft optical bokeh orbs)
         val t = timeSec
         motes.forEach { p ->
-            val yFrac = (p.yOffset + t * p.speed) % 0.65f
+            val yFrac = (p.yOffset + t * p.speed) % 0.72f
             val y = yFrac * h
-            val x = (p.xFraction * w + sin(t * 0.65f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
-            val r = (p.radiusDp * 2.4f).dp.toPx()
-            drawDandelionSeed(
-                center = Offset(x, y),
-                radius = r,
-                color = Color(0xFFFFE57F).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.75f)),
-                tiltDeg = sin(t * 0.8f + p.phase) * 18f
+            val x = (p.xFraction * w + sin(t * 0.55f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val shimmer = 0.65f + 0.35f * sin(t * 1.4f + p.phase)
+            val r = p.radiusDp.dp.toPx() * (0.9f + 0.2f * shimmer)
+            val moteColor = when (p.tintIndex) {
+                0 -> Color(0xFFFFFBEB)
+                1 -> Color(0xFFFDE68A)
+                else -> Color(0xFFFDBA74)
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        moteColor.copy(alpha = (p.alpha * shimmer * 1.1f).coerceIn(0f, 0.55f)),
+                        moteColor.copy(alpha = (p.alpha * shimmer * 0.35f).coerceIn(0f, 0.22f)),
+                        Color.Transparent
+                    ),
+                    center = Offset(x, y),
+                    radius = (r * 2.2f).coerceAtLeast(1f)
+                ),
+                radius = (r * 2.2f).coerceAtLeast(1f),
+                center = Offset(x, y)
             )
         }
     }
 }
 
+/**
+ * Soft out-of-focus snow bokeh orb for photographic winter depth-of-field.
+ */
+private fun DrawScope.drawSnowBokehOrb(
+    center: Offset,
+    radius: Float,
+    color: Color
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = (color.alpha * 0.75f).coerceIn(0f, 1f)),
+                0.55f to color.copy(alpha = (color.alpha * 0.45f).coerceIn(0f, 1f)),
+                1.00f to Color.Transparent
+            ),
+            center = center,
+            radius = (radius * 1.65f).coerceAtLeast(1f)
+        ),
+        radius = (radius * 1.65f).coerceAtLeast(1f),
+        center = center
+    )
+}
 
 /**
- * Draws a crisp 6-pointed crystalline snowflake with symmetrical dendritic V-branches.
+ * Draws a miniature macro 6-pointed dendritic crystal snowflake with a hexagonal ice core,
+ * two symmetrical tiers of fern-like side-spurs, and a subtle frosted specular halo.
  */
 private fun DrawScope.drawCrystalSnowflake(
     center: Offset,
@@ -554,49 +654,97 @@ private fun DrawScope.drawCrystalSnowflake(
     color: Color,
     rotationDeg: Float
 ) {
-    val stroke = (radius * 0.16f).coerceIn(1.1f, 2.4f)
+    val primaryStroke = (radius * 0.115f).coerceIn(0.85f, 1.85f)
+    val spurStroke = (primaryStroke * 0.76f).coerceAtLeast(0.65f)
+    val highlightColor = Color.White.copy(alpha = (color.alpha * 0.92f).coerceIn(0f, 1f))
+
     rotate(degrees = rotationDeg, pivot = center) {
-        // Subtle icy halo
+        // Subtle frosted ice halo
         drawCircle(
-            color = color.copy(alpha = (color.alpha * 0.16f).coerceIn(0f, 1f)),
-            radius = radius * 1.15f,
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    color.copy(alpha = (color.alpha * 0.24f).coerceIn(0f, 1f)),
+                    color.copy(alpha = (color.alpha * 0.08f).coerceIn(0f, 1f)),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = (radius * 1.35f).coerceAtLeast(1f)
+            ),
+            radius = (radius * 1.35f).coerceAtLeast(1f),
             center = center
         )
+
+        // Hexagonal translucent ice core plate
+        val coreR = radius * 0.24f
+        val hexPath = Path().apply {
+            for (i in 0 until 6) {
+                val a = (i * 60.0) * PI / 180.0
+                val px = center.x + cos(a).toFloat() * coreR
+                val py = center.y + sin(a).toFloat() * coreR
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawPath(path = hexPath, color = color.copy(alpha = (color.alpha * 0.42f).coerceIn(0f, 1f)))
+        drawPath(path = hexPath, color = highlightColor, style = Stroke(width = spurStroke))
+
+        // 6 symmetrical crystalline arms with dual-tier dendritic fern branches
         for (i in 0 until 6) {
             val angle = (i * 60.0) * PI / 180.0
             val cosA = cos(angle).toFloat()
             val sinA = sin(angle).toFloat()
             val tip = Offset(center.x + cosA * radius, center.y + sinA * radius)
+
+            // Main crystal spine
             drawLine(
-                color = color,
+                color = highlightColor,
                 start = center,
                 end = tip,
-                strokeWidth = stroke,
+                strokeWidth = primaryStroke,
                 cap = StrokeCap.Round
             )
-            // Symmetrical crystal side-branches at 60% along each arm
-            val branchOrigin = Offset(center.x + cosA * radius * 0.58f, center.y + sinA * radius * 0.58f)
-            val branchLen = radius * 0.36f
-            for (deltaDeg in listOf(-45.0, 45.0)) {
+
+            // Inner dendritic V-branches at 44%
+            val innerOrigin = Offset(center.x + cosA * radius * 0.44f, center.y + sinA * radius * 0.44f)
+            val innerLen = radius * 0.34f
+            for (deltaDeg in listOf(-56.0, 56.0)) {
                 val bAngle = angle + deltaDeg * PI / 180.0
-                val bEnd = Offset(
-                    branchOrigin.x + cos(bAngle).toFloat() * branchLen,
-                    branchOrigin.y + sin(bAngle).toFloat() * branchLen
-                )
                 drawLine(
                     color = color,
-                    start = branchOrigin,
-                    end = bEnd,
-                    strokeWidth = (stroke * 0.85f).coerceAtLeast(0.9f),
+                    start = innerOrigin,
+                    end = Offset(
+                        innerOrigin.x + cos(bAngle).toFloat() * innerLen,
+                        innerOrigin.y + sin(bAngle).toFloat() * innerLen
+                    ),
+                    strokeWidth = spurStroke,
                     cap = StrokeCap.Round
                 )
             }
+
+            // Outer dendritic V-branches at 72%
+            val outerOrigin = Offset(center.x + cosA * radius * 0.72f, center.y + sinA * radius * 0.72f)
+            val outerLen = radius * 0.24f
+            for (deltaDeg in listOf(-52.0, 52.0)) {
+                val bAngle = angle + deltaDeg * PI / 180.0
+                drawLine(
+                    color = highlightColor,
+                    start = outerOrigin,
+                    end = Offset(
+                        outerOrigin.x + cos(bAngle).toFloat() * outerLen,
+                        outerOrigin.y + sin(bAngle).toFloat() * outerLen
+                    ),
+                    strokeWidth = spurStroke * 0.9f,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Tiny crystal tip sparkle
+            drawCircle(
+                color = highlightColor,
+                radius = (primaryStroke * 0.62f).coerceAtLeast(0.7f),
+                center = tip
+            )
         }
-        drawCircle(
-            color = color,
-            radius = stroke * 0.9f,
-            center = center
-        )
     }
 }
 
@@ -787,63 +935,119 @@ private fun DrawScope.drawSakuraBlossom(
 }
 
 /**
- * Draws an original 5-lobe Autumn maple leaf silhouette with petiole stem and delicate veins.
+ * Draws an organic miniature 5-lobed serrated Autumn maple leaf with warm gradient shading,
+ * slender curved petiole stem, radiating palmate veins, and subtle 3D tumbling flutter.
  */
 private fun DrawScope.drawMapleLeaf(
     center: Offset,
     radius: Float,
     color: Color,
-    rotationDeg: Float
+    rotationDeg: Float,
+    flutterScaleX: Float = 1f,
+    softBackground: Boolean = false
 ) {
     rotate(degrees = rotationDeg, pivot = center) {
-        val r = radius * 1.15f
-        val path = Path().apply {
-            // Top central lobe
-            moveTo(center.x, center.y - r)
-            lineTo(center.x + r * 0.24f, center.y - r * 0.36f)
-            // Upper-right lobe
-            lineTo(center.x + r * 0.86f, center.y - r * 0.42f)
-            lineTo(center.x + r * 0.46f, center.y + r * 0.04f)
-            // Lower-right lobe
-            lineTo(center.x + r * 0.70f, center.y + r * 0.42f)
-            lineTo(center.x + r * 0.16f, center.y + r * 0.36f)
-            // Base
-            lineTo(center.x, center.y + r * 0.56f)
-            // Lower-left lobe
-            lineTo(center.x - r * 0.16f, center.y + r * 0.36f)
-            lineTo(center.x - r * 0.70f, center.y + r * 0.42f)
-            // Upper-left lobe
-            lineTo(center.x - r * 0.46f, center.y + r * 0.04f)
-            lineTo(center.x - r * 0.86f, center.y - r * 0.42f)
-            lineTo(center.x - r * 0.24f, center.y - r * 0.36f)
-            close()
+        scale(scaleX = flutterScaleX.coerceIn(0.35f, 1f), scaleY = 1f, pivot = center) {
+            val r = radius * 1.18f
+            val baseAlpha = if (softBackground) (color.alpha * 0.58f).coerceIn(0f, 1f) else color.alpha
+
+            if (softBackground) {
+                // Soft out-of-focus distant autumn leaf bokeh glow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            color.copy(alpha = (baseAlpha * 0.55f).coerceIn(0f, 1f)),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = (r * 1.35f).coerceAtLeast(1f)
+                    ),
+                    radius = (r * 1.35f).coerceAtLeast(1f),
+                    center = center
+                )
+            }
+
+            // Organic serrated 5-lobed maple leaf silhouette
+            val leafPath = Path().apply {
+                // Crown central lobe with serrated side teeth
+                moveTo(center.x, center.y - r * 1.05f)
+                lineTo(center.x + r * 0.14f, center.y - r * 0.72f)
+                lineTo(center.x + r * 0.30f, center.y - r * 0.76f)
+                lineTo(center.x + r * 0.24f, center.y - r * 0.44f)
+                // Upper-right serrated lobe
+                lineTo(center.x + r * 0.68f, center.y - r * 0.56f)
+                lineTo(center.x + r * 0.62f, center.y - r * 0.34f)
+                lineTo(center.x + r * 0.94f, center.y - r * 0.26f)
+                lineTo(center.x + r * 0.62f, center.y - r * 0.04f)
+                lineTo(center.x + r * 0.76f, center.y + r * 0.12f)
+                lineTo(center.x + r * 0.42f, center.y + r * 0.16f)
+                // Lower-right basal lobe
+                lineTo(center.x + r * 0.62f, center.y + r * 0.42f)
+                lineTo(center.x + r * 0.24f, center.y + r * 0.38f)
+                lineTo(center.x + r * 0.10f, center.y + r * 0.52f)
+                // Notched stem base
+                lineTo(center.x, center.y + r * 0.44f)
+                // Lower-left basal lobe
+                lineTo(center.x - r * 0.10f, center.y + r * 0.52f)
+                lineTo(center.x - r * 0.24f, center.y + r * 0.38f)
+                lineTo(center.x - r * 0.62f, center.y + r * 0.42f)
+                lineTo(center.x - r * 0.42f, center.y + r * 0.16f)
+                // Upper-left serrated lobe
+                lineTo(center.x - r * 0.76f, center.y + r * 0.12f)
+                lineTo(center.x - r * 0.62f, center.y - r * 0.04f)
+                lineTo(center.x - r * 0.94f, center.y - r * 0.26f)
+                lineTo(center.x - r * 0.62f, center.y - r * 0.34f)
+                lineTo(center.x - r * 0.68f, center.y - r * 0.56f)
+                // Left side of central crown lobe
+                lineTo(center.x - r * 0.24f, center.y - r * 0.44f)
+                lineTo(center.x - r * 0.30f, center.y - r * 0.76f)
+                lineTo(center.x - r * 0.14f, center.y - r * 0.72f)
+                close()
+            }
+
+            // Warm multi-tone autumn shading (sunlit amber heart -> burnt orange -> russet tips)
+            val leafBrush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFFBBF24).copy(alpha = (baseAlpha * 1.05f).coerceIn(0f, 0.92f)),
+                    0.52f to color.copy(alpha = baseAlpha),
+                    1.00f to Color(0xFF9A3412).copy(alpha = (baseAlpha * 0.95f).coerceIn(0f, 0.90f))
+                ),
+                center = Offset(center.x, center.y + r * 0.10f),
+                radius = (r * 1.15f).coerceAtLeast(1f)
+            )
+            drawPath(path = leafPath, brush = leafBrush)
+
+            // Delicate sunlit-russet edge definition
+            drawPath(
+                path = leafPath,
+                color = Color(0xFF7C2D12).copy(alpha = (baseAlpha * 0.38f).coerceIn(0f, 1f)),
+                style = Stroke(width = (radius * 0.07f).coerceIn(0.6f, 1.1f))
+            )
+
+            // Slender curved petiole stem
+            val stemStroke = (radius * 0.085f).coerceIn(0.65f, 1.3f)
+            val stemColor = Color(0xFF9A3412).copy(alpha = (baseAlpha * 0.85f).coerceIn(0f, 1f))
+            val stemPath = Path().apply {
+                moveTo(center.x, center.y + r * 0.42f)
+                quadraticTo(
+                    center.x + r * 0.08f, center.y + r * 0.74f,
+                    center.x + r * 0.22f, center.y + r * 1.04f
+                )
+            }
+            drawPath(path = stemPath, color = stemColor, style = Stroke(width = stemStroke, cap = StrokeCap.Round))
+
+            // Fine palmate inner venation
+            if (!softBackground) {
+                val veinColor = Color(0xFFFEF3C7).copy(alpha = (baseAlpha * 0.40f).coerceIn(0f, 1f))
+                val veinStroke = (radius * 0.065f).coerceIn(0.55f, 1.05f)
+                val origin = Offset(center.x, center.y + r * 0.38f)
+                drawLine(veinColor, origin, Offset(center.x, center.y - r * 0.78f), veinStroke, StrokeCap.Round)
+                drawLine(veinColor, origin, Offset(center.x + r * 0.68f, center.y - r * 0.24f), veinStroke * 0.85f, StrokeCap.Round)
+                drawLine(veinColor, origin, Offset(center.x - r * 0.68f, center.y - r * 0.24f), veinStroke * 0.85f, StrokeCap.Round)
+                drawLine(veinColor, origin, Offset(center.x + r * 0.46f, center.y + r * 0.34f), veinStroke * 0.75f, StrokeCap.Round)
+                drawLine(veinColor, origin, Offset(center.x - r * 0.46f, center.y + r * 0.34f), veinStroke * 0.75f, StrokeCap.Round)
+            }
         }
-        drawPath(path = path, color = color)
-        val veinColor = Color(0xFFFEF3C7).copy(alpha = (color.alpha * 0.42f).coerceIn(0f, 1f))
-        val stroke = (radius * 0.10f).coerceIn(0.8f, 1.5f)
-        // Stem + central midrib
-        drawLine(
-            color = veinColor,
-            start = Offset(center.x, center.y + r * 0.92f),
-            end = Offset(center.x, center.y - r * 0.65f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-        // Lateral lobe veins
-        drawLine(
-            color = veinColor,
-            start = Offset(center.x, center.y + r * 0.12f),
-            end = Offset(center.x + r * 0.54f, center.y - r * 0.24f),
-            strokeWidth = stroke * 0.8f,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = veinColor,
-            start = Offset(center.x, center.y + r * 0.12f),
-            end = Offset(center.x - r * 0.54f, center.y - r * 0.24f),
-            strokeWidth = stroke * 0.8f,
-            cap = StrokeCap.Round
-        )
     }
 }
 
@@ -902,30 +1106,3 @@ private fun DrawScope.drawDiyaFlame(
     )
 }
 
-/**
- * Draws a delicate floating Summer dandelion pappus seed (slender stem + feathery fan).
- */
-private fun DrawScope.drawDandelionSeed(
-    center: Offset,
-    radius: Float,
-    color: Color,
-    tiltDeg: Float
-) {
-    rotate(degrees = tiltDeg, pivot = center) {
-        val stroke = (radius * 0.09f).coerceIn(0.8f, 1.4f)
-        val top = Offset(center.x, center.y - radius * 0.35f)
-        val bottom = Offset(center.x, center.y + radius * 0.75f)
-        // Slender stem + seed pod
-        drawLine(color = color, start = top, end = bottom, strokeWidth = stroke, cap = StrokeCap.Round)
-        drawCircle(color = color, radius = stroke * 1.5f, center = bottom)
-        // Feathery pappus crown filaments
-        for (deg in listOf(-60.0, -30.0, 0.0, 30.0, 60.0)) {
-            val rad = (-90.0 + deg) * PI / 180.0
-            val tip = Offset(
-                top.x + cos(rad).toFloat() * radius * 0.62f,
-                top.y + sin(rad).toFloat() * radius * 0.62f
-            )
-            drawLine(color = color, start = top, end = tip, strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
-        }
-    }
-}

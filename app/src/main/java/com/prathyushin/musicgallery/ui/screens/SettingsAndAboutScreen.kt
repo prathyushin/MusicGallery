@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -187,6 +188,7 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onPreviewUpdateBubble: () -> Unit,
     onPlayNetworkTracks: (List<Track>, Int) -> Unit = { _, _ -> },
+    onOpenStudioHub: () -> Unit = {},
     onOpenAbout: () -> Unit
 ) {
     var activePage by remember { mutableStateOf(SettingsPage.HOME) }
@@ -209,6 +211,7 @@ fun SettingsScreen(
                 updateStatusText = updateStatusText,
                 onBack = onBack,
                 onNavigate = { activePage = it },
+                onOpenStudioHub = onOpenStudioHub,
                 onOpenProfile = onOpenProfile,
                 onOpenAbout = onOpenAbout
             )
@@ -333,6 +336,7 @@ private fun SettingsHomeList(
     updateStatusText: String?,
     onBack: () -> Unit,
     onNavigate: (SettingsPage) -> Unit,
+    onOpenStudioHub: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
@@ -373,6 +377,16 @@ private fun SettingsHomeList(
                 subtitle = "EQ ${if (audioEffects.enabled) "On" else "Off"} · Crossfade ${audioEffects.crossfadeSeconds}s",
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.PLAYBACK) }
+            )
+        }
+
+        item {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.SpatialAudio,
+                title = "Liquid Studio",
+                subtitle = "4-Stem remix, Auracast, Spatial Audio & LAN sync",
+                accentColor = accentColor,
+                onClick = onOpenStudioHub
             )
         }
 

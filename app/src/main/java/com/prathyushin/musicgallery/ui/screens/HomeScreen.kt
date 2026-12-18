@@ -886,25 +886,6 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        item {
-                            LiquidGlassContainer(
-                                modifier = Modifier.clickable(onClick = onOpenStudioHub),
-                                shape = CircleShape
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.SpatialAudio, null, tint = labelAccent, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (mode == ExperienceMode.AUDIOPHILE) "Audio DSP & Studio" else "Liquid Studio",
-                                        color = LiquidColors.TextPrimary,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                                    )
-                                }
-                            }
-                        }
                         items(pinned, key = { "pin-${it.title}" }) { mix ->
                             LiquidGlassContainer(
                                 modifier = Modifier.clickable { onOpenMix(mix.title, mix.subtitle, mix.tracks) },

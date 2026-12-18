@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.prathyushin.musicgallery.data.AccentPreset
@@ -1219,29 +1220,47 @@ fun MusicGalleryApp(
                                             } else {
                                                 seasonPref.label.substringBefore(" (")
                                             }
+                                            val seasonTint = when (activeSeason) {
+                                                ActiveSeason.SUMMER -> Color(0xFFFBBF24)
+                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Color(0xFF7DD3FC)
+                                                ActiveSeason.AUTUMN -> Color(0xFFFB923C)
+                                                ActiveSeason.MONSOON -> Color(0xFF60A5FA)
+                                                ActiveSeason.SPRING -> Color(0xFFF472B6)
+                                                ActiveSeason.ONAM, ActiveSeason.VISHU, ActiveSeason.FESTIVE -> Color(0xFFF59E0B)
+                                                ActiveSeason.NONE -> activePalette.accent
+                                            }
                                             Row(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.08f))
-                                                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                    .background(
+                                                        if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.045f)
+                                                        else Color.White.copy(alpha = 0.055f)
+                                                    )
+                                                    .border(
+                                                        0.5.dp,
+                                                        if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.09f)
+                                                        else Color.White.copy(alpha = 0.11f),
+                                                        CircleShape
+                                                    )
                                                     .clickable { showSeasonDialog = true }
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    .padding(horizontal = 11.dp, vertical = 5.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = seasonIcon,
                                                     contentDescription = "${activeSeason.badge} weather",
-                                                    tint = activePalette.accent.copy(alpha = 0.90f),
+                                                    tint = seasonTint.copy(alpha = 0.92f),
                                                     modifier = Modifier.size(13.dp)
                                                 )
                                                 Text(
                                                     text = compactWeather,
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.Medium,
-                                                        fontFeatureSettings = "tnum"
+                                                        fontFeatureSettings = "tnum",
+                                                        letterSpacing = 0.15.sp
                                                     ),
-                                                    color = LiquidColors.TextPrimary.copy(alpha = 0.86f),
+                                                    color = LiquidColors.TextPrimary.copy(alpha = 0.88f),
                                                     maxLines = 1,
                                                     softWrap = false,
                                                     overflow = TextOverflow.Ellipsis
@@ -2014,6 +2033,10 @@ fun MusicGalleryApp(
                         )
                     },
                     onPlayNetworkTracks = ::playList,
+                    onOpenStudioHub = {
+                        showSettings = false
+                        showStudioHub = true
+                    },
                     onOpenAbout = { showAbout = true }
                 )
             }
