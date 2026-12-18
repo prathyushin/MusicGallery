@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.MonthlyRecap
 import com.prathyushin.musicgallery.data.StreaksAndBadges
 import com.prathyushin.musicgallery.data.YearlyWrapData
@@ -73,6 +75,10 @@ fun StatsScreen(
     allTracks: List<Track>,
     accentColor: Color,
     onPlayTracks: (List<Track>, Int) -> Unit,
+    weeklyGoalMinutes: Int = ListeningSessionEngine.DEFAULT_WEEKLY_GOAL_MINUTES,
+    completedSessionsCount: Int = 0,
+    onUpdateWeeklyGoalMinutes: (Int) -> Unit = {},
+    onShowSessionSummary: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val labelAccent = LiquidColors.readableAccent(accentColor)
@@ -100,6 +106,19 @@ fun StatsScreen(
                 wrap = yearlyWrap,
                 accentColor = accentColor,
                 onClick = onOpenYearlyWrap
+            )
+        }
+
+        item {
+            WeeklyGoalAndOwnershipStrip(
+                weeklyMinutes = stats.minutesPlayed,
+                weeklyGoalMinutes = weeklyGoalMinutes,
+                completedSessionsCount = completedSessionsCount,
+                uniqueTracksPlayed = streaksAndBadges.uniqueTracksPlayed,
+                totalLibraryTracks = allTracks.size,
+                accentColor = accentColor,
+                onSelectGoalMinutes = onUpdateWeeklyGoalMinutes,
+                onShowSessionSummary = onShowSessionSummary
             )
         }
 
@@ -721,8 +740,9 @@ private fun StreaksAndBadgesCard(
                     color = LiquidColors.TextPrimary.copy(alpha = 0.90f)
                 )
             }
+            val graceSuffix = if (data.graceDaysRemaining > 0) " · ${data.graceDaysRemaining} grace" else ""
             Text(
-                text = "${data.currentStreakDays}d streak · Best ${data.longestStreakDays}d",
+                text = "${data.currentStreakDays}d · Best ${data.longestStreakDays}d$graceSuffix",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = LiquidColors.TextSecondary.copy(alpha = 0.80f)
             )
@@ -767,6 +787,112 @@ private fun StreaksAndBadgesCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyGoalAndOwnershipStrip(
+    weeklyMinutes: Long,
+    weeklyGoalMinutes: Int,
+    completedSessionsCount: Int,
+    uniqueTracksPlayed: Int,
+    totalLibraryTracks: Int,
+    accentColor: Color,
+    onSelectGoalMinutes: (Int) -> Unit,
+    onShowSessionSummary: (() -> Unit)?
+) {
+    val labelAccent = LiquidColors.readableAccent(accentColor)
+    val onAccent = LiquidColors.contentOnAccent(accentColor)
+    val isLight = LiquidColors.isLightMode
+    val blendFill = if (isLight) Color(0x0D0F172A) else Color.White.copy(alpha = 0.045f)
+    val blendBorder = if (isLight) Color(0x1A0F172A) else Color.White.copy(alpha = 0.10f)
+    val progress = ListeningSessionEngine.weeklyGoalProgress(weeklyMinutes, weeklyGoalMinutes)
+    val exploredPct = ListeningSessionEngine.libraryExploredPercent(uniqueTracksPlayed, totalLibraryTracks)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(blendFill)
+            .border(0.75.dp, blendBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Weekly Goal · $weeklyMinutes / $weeklyGoalMinutes min",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LiquidColors.TextPrimary.copy(alpha = 0.92f)
+            )
+            Text(
+                text = "${(progress * 100f).toInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = labelAccent
+            )
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape),
+            color = accentColor,
+            trackColor = if (isLight) Color(0x1A0F172A) else Color.White.copy(alpha = 0.10f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$completedSessionsCount sessions · $exploredPct% of $totalLibraryTracks owned tracks explored",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = LiquidColors.TextSecondary.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (onShowSessionSummary != null) {
+                Text(
+                    text = "Recap",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = labelAccent,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onShowSessionSummary)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(120 to "2h", 180 to "3h", 300 to "5h", 600 to "10h").forEach { (mins, label) ->
+                val active = weeklyGoalMinutes == mins
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) accentColor else blendFill)
+                        .border(0.75.dp, if (active) accentColor else blendBorder, CircleShape)
+                        .clickable { onSelectGoalMinutes(mins) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (active) onAccent else LiquidColors.TextSecondary
+                    )
                 }
             }
         }

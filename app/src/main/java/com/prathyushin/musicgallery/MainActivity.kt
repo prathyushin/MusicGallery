@@ -107,6 +107,9 @@ import com.prathyushin.musicgallery.data.AppCustomization
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.LiquidNavStyle
+import com.prathyushin.musicgallery.data.ListeningFocus
+import com.prathyushin.musicgallery.data.ListeningSessionEngine
+import com.prathyushin.musicgallery.data.SessionProgressSnapshot
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
@@ -149,6 +152,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.components.SessionSummarySheet
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerFloatingChrome
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerMiniPlayer
 import com.prathyushin.musicgallery.ui.components.LiquidUpdateOverlay
@@ -680,6 +684,18 @@ fun MusicGalleryApp(
     val shuffleMode by controller.shuffleMode.collectAsState()
     val sleepSongsRemaining by controller.sleepSongsRemaining.collectAsState()
 
+    // Core listening loop state (100% private on-device)
+    var listeningFocus by remember { mutableStateOf(sessionStore.getListeningFocus()) }
+    var weeklyGoalMinutes by remember { mutableStateOf(sessionStore.getWeeklyGoalMinutes()) }
+    var completedSessionsCount by remember { mutableStateOf(sessionStore.getCompletedSessionsCount()) }
+    var dailyReminderHour by remember { mutableStateOf(sessionStore.getDailyReminderHour()) }
+    var sessionTracksPlayed by remember { mutableStateOf(0) }
+    var sessionStartedAtMs by remember { mutableStateOf(0L) }
+    var sessionCreditedThisRun by remember { mutableStateOf(false) }
+    var prevSleepTimerMs by remember { mutableStateOf(0L) }
+    var activeSessionSummary by remember { mutableStateOf<SessionProgressSnapshot?>(null) }
+
+
     LaunchedEffect(skipSilenceEnabled) {
         controller.setSkipSilenceEnabled(skipSilenceEnabled)
     }
@@ -711,6 +727,40 @@ fun MusicGalleryApp(
     val currentTrack = remember(currentMediaId, tracksById, queueTracks, currentQueueIndex) {
         currentMediaId?.toLongOrNull()?.let { tracksById[it] }
             ?: queueTracks.getOrNull(currentQueueIndex)
+    }
+
+    LaunchedEffect(currentTrack?.id) {
+        if (currentTrack == null) return@LaunchedEffect
+        if (sessionStartedAtMs == 0L) {
+            sessionStartedAtMs = System.currentTimeMillis()
+        }
+        sessionTracksPlayed += 1
+        val elapsedMin = ((System.currentTimeMillis() - sessionStartedAtMs) / 60_000L).toInt().coerceAtLeast(1)
+        if (!sessionCreditedThisRun && ListeningSessionEngine.isMeaningfulSession(sessionTracksPlayed, elapsedMin)) {
+            sessionCreditedThisRun = true
+            completedSessionsCount = sessionStore.incrementCompletedSessionsCount()
+        }
+    }
+
+    // Trigger "Session Complete" celebration when Sleep Timer finishes naturally
+    LaunchedEffect(sleepTimerRemainingMs) {
+        val remainingNow = sleepTimerRemainingMs ?: 0L
+        if (prevSleepTimerMs > 0L && remainingNow == 0L && sessionTracksPlayed > 0) {
+            val elapsedMin = ((System.currentTimeMillis() - sessionStartedAtMs.coerceAtLeast(1L)) / 60_000L)
+                .toInt()
+                .coerceAtLeast(1)
+            activeSessionSummary = SessionProgressSnapshot(
+                tracksPlayed = sessionTracksPlayed,
+                minutesListened = elapsedMin,
+                lastTrackTitle = currentTrack?.title.orEmpty(),
+                lastArtist = currentTrack?.artist.orEmpty(),
+                isMeaningfulSession = ListeningSessionEngine.isMeaningfulSession(sessionTracksPlayed, elapsedMin)
+            )
+            sessionTracksPlayed = 0
+            sessionStartedAtMs = 0L
+            sessionCreditedThisRun = false
+        }
+        prevSleepTimerMs = remainingNow
     }
 
     LaunchedEffect(openPlayerSignal, currentTrack) {
@@ -1359,6 +1409,8 @@ fun MusicGalleryApp(
                                             lastCollection = title to subtitle
                                             activeDetail = CollectionDetail(title, subtitle, mixTracks)
                                         },
+                                        listeningFocus = listeningFocus,
+                                        onOpenExplore = { destination = AppDestination.DISCOVER },
                                         modifier = screenModifier
                                     )
 
@@ -1509,6 +1561,26 @@ fun MusicGalleryApp(
                                         allTracks = tracks,
                                         accentColor = activePalette.accent,
                                         onPlayTracks = ::playList,
+                                        weeklyGoalMinutes = weeklyGoalMinutes,
+                                        completedSessionsCount = completedSessionsCount,
+                                        onUpdateWeeklyGoalMinutes = { mins ->
+                                            weeklyGoalMinutes = mins
+                                            sessionStore.saveWeeklyGoalMinutes(mins)
+                                        },
+                                        onShowSessionSummary = {
+                                            val elapsedMin = if (sessionStartedAtMs > 0L) {
+                                                ((System.currentTimeMillis() - sessionStartedAtMs) / 60_000L).toInt().coerceAtLeast(1)
+                                            } else {
+                                                weeklyStats.minutesPlayed.toInt().coerceAtLeast(1)
+                                            }
+                                            activeSessionSummary = SessionProgressSnapshot(
+                                                tracksPlayed = sessionTracksPlayed.coerceAtLeast(1),
+                                                minutesListened = elapsedMin,
+                                                lastTrackTitle = currentTrack?.title.orEmpty(),
+                                                lastArtist = currentTrack?.artist.orEmpty(),
+                                                isMeaningfulSession = true
+                                            )
+                                        },
                                         modifier = screenModifier
                                     )
 
@@ -2296,6 +2368,38 @@ fun MusicGalleryApp(
                                 }
                             }
                             Text(
+                                "What do you mostly listen to?",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ListeningFocus.entries.forEach { focusOpt ->
+                                    val sel = listeningFocus == focusOpt
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (sel) activePalette.accent else LiquidColors.SurfaceElevated)
+                                            .clickable {
+                                                listeningFocus = focusOpt
+                                                sessionStore.saveListeningFocus(focusOpt)
+                                            }
+                                            .padding(vertical = 9.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = focusOpt.shortLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (sel) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
                                 "Accent Color",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
@@ -2346,6 +2450,39 @@ fun MusicGalleryApp(
                             Text("Continue", color = activePalette.accent, fontWeight = FontWeight.Bold)
                         }
                     }
+                )
+            }
+
+            activeSessionSummary?.let { summary ->
+                val currentHourNow = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                SessionSummarySheet(
+                    snapshot = summary,
+                    weeklyMinutes = weeklyStats.minutesPlayed,
+                    weeklyGoalMinutes = weeklyGoalMinutes,
+                    streaks = streaksAndBadges,
+                    dailyReminderHour = dailyReminderHour,
+                    currentHour = currentHourNow,
+                    accentColor = activePalette.accent,
+                    onToggleDailyReminder = { enabled ->
+                        val nextHour = if (enabled) currentHourNow else null
+                        dailyReminderHour = nextHour
+                        sessionStore.saveDailyReminderHour(nextHour)
+                        Toast.makeText(
+                            context,
+                            if (enabled) "Daily listening cue saved for this hour" else "Daily listening cue turned off",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onContinueListening = {
+                        if (listeningFocus == ListeningFocus.DISCOVER_OPEN_MUSIC || tracks.isEmpty()) {
+                            destination = AppDestination.DISCOVER
+                        } else {
+                            libraryViewModel.surpriseMeRadio { radioQueue ->
+                                playList(radioQueue, 0)
+                            }
+                        }
+                    },
+                    onDismiss = { activeSessionSummary = null }
                 )
             }
 

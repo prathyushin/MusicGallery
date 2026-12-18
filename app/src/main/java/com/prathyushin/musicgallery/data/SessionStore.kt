@@ -357,6 +357,41 @@ class SessionStore(context: Context) {
         return prefs.getLong("ep_pos_$episodeId", 0L)
     }
 
+    fun getListeningFocus(): ListeningFocus =
+        runCatching {
+            ListeningFocus.valueOf(prefs.getString(KEY_LISTENING_FOCUS, ListeningFocus.BOTH.name)!!)
+        }.getOrDefault(ListeningFocus.BOTH)
+
+    fun saveListeningFocus(focus: ListeningFocus) {
+        prefs.edit().putString(KEY_LISTENING_FOCUS, focus.name).apply()
+    }
+
+    fun getWeeklyGoalMinutes(): Int =
+        prefs.getInt(KEY_WEEKLY_GOAL_MINUTES, ListeningSessionEngine.DEFAULT_WEEKLY_GOAL_MINUTES)
+            .coerceIn(60, 1200)
+
+    fun saveWeeklyGoalMinutes(minutes: Int) {
+        prefs.edit().putInt(KEY_WEEKLY_GOAL_MINUTES, minutes.coerceIn(60, 1200)).apply()
+    }
+
+    fun getCompletedSessionsCount(): Int =
+        prefs.getInt(KEY_COMPLETED_SESSIONS, 0).coerceAtLeast(0)
+
+    fun incrementCompletedSessionsCount(): Int {
+        val next = getCompletedSessionsCount() + 1
+        prefs.edit().putInt(KEY_COMPLETED_SESSIONS, next).apply()
+        return next
+    }
+
+    fun getDailyReminderHour(): Int? {
+        val h = prefs.getInt(KEY_DAILY_REMINDER_HOUR, -1)
+        return if (h in 0..23) h else null
+    }
+
+    fun saveDailyReminderHour(hour: Int?) {
+        prefs.edit().putInt(KEY_DAILY_REMINDER_HOUR, hour?.coerceIn(0, 23) ?: -1).apply()
+    }
+
     companion object {
         const val MODE_MUSIC = "MUSIC"
         const val MODE_PODCAST = "PODCAST"
@@ -390,6 +425,10 @@ class SessionStore(context: Context) {
         private const val KEY_BOTTOM_NAV_ICON_ONLY = "cust_bottom_nav_icon_only"
         private const val KEY_BOTTOM_NAV_CUSTOMIZED = "cust_bottom_nav_customized"
         private const val KEY_BOTTOM_NAV_STYLE = "cust_bottom_nav_style"
+        private const val KEY_LISTENING_FOCUS = "core_loop_listening_focus"
+        private const val KEY_WEEKLY_GOAL_MINUTES = "core_loop_weekly_goal_minutes"
+        private const val KEY_COMPLETED_SESSIONS = "core_loop_completed_sessions"
+        private const val KEY_DAILY_REMINDER_HOUR = "core_loop_daily_reminder_hour"
         private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"
         private const val KEY_ACTIVE_UI_PROFILE_ID = "design_lab_active_profile_id"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"

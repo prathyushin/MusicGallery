@@ -62,7 +62,10 @@ data class ListeningBadge(
 data class StreaksAndBadges(
     val currentStreakDays: Int = 0,
     val longestStreakDays: Int = 0,
+    val graceDaysUsed: Int = 0,
+    val graceDaysRemaining: Int = ListeningSessionEngine.MAX_STREAK_GRACE_DAYS,
     val totalPlays: Int = 0,
+    val uniqueTracksPlayed: Int = 0,
     val totalMinutes: Long = 0L,
     val badges: List<ListeningBadge> = emptyList()
 )
@@ -375,10 +378,12 @@ object RecapEngine {
         val activeDays = sortedSetOf<Long>()
         var nightPlays = 0
         val artists = HashSet<String>()
+        val uniqueTrackIds = HashSet<Long>()
         var totalMs = 0L
 
         for (e in events) {
             totalMs += e.durationMs.coerceAtLeast(0L)
+            uniqueTrackIds.add(e.trackId)
             if (e.artist.isNotBlank() && !e.artist.equals("Unknown artist", ignoreCase = true)) {
                 artists.add(e.artist.trim().lowercase())
             }
@@ -411,17 +416,31 @@ object RecapEngine {
         cal.set(Calendar.MILLISECOND, 0)
         val todayIdx = cal.timeInMillis / 86_400_000L
 
+        // Gentle streak with up to MAX_STREAK_GRACE_DAYS (2) grace/freeze days so a missed day doesn't punish the user
         var currentStreak = 0
+        var graceUsed = 0
+        val maxGrace = ListeningSessionEngine.MAX_STREAK_GRACE_DAYS
         var checkDay = if (todayIdx in activeDays) todayIdx else todayIdx - 1L
-        while (checkDay in activeDays) {
-            currentStreak++
-            checkDay--
+        if (checkDay !in activeDays && (todayIdx - 2L) in activeDays && maxGrace >= 1) {
+            graceUsed++
+            checkDay = todayIdx - 2L
         }
+        while (checkDay in activeDays || (graceUsed < maxGrace && (checkDay - 1L) in activeDays)) {
+            if (checkDay in activeDays) {
+                currentStreak++
+                checkDay--
+            } else {
+                graceUsed++
+                checkDay--
+            }
+        }
+        if (currentStreak > longest) longest = currentStreak
 
         val totalMinutes = totalMs / 60_000L
         val badges = listOf(
             ListeningBadge("first_play", "First Spin", "Play your first track", events.isNotEmpty()),
             ListeningBadge("streak_3", "3-Day Rhythm", "Listen 3 days in a row", longest >= 3),
+            ListeningBadge("fifty_local", "50 Tracks Explored", "Play 50 unique tracks from your library", uniqueTrackIds.size >= 50),
             ListeningBadge("century", "100 Plays Club", "Reach 100 total plays", events.size >= 100),
             ListeningBadge("night_owl", "Night Owl", "Play 10+ tracks after 10 PM", nightPlays >= 10),
             ListeningBadge("explorer", "Sound Explorer", "Listen to 15+ unique artists", artists.size >= 15),
@@ -431,7 +450,10 @@ object RecapEngine {
         return StreaksAndBadges(
             currentStreakDays = currentStreak,
             longestStreakDays = longest,
+            graceDaysUsed = graceUsed,
+            graceDaysRemaining = (maxGrace - graceUsed).coerceAtLeast(0),
             totalPlays = events.size,
+            uniqueTracksPlayed = uniqueTrackIds.size,
             totalMinutes = totalMinutes,
             badges = badges
         )

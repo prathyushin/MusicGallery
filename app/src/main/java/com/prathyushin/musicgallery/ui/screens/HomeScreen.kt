@@ -54,6 +54,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.ListeningFocus
+import com.prathyushin.musicgallery.data.ListeningSessionEngine
+import com.prathyushin.musicgallery.data.PrimaryActionKind
 import com.prathyushin.musicgallery.data.ExperienceMode
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerHomeScreen
@@ -115,6 +118,8 @@ fun HomeScreen(
     onSurpriseMe: () -> Unit = {},
     onOpenStudioHub: () -> Unit = {},
     onOpenMix: (String, String, List<Track>) -> Unit,
+    listeningFocus: ListeningFocus = ListeningFocus.BOTH,
+    onOpenExplore: () -> Unit = {},
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -397,6 +402,90 @@ fun HomeScreen(
                     ),
                     color = LiquidColors.TextSecondary.copy(alpha = 0.72f)
                 )
+            }
+        }
+
+        // Core-loop single-tap primary CTA: shortest path from cold start to audio
+        item {
+            val primaryAction = remember(listeningFocus, lastCollection, daylistMix, tracks.size, recentlyPlayed) {
+                ListeningSessionEngine.resolveHomePrimaryAction(
+                    focus = listeningFocus,
+                    lastCollection = lastCollection,
+                    daylistTitle = daylistMix?.title,
+                    daylistCount = daylistMix?.tracks?.size ?: 0,
+                    localTrackCount = tracks.size,
+                    recentTrack = recentlyPlayed.firstOrNull() ?: tracks.firstOrNull()
+                )
+            }
+            val isLight = LiquidColors.isLightMode
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (isLight) Color(0x140F172A) else Color.White.copy(alpha = 0.06f))
+                    .border(0.75.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+                    .clickable {
+                        when (primaryAction.kind) {
+                            PrimaryActionKind.RESUME_LAST -> onResumeLastCollection?.invoke() ?: onSurpriseMe()
+                            PrimaryActionKind.PLAY_DAYLIST -> {
+                                val list = daylistMix?.tracks.orEmpty()
+                                if (list.isNotEmpty()) onPlayTracks(list, 0) else onSurpriseMe()
+                            }
+                            PrimaryActionKind.SURPRISE_ME -> onSurpriseMe()
+                            PrimaryActionKind.DISCOVER_OPEN_MUSIC -> onOpenExplore()
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = primaryAction.eyebrow,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = labelAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = primaryAction.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = primaryAction.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = onAccentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = primaryAction.actionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = onAccentColor,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
