@@ -57,40 +57,34 @@ enum class ActiveSeason(val badge: String, val festivalGreeting: String?) {
     NONE("", null)
 }
 
+/**
+ * Security-locked seasonal resolver:
+ * Users may ONLY turn the current real-world season/weather atmosphere ON (AUTO) or OFF.
+ * Manual overrides to arbitrary seasons or festivals are intentionally blocked even if
+ * present in legacy preferences or imported backups.
+ */
 fun resolveActiveSeason(
     preference: SeasonPreference,
     region: UserRegion = UserRegion.GLOBAL,
     liveWeatherSeason: ActiveSeason? = null
 ): ActiveSeason {
-    return when (preference) {
-        SeasonPreference.WINTER -> ActiveSeason.WINTER
-        SeasonPreference.CHRISTMAS -> ActiveSeason.CHRISTMAS
-        SeasonPreference.SPRING -> ActiveSeason.SPRING
-        SeasonPreference.SUMMER -> ActiveSeason.SUMMER
-        SeasonPreference.AUTUMN -> ActiveSeason.AUTUMN
-        SeasonPreference.MONSOON -> ActiveSeason.MONSOON
-        SeasonPreference.ONAM -> ActiveSeason.ONAM
-        SeasonPreference.VISHU -> ActiveSeason.VISHU
-        SeasonPreference.FESTIVE -> ActiveSeason.FESTIVE
-        SeasonPreference.OFF -> ActiveSeason.NONE
-        SeasonPreference.AUTO -> {
-            if (liveWeatherSeason != null) return liveWeatherSeason
-            val cal = Calendar.getInstance()
-            val year = cal.get(Calendar.YEAR)
-            val month = cal.get(Calendar.MONTH) + 1
-            val day = cal.get(Calendar.DAY_OF_MONTH)
+    if (preference == SeasonPreference.OFF) return ActiveSeason.NONE
+    if (liveWeatherSeason != null && liveWeatherSeason != ActiveSeason.NONE) return liveWeatherSeason
 
-            if (region == UserRegion.INDIA_KERALA) {
-                resolveIndiaFestivalOrSeason(year, month, day)
-            } else {
-                when {
-                    month == 12 && day in 20..26 -> ActiveSeason.CHRISTMAS
-                    month == 12 || month <= 2 -> ActiveSeason.WINTER
-                    month in 3..5 -> ActiveSeason.SPRING
-                    month in 6..8 -> ActiveSeason.SUMMER
-                    else -> ActiveSeason.AUTUMN
-                }
-            }
+    val cal = Calendar.getInstance()
+    val year = cal.get(Calendar.YEAR)
+    val month = cal.get(Calendar.MONTH) + 1
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+
+    return if (region == UserRegion.INDIA_KERALA) {
+        resolveIndiaFestivalOrSeason(year, month, day)
+    } else {
+        when {
+            month == 12 && day in 20..26 -> ActiveSeason.CHRISTMAS
+            month == 12 || month <= 2 -> ActiveSeason.WINTER
+            month in 3..5 -> ActiveSeason.SPRING
+            month in 6..8 -> ActiveSeason.SUMMER
+            else -> ActiveSeason.AUTUMN
         }
     }
 }

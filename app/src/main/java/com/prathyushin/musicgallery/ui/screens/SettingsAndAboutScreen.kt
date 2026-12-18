@@ -1134,14 +1134,22 @@ private fun AtmosphereSettingsPage(
         }
 
         item {
-            SettingsGroupCard("WEATHER & FESTIVAL EFFECTS", accentColor) {
-                SeasonPreference.entries.forEach { pref ->
-                    RadioRow(
-                        label = pref.label,
-                        selected = seasonPref == pref,
-                        onClick = { onSelectSeasonPref(pref) }
-                    )
-                }
+            SettingsGroupCard("CURRENT SEASON & WEATHER EFFECT", accentColor) {
+                val isEffectOn = seasonPref != SeasonPreference.OFF
+                val currentLabel = activeSeason.badge.ifBlank { "Auto" }
+                ToggleRow(
+                    label = if (isEffectOn) "$currentLabel Atmosphere (On)" else "Seasonal & Weather Atmosphere (Off)",
+                    checked = isEffectOn,
+                    onCheckedChange = { enabled ->
+                        onSelectSeasonPref(if (enabled) SeasonPreference.AUTO else SeasonPreference.OFF)
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Automatically matches today's real season and live local weather. You can only turn the current atmosphere on or off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
             }
         }
 

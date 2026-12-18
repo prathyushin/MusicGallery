@@ -2259,9 +2259,11 @@ fun MusicGalleryApp(
                                 Text("Seasonal Effects", color = LiquidColors.TextPrimary)
                                 Switch(
                                     checked = customization.seasonalEffectsEnabled,
-                                    onCheckedChange = {
-                                        customization = customization.copy(seasonalEffectsEnabled = it)
+                                    onCheckedChange = { enabled ->
+                                        customization = customization.copy(seasonalEffectsEnabled = enabled)
                                         sessionStore.saveCustomization(customization)
+                                        seasonPref = if (enabled) SeasonPreference.AUTO else SeasonPreference.OFF
+                                        sessionStore.saveSeasonPreference(seasonPref.name)
                                     },
                                     colors = dialogSwitchColors
                                 )
@@ -2530,28 +2532,20 @@ fun MusicGalleryApp(
                                     }
                                 }
                             }
-                            Text("Atmosphere Style", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                            SeasonPreference.entries.forEach { option ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            seasonPref = option
-                                            sessionStore.saveSeasonPreference(option.name)
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = seasonPref == option,
-                                        onClick = {
-                                            seasonPref = option
-                                            sessionStore.saveSeasonPreference(option.name)
-                                        },
-                                        colors = dialogRadioColors
-                                    )
-                                    Text(option.label, color = LiquidColors.TextPrimary)
-                                }
-                            }
+                            val detectedSeasonName = resolveActiveSeason(
+                                preference = SeasonPreference.AUTO,
+                                region = userRegion,
+                                liveWeatherSeason = if (liveWeatherEnabled) liveWeatherSeason else null
+                            ).badge.ifBlank { "Auto" }
+                            Text(
+                                text = if (customization.seasonalEffectsEnabled && seasonPref != SeasonPreference.OFF) {
+                                    "Active Atmosphere: $detectedSeasonName (automatic for today)"
+                                } else {
+                                    "Atmosphere: Off (automatic $detectedSeasonName when enabled)"
+                                },
+                                color = LiquidColors.TextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     },
                     confirmButton = {

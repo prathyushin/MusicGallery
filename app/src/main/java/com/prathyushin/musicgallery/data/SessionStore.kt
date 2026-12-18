@@ -42,10 +42,15 @@ class SessionStore(context: Context) {
     }
 
     fun saveSeasonPreference(prefName: String) {
-        prefs.edit().putString(KEY_SEASON_PREF, prefName).apply()
+        // Locked to ON (AUTO) or OFF only; manual season switching is disallowed.
+        val normalized = if (prefName.equals("OFF", ignoreCase = true)) "OFF" else "AUTO"
+        prefs.edit().putString(KEY_SEASON_PREF, normalized).apply()
     }
 
-    fun getSeasonPreference(): String = prefs.getString(KEY_SEASON_PREF, "AUTO") ?: "AUTO"
+    fun getSeasonPreference(): String {
+        val raw = prefs.getString(KEY_SEASON_PREF, "AUTO") ?: "AUTO"
+        return if (raw.equals("OFF", ignoreCase = true)) "OFF" else "AUTO"
+    }
 
     fun saveCustomization(c: AppCustomization) {
         prefs.edit()
