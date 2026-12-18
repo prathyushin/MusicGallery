@@ -39,6 +39,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.rounded.Add
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -136,7 +147,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.sin
 
-private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ }
+private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ, TOOLS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -305,11 +316,11 @@ fun NowPlayingScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(100.dp)
+                    .blur(110.dp)
                     .graphicsLayer {
-                        alpha = 0.50f
-                        scaleX = 1.16f
-                        scaleY = 1.16f
+                        alpha = 0.62f
+                        scaleX = 1.28f
+                        scaleY = 1.28f
                     }
             )
         } else {
@@ -318,7 +329,7 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            listOf(palette.primaryGlow.copy(alpha = 0.35f), LiquidColors.Background)
+                            listOf(palette.primaryGlow.copy(alpha = 0.42f), LiquidColors.Background)
                         )
                     )
             )
@@ -329,76 +340,115 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.25f),
-                            LiquidColors.Background.copy(alpha = 0.60f),
-                            LiquidColors.Background.copy(alpha = 0.96f)
+                        colorStops = arrayOf(
+                            0.0f to Color.Black.copy(alpha = 0.22f),
+                            0.45f to Color(0xFF0A0B10).copy(alpha = 0.52f),
+                            0.78f to Color(0xFF08090D).copy(alpha = 0.88f),
+                            1.0f to Color(0xFF06070A).copy(alpha = 0.98f)
                         )
                     )
                 )
         )
+
+        val hasActiveTool = carMode ||
+            kotlin.math.abs(playbackSpeed - 1.0f) > 0.02f ||
+            abLoop.first != null ||
+            songNotes.isNotEmpty()
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Subtle centered drag handle
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp, bottom = 4.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.24f))
+            )
+
+            // Minimal 3-slot flagship header
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Close player", tint = LiquidColors.TextPrimary)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                        color = LiquidColors.TextSecondary
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close player",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(28.dp)
                     )
-                    if (sleepTimerRemainingMs != null) {
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                        .let { m -> if (onOpenAlbum != null && track.album.isNotBlank()) m.clickable { onOpenAlbum(track.album) } else m },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = track.album.ifBlank { "Now Playing" },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val statusSubtitle = when {
+                        sleepTimerRemainingMs != null -> "Sleep · ${formatDuration(sleepTimerRemainingMs)}"
+                        abLoop.first != null && abLoop.second != null -> "A-B Loop On"
+                        kotlin.math.abs(playbackSpeed - 1.0f) > 0.02f -> String.format("%.2fx Speed", playbackSpeed)
+                        else -> null
+                    }
+                    if (statusSubtitle != null) {
                         Text(
-                            text = "Sleep in ${formatDuration(sleepTimerRemainingMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.accent
+                            text = statusSubtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { carMode = !carMode }) {
+
+                IconButton(
+                    onClick = { activeSheet = PlayerSheet.TOOLS },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
                         Icon(
-                            imageVector = Icons.Rounded.DirectionsCar,
-                            contentDescription = "Car / Workout Mode",
-                            tint = if (carMode) palette.accent else LiquidColors.TextPrimary
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = "Playback options",
+                            tint = Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(24.dp)
                         )
-                    }
-                    IconButton(
-                        onClick = {
-                            uiScope.launch {
-                                TrackCardRenderer.shareTrackOrLyricCard(
-                                    context = context,
-                                    track = track,
-                                    accentColorArgb = palette.accent.toArgb()
-                                )
-                            }
+                        if (hasActiveTool) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent)
+                            )
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Share Story Card",
-                            tint = LiquidColors.TextPrimary
-                        )
-                    }
-                    IconButton(onClick = { showTimerDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = "Sleep timer",
-                            tint = if (sleepTimerRemainingMs != null) palette.accent else LiquidColors.TextPrimary
-                        )
                     }
                 }
             }
@@ -424,199 +474,210 @@ fun NowPlayingScreen(
                     onOpenQueue = { activeSheet = PlayerSheet.QUEUE }
                 )
             } else {
-            Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.weight(0.55f))
 
-            HorizontalPager(
-                state = pagerState,
-                contentPadding = PaddingValues(horizontal = 38.dp),
-                pageSpacing = 14.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(330.dp)
-            ) { page ->
-                val pageTrack = queueTracks[page]
-                val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1f)
-                val scale = lerp(0.84f, 1f, 1f - absOffset)
-                val alpha = lerp(0.45f, 1f, 1f - absOffset)
-                val rotationY = if (customization.playerCoverStyle == PlayerCoverStyle.COVER_FLOW) (pageOffset * 22f).coerceIn(-22f, 22f) else 0f
-
-                if (customization.playerCoverStyle == PlayerCoverStyle.VINYL_DISC) {
-                    VinylSpinCover(
-                        track = pageTrack,
-                        playing = playing && pageTrack.id == track.id,
-                        accentColor = palette.accent,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                this.alpha = alpha
-                            }
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                this.alpha = alpha
-                                this.rotationY = rotationY
-                                cameraDistance = 16f * density
-                            }
-                            .clip(RoundedCornerShape(30.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
-                    ) {
-                        TrackArtwork(
-                            track = pageTrack,
-                            size = 330.dp,
-                            cornerRadius = 30.dp,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            LiveBeatVisualizerStrip(
-                trackId = track.id,
-                playing = playing,
-                accentColor = palette.accent,
-                modifier = Modifier.fillMaxWidth().height(18.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (onOpenArtist != null) palette.accent.copy(alpha = 0.92f) else LiquidColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .let { m -> if (onOpenArtist != null) m.clickable { onOpenArtist(track.artist) } else m }
-                        )
-                        Text(
-                            text = " · ",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LiquidColors.TextSecondary
-                        )
-                        Text(
-                            text = track.album,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LiquidColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .let { m -> if (onOpenAlbum != null) m.clickable { onOpenAlbum(track.album) } else m }
-                        )
-                    }
-                }
-                IconButton(onClick = { showPinNoteDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.BookmarkAdd,
-                        contentDescription = "Pin memory note at timestamp",
-                        tint = if (songNotes.isNotEmpty()) palette.accent else LiquidColors.TextSecondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isFavorite) LiquidColors.CrimsonGlow else LiquidColors.TextPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            val activeNote = remember(songNotes, positionMs) {
-                songNotes.firstOrNull { kotlin.math.abs(it.timestampMs - positionMs) <= 4_500L }
-            }
-            if (activeNote != null) {
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    tint = palette.accent.copy(alpha = 0.16f)
+                // Hero 1:1 square artwork with breathing spring physics (zero horizontal crop)
+                val playScale by animateFloatAsState(
+                    targetValue = if (playing) 1f else 0.92f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                    label = "artworkBreathScale"
+                )
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "✦ ${formatDuration(activeNote.timestampMs)} · ${activeNote.note}",
-                        color = LiquidColors.TextPrimary,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-            } else if (lyrics.isNotEmpty()) {
-                val previewPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
-                val previewIdx = lyrics.indexOfLast { it.timestampMs <= previewPos }.coerceAtLeast(0)
-                val currentLine = lyrics.getOrNull(previewIdx)?.text.orEmpty()
-                val nextLine = lyrics.getOrNull(previewIdx + 1)?.text.orEmpty()
-                if (currentLine.isNotBlank()) {
-                    LiquidGlassContainer(
+                    val squareSize = minOf(maxWidth, 340.dp)
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = ((maxWidth - squareSize) / 2).coerceAtLeast(0.dp)),
+                        pageSpacing = 20.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clickable { activeSheet = PlayerSheet.LYRICS },
-                        shape = RoundedCornerShape(16.dp),
-                        tint = Color(0x6614141A)
-                    ) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text(
-                                text = currentLine,
-                                color = palette.accent,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (nextLine.isNotBlank()) {
-                                Text(
-                                    text = nextLine,
-                                    color = LiquidColors.TextSecondary.copy(alpha = 0.72f),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            .height(squareSize)
+                    ) { page ->
+                        val pageTrack = queueTracks[page]
+                        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                        val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1f)
+                        val pagerScale = lerp(0.86f, 1f, 1f - absOffset)
+                        val effectiveScale = if (pageTrack.id == track.id) pagerScale * playScale else pagerScale * 0.92f
+                        val alpha = lerp(0.45f, 1f, 1f - absOffset)
+                        val rotationY = if (customization.playerCoverStyle == PlayerCoverStyle.COVER_FLOW) {
+                            (pageOffset * 20f).coerceIn(-20f, 20f)
+                        } else 0f
+
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (customization.playerCoverStyle == PlayerCoverStyle.VINYL_DISC) {
+                                VinylSpinCover(
+                                    track = pageTrack,
+                                    playing = playing && pageTrack.id == track.id,
+                                    accentColor = palette.accent,
+                                    modifier = Modifier
+                                        .size(squareSize)
+                                        .aspectRatio(1f)
+                                        .graphicsLayer {
+                                            scaleX = effectiveScale
+                                            scaleY = effectiveScale
+                                            this.alpha = alpha
+                                        }
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(squareSize)
+                                        .aspectRatio(1f)
+                                        .graphicsLayer {
+                                            scaleX = effectiveScale
+                                            scaleY = effectiveScale
+                                            this.alpha = alpha
+                                            this.rotationY = rotationY
+                                            cameraDistance = 16f * density
+                                        }
+                                        .shadow(
+                                            elevation = if (playing && pageTrack.id == track.id) 24.dp else 10.dp,
+                                            shape = RoundedCornerShape(22.dp),
+                                            ambientColor = Color.Black,
+                                            spotColor = Color.Black
+                                        )
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                                ) {
+                                    TrackArtwork(
+                                        track = pageTrack,
+                                        size = squareSize,
+                                        cornerRadius = 22.dp,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            val isLiveRadioStream = track.album.equals("Live Radio", ignoreCase = true) ||
-                track.folderName.equals("Live Radio", ignoreCase = true) ||
-                (track.durationMs <= 0L && (track.contentUri?.startsWith("http") == true || track.contentUri?.startsWith("mg://radio/") == true))
+                Spacer(Modifier.weight(0.65f))
 
-            if (isLiveRadioStream) {
-                LiquidGlassContainer(
+                // Editorial Track Metadata + Favorite Heart
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    tint = palette.accent.copy(alpha = 0.14f)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AnimatedContent(
+                        targetState = track,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
+                                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 4 })
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "nowPlayingMeta"
+                    ) { t ->
+                        Column {
+                            Text(
+                                text = t.title,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    lineHeight = 28.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = t.artist,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                color = Color.White.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.let { m ->
+                                    if (onOpenArtist != null) m.clickable { onOpenArtist(t.artist) } else m
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+                    val heartScale by animateFloatAsState(
+                        targetValue = if (isFavorite) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+                        label = "favHeartScale"
+                    )
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (isFavorite) LiquidColors.CrimsonGlow else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .size(26.dp)
+                                .graphicsLayer {
+                                    scaleX = heartScale
+                                    scaleY = heartScale
+                                }
+                        )
+                    }
+                }
+
+                // Subtle single-line note or synced lyric whisper (only when present)
+                val activeNote = remember(songNotes, positionMs) {
+                    songNotes.firstOrNull { kotlin.math.abs(it.timestampMs - positionMs) <= 4_500L }
+                }
+                if (activeNote != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "${formatDuration(activeNote.timestampMs)} · ${activeNote.note}",
+                        color = palette.accent,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accent.copy(alpha = 0.12f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                } else if (lyrics.isNotEmpty()) {
+                    val previewPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
+                    val previewIdx = lyrics.indexOfLast { it.timestampMs <= previewPos }.coerceAtLeast(0)
+                    val currentLine = lyrics.getOrNull(previewIdx)?.text.orEmpty()
+                    if (currentLine.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = currentLine,
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .clickable { activeSheet = PlayerSheet.LYRICS }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                // Single clean scrubber (zero competing beat visualizer)
+                val isLiveRadioStream = track.album.equals("Live Radio", ignoreCase = true) ||
+                    track.folderName.equals("Live Radio", ignoreCase = true) ||
+                    (track.durationMs <= 0L && (track.contentUri?.startsWith("http") == true || track.contentUri?.startsWith("mg://radio/") == true))
+
+                if (isLiveRadioStream) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -625,100 +686,114 @@ fun NowPlayingScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = "Live radio stream",
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent)
                             )
                             Text(
-                                text = "LIVE RADIO STREAM",
-                                color = palette.accent,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                text = "LIVE RADIO",
+                                color = Color.White.copy(alpha = 0.90f),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
                             )
                         }
                         Text(
                             text = formatDuration(positionMs),
-                            color = LiquidColors.TextSecondary,
-                            style = MaterialTheme.typography.labelSmall
+                            color = Color.White.copy(alpha = 0.62f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
                         )
                     }
-                }
-            } else {
-                when (customization.scrubberStyle) {
-                    ScrubberStyle.WAVEFORM -> {
-                        WaveformScrubber(
-                            trackId = track.id,
-                            progress = progress,
-                            activeColor = palette.accent,
-                            onSeekFraction = { fraction ->
-                                onSeekTo((fraction * effectiveDuration).toLong())
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                        )
+                } else {
+                    when (customization.scrubberStyle) {
+                        ScrubberStyle.WAVEFORM -> {
+                            WaveformScrubber(
+                                trackId = track.id,
+                                progress = progress,
+                                activeColor = Color.White,
+                                onSeekFraction = { fraction ->
+                                    onSeekTo((fraction * effectiveDuration).toLong())
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(32.dp)
+                            )
+                        }
+                        ScrubberStyle.WAVY -> {
+                            ExpressiveWavyScrubber(
+                                progress = progress,
+                                playing = playing,
+                                activeColor = Color.White,
+                                onSeekFraction = { fraction ->
+                                    onSeekTo((fraction * effectiveDuration).toLong())
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                            )
+                        }
+                        ScrubberStyle.SMOOTH_BAR -> {
+                            Slider(
+                                value = progress,
+                                onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.20f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
-                    ScrubberStyle.WAVY -> {
-                        ExpressiveWavyScrubber(
-                            progress = progress,
-                            playing = playing,
-                            activeColor = palette.accent,
-                            onSeekFraction = { fraction ->
-                                onSeekTo((fraction * effectiveDuration).toLong())
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(40.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatDuration(positionMs),
+                            color = Color.White.copy(alpha = 0.56f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
-                    }
-                    ScrubberStyle.SMOOTH_BAR -> {
-                        Slider(
-                            value = progress,
-                            onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
-                            colors = SliderDefaults.colors(
-                                thumbColor = palette.accent,
-                                activeTrackColor = palette.accent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            text = formatDuration(effectiveDuration),
+                            color = Color.White.copy(alpha = 0.56f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        formatDuration(positionMs),
-                        color = LiquidColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        formatDuration(effectiveDuration),
-                        color = LiquidColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-                    )
-                }
-            }
+                Spacer(Modifier.weight(0.55f))
 
-            Spacer(Modifier.weight(1f))
-
-            LiquidGlassContainer(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(34.dp),
-                tint = Color(0xB814141A)
-            ) {
+                // Open-air flagship transport controls (zero heavy dark box)
+                val playBtnScale by animateFloatAsState(
+                    targetValue = if (playing) 1f else 0.94f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                    label = "playButtonScale"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onToggleShuffle) {
-                        Box(contentAlignment = Alignment.TopEnd) {
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
                                 imageVector = if (shuffleMode == ShuffleMode.SMART_SHUFFLE) MusicGalleryIcons.SmartQueue else Icons.Rounded.Shuffle,
                                 contentDescription = when (shuffleMode) {
@@ -726,181 +801,135 @@ fun NowPlayingScreen(
                                     ShuffleMode.SHUFFLE -> "Shuffle on"
                                     ShuffleMode.SMART_SHUFFLE -> "Smart Shuffle on"
                                 },
-                                tint = if (shuffleMode != ShuffleMode.OFF) palette.accent else LiquidColors.TextSecondary
+                                tint = if (shuffleMode != ShuffleMode.OFF) palette.accent else Color.White.copy(alpha = 0.52f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (shuffleMode != ShuffleMode.OFF) palette.accent else Color.Transparent)
                             )
                         }
                     }
-                    IconButton(onClick = onPrevious) {
+
+                    IconButton(
+                        onClick = onPrevious,
+                        modifier = Modifier.size(54.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
                             contentDescription = "Previous",
-                            tint = LiquidColors.TextPrimary,
-                            modifier = Modifier.size(34.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(36.dp)
                         )
                     }
+
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(68.dp)
+                            .graphicsLayer {
+                                scaleX = playBtnScale
+                                scaleY = playBtnScale
+                            }
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = CircleShape,
+                                ambientColor = Color.Black,
+                                spotColor = Color.Black
+                            )
                             .clip(CircleShape)
-                            .background(palette.accent)
+                            .background(Color.White)
                             .clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Play or pause",
-                            tint = LiquidColors.Background,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = Color(0xFF0A0B10),
                             modifier = Modifier.size(34.dp)
                         )
                     }
-                    IconButton(onClick = onNext) {
+
+                    IconButton(
+                        onClick = onNext,
+                        modifier = Modifier.size(54.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Next",
-                            tint = LiquidColors.TextPrimary,
-                            modifier = Modifier.size(34.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(36.dp)
                         )
                     }
-                    IconButton(onClick = onCycleRepeat) {
+
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         val icon = if (repeatMode == Player.REPEAT_MODE_ONE) {
                             Icons.Rounded.RepeatOne
                         } else {
                             Icons.Rounded.Repeat
                         }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = "Repeat",
-                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) palette.accent else LiquidColors.TextSecondary
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = "Repeat",
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) palette.accent else Color.White.copy(alpha = 0.52f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (repeatMode != Player.REPEAT_MODE_OFF) palette.accent else Color.Transparent)
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.weight(0.55f))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val speedPresets = listOf(
-                    Triple("0.85x Slowed", 0.85f, 0.90f),
-                    Triple("1.0x", 1.0f, 1.0f),
-                    Triple("1.15x", 1.15f, 1.04f)
-                )
-                speedPresets.forEach { (label, spd, pitch) ->
-                    val selected = kotlin.math.abs(playbackSpeed - spd) < 0.03f
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) palette.accent else Color.White.copy(alpha = 0.08f))
-                            .clickable { onChangeSpeedPitch(spd, pitch) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) Color.Black else LiquidColors.TextSecondary,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                val (loopA, loopB) = abLoop
-                val loopLabel = when {
-                    loopA != null && loopB != null -> "A-B On"
-                    loopA != null -> "Set B"
-                    else -> "A-B Loop"
-                }
+                // Single clean, non-wrapping 4-item bottom utility bar
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (loopA != null) palette.accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
-                        .clickable { onToggleAbLoop() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Loop,
-                        contentDescription = "A-B Loop",
-                        tint = if (loopA != null) palette.accent else LiquidColors.TextSecondary,
-                        modifier = Modifier.size(14.dp)
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.Lyrics,
+                        label = "Lyrics",
+                        active = lyrics.isNotEmpty(),
+                        accentColor = Color.White,
+                        onClick = { activeSheet = PlayerSheet.LYRICS }
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = loopLabel,
-                        color = if (loopA != null) palette.accent else LiquidColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.GraphicEq,
+                        label = "EQ",
+                        active = audioEffects.enabled || audioEffects.crossfadeSeconds > 0,
+                        accentColor = palette.accent,
+                        onClick = { activeSheet = PlayerSheet.EQ }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.Timer,
+                        label = if (sleepTimerRemainingMs != null) formatDuration(sleepTimerRemainingMs) else "Timer",
+                        active = sleepTimerRemainingMs != null,
+                        accentColor = palette.accent,
+                        onClick = { showTimerDialog = true }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.QueueMusic,
+                        label = "Queue (${queueTracks.size})",
+                        active = false,
+                        accentColor = Color.White,
+                        onClick = { activeSheet = PlayerSheet.QUEUE }
                     )
                 }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clickable { activeSheet = PlayerSheet.LYRICS },
-                    shape = RoundedCornerShape(22.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Lyrics, null, tint = LiquidColors.TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Lyrics", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clickable { activeSheet = PlayerSheet.EQ },
-                    shape = RoundedCornerShape(22.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.GraphicEq,
-                            null,
-                            tint = if (audioEffects.enabled || audioEffects.crossfadeSeconds > 0) palette.accent else LiquidColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("EQ", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
-                LiquidGlassContainer(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clickable { activeSheet = PlayerSheet.QUEUE },
-                    shape = RoundedCornerShape(22.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.QueueMusic, null, tint = LiquidColors.TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Queue (${queueTracks.size})", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
             }
         }
 
@@ -916,6 +945,122 @@ fun NowPlayingScreen(
                 onNext = onNext,
                 onToggleFavorite = onToggleFavorite
             )
+        }
+    }
+
+    if (activeSheet == PlayerSheet.TOOLS) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF14151B)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Playback Tools",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+
+                // Speed presets row
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Playback Speed",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val speedPresets = listOf(
+                            Triple("0.85x Slowed", 0.85f, 0.90f),
+                            Triple("1.0x Normal", 1.0f, 1.0f),
+                            Triple("1.15x Sped Up", 1.15f, 1.04f)
+                        )
+                        speedPresets.forEach { (label, spd, pitch) ->
+                            val selected = kotlin.math.abs(playbackSpeed - spd) < 0.03f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .clickable { onChangeSpeedPitch(spd, pitch) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) Color(0xFF0A0B10) else Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Action rows
+                val (loopA, loopB) = abLoop
+                val loopSubtitle = when {
+                    loopA != null && loopB != null -> "${formatDuration(loopA)} – ${formatDuration(loopB)} (Active)"
+                    loopA != null -> "Point A set at ${formatDuration(loopA)} · Tap to set B"
+                    else -> "Repeat a section of this track"
+                }
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.Loop,
+                    title = if (loopA != null && loopB != null) "Clear A-B Loop" else if (loopA != null) "Set Loop Point B" else "A-B Loop",
+                    subtitle = loopSubtitle,
+                    accent = if (loopA != null) palette.accent else Color.White,
+                    onClick = {
+                        if (loopA != null && loopB != null) onClearAbLoop() else onToggleAbLoop()
+                    }
+                )
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.DirectionsCar,
+                    title = if (carMode) "Exit Car / Workout Mode" else "Car / Workout Mode",
+                    subtitle = "Large, glanceable controls for driving or training",
+                    accent = if (carMode) palette.accent else Color.White,
+                    onClick = {
+                        carMode = !carMode
+                        activeSheet = PlayerSheet.NONE
+                    }
+                )
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.BookmarkAdd,
+                    title = "Pin Memory Note",
+                    subtitle = if (songNotes.isNotEmpty()) "${songNotes.size} note(s) pinned on this track" else "Save a note at ${formatDuration(positionMs)}",
+                    accent = if (songNotes.isNotEmpty()) palette.accent else Color.White,
+                    onClick = {
+                        activeSheet = PlayerSheet.NONE
+                        showPinNoteDialog = true
+                    }
+                )
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.Share,
+                    title = "Share Story Card",
+                    subtitle = "Export a styled artwork card for this song",
+                    accent = Color.White,
+                    onClick = {
+                        activeSheet = PlayerSheet.NONE
+                        uiScope.launch {
+                            TrackCardRenderer.shareTrackOrLyricCard(
+                                context = context,
+                                track = track,
+                                accentColorArgb = palette.accent.toArgb()
+                            )
+                        }
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+            }
         }
     }
 
@@ -1989,6 +2134,87 @@ private fun LiveBeatVisualizerStrip(
                 end = Offset(x, y + barH),
                 strokeWidth = barWidth,
                 cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingUtilityItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    val tint = if (active) accentColor else Color.White.copy(alpha = 0.72f)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            color = tint,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingToolRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.58f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
