@@ -1,7 +1,19 @@
 package com.prathyushin.musicgallery.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,9 +85,10 @@ fun LiquidMiniPlayer(
     )
     val smoothProgress = rememberSmoothFloat(progress.coerceIn(0f, 1f), label = "miniPlayerProgress")
     val shape = RoundedCornerShape(24.dp)
-    var backdropBitmap by remember(track.id, track.albumId) { mutableStateOf<Bitmap?>(null) }
+    val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
+    var backdropBitmap by remember(track.id, track.albumId, coverVersion) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(track.id, track.albumId) {
+    LaunchedEffect(track.id, track.albumId, coverVersion) {
         backdropBitmap = ArtworkRepository.loadBitmap(context, track)
     }
 
@@ -143,7 +156,14 @@ fun LiquidMiniPlayer(
             horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             TrackArtwork(track = track, size = 44.dp, cornerRadius = 13.dp)
-            Column(
+            AnimatedContent(
+                targetState = track.id to (track.title to track.artist),
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                    ) { it / 3 }) togetherWith (fadeOut(tween(110)) + slideOutVertically { -it / 4 })
+                },
+                label = "miniPlayerTrackMeta",
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 10.dp, end = 4.dp)
@@ -153,21 +173,23 @@ fun LiquidMiniPlayer(
                             true
                         }
                     }
-            ) {
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = typeTokens.trackTitleRow,
-                    color = titleColor
-                )
-                Text(
-                    text = track.artist,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = typeTokens.albumMeta,
-                    color = subtitleColor
-                )
+            ) { (_, meta) ->
+                Column {
+                    Text(
+                        text = meta.first,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = typeTokens.trackTitleRow,
+                        color = titleColor
+                    )
+                    Text(
+                        text = meta.second,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = typeTokens.albumMeta,
+                        color = subtitleColor
+                    )
+                }
             }
             CompactTactileIconButton(
                 onClick = onToggleFavorite,
@@ -191,12 +213,21 @@ fun LiquidMiniPlayer(
                 stateDescriptionText = if (playing) "Playing" else "Paused",
                 onClickLabel = if (playing) "Pause playback" else "Play track"
             ) {
-                Icon(
-                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(22.dp)
-                )
+                AnimatedContent(
+                    targetState = playing,
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.80f, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120))) togetherWith
+                            (scaleOut(targetScale = 0.80f, animationSpec = tween(90)) + fadeOut(tween(90)))
+                    },
+                    label = "miniPlayPauseIcon"
+                ) { isPlayingNow ->
+                    Icon(
+                        imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
             CompactTactileIconButton(
                 onClick = onNext,

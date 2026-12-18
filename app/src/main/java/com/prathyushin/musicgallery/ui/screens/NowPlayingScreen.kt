@@ -690,8 +690,16 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatDuration(positionMs), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                    Text(formatDuration(effectiveDuration), color = LiquidColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        formatDuration(positionMs),
+                        color = LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        formatDuration(effectiveDuration),
+                        color = LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                    )
                 }
             }
 
