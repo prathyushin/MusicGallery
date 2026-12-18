@@ -689,67 +689,83 @@ private fun StreaksAndBadgesCard(
     accentColor: Color
 ) {
     val labelAccent = LiquidColors.readableAccent(accentColor)
-    LiquidGlassContainer(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp)
+    val isLight = LiquidColors.isLightMode
+    val blendFill = if (isLight) Color(0x0D0F172A) else Color.White.copy(alpha = 0.045f)
+    val blendBorder = if (isLight) Color(0x1A0F172A) else Color.White.copy(alpha = 0.10f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(blendFill)
+            .border(0.75.dp, blendBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LocalFireDepartment, null, tint = labelAccent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "STREAKS & BADGES",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
-                        color = labelAccent
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = labelAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = "${data.currentStreakDays}d streak · Best ${data.longestStreakDays}d",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LiquidColors.TextSecondary
+                    text = "Streaks",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LiquidColors.TextPrimary.copy(alpha = 0.90f)
                 )
             }
+            Text(
+                text = "${data.currentStreakDays}d streak · Best ${data.longestStreakDays}d",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = LiquidColors.TextSecondary.copy(alpha = 0.80f)
+            )
+        }
 
-            if (data.badges.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(data.badges) { _, badge ->
-                        val bg = if (badge.unlocked) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
-                        val borderCol = if (badge.unlocked) accentColor.copy(alpha = 0.55f) else LiquidColors.GlassBorder
-                        Column(
-                            modifier = Modifier
-                                .width(138.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(bg)
-                                .border(1.dp, borderCol, RoundedCornerShape(18.dp))
-                                .padding(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = null,
-                                tint = if (badge.unlocked) labelAccent else LiquidColors.TextSecondary.copy(alpha = 0.4f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = badge.title,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (badge.unlocked) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = badge.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LiquidColors.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+        if (data.badges.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(data.badges) { _, badge ->
+                    val pillBg = if (badge.unlocked) {
+                        accentColor.copy(alpha = 0.14f)
+                    } else {
+                        if (isLight) Color(0x0A0F172A) else Color.White.copy(alpha = 0.04f)
+                    }
+                    val pillBorder = if (badge.unlocked) {
+                        accentColor.copy(alpha = 0.34f)
+                    } else {
+                        blendBorder
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .border(0.75.dp, pillBorder, CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = if (badge.unlocked) labelAccent else LiquidColors.TextSecondary.copy(alpha = 0.42f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = badge.title,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (badge.unlocked) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (badge.unlocked) LiquidColors.TextPrimary else LiquidColors.TextSecondary.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

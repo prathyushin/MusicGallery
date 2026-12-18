@@ -21,6 +21,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.UserRegion
@@ -177,11 +180,12 @@ fun SeasonalAtmosphereOverlay(
                 yOffset = rng.nextFloat(),
                 speed = if (season == ActiveSeason.MONSOON) 0.28f + rng.nextFloat() * 0.16f else 0.022f + rng.nextFloat() * 0.028f,
                 radiusDp = when (season) {
-                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 1.8f + rng.nextFloat() * 2.4f
-                    ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> 2.2f + rng.nextFloat() * 2.4f
-                    ActiveSeason.AUTUMN -> 2.4f + rng.nextFloat() * 2.6f
-                    ActiveSeason.FESTIVE -> 1.8f + rng.nextFloat() * 2.2f
-                    else -> 2.0f
+                    ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> 5.2f + rng.nextFloat() * 4.6f
+                    ActiveSeason.ONAM, ActiveSeason.VISHU -> 5.6f + rng.nextFloat() * 4.4f
+                    ActiveSeason.SPRING -> 5.2f + rng.nextFloat() * 4.0f
+                    ActiveSeason.AUTUMN -> 6.0f + rng.nextFloat() * 4.5f
+                    ActiveSeason.FESTIVE -> 4.6f + rng.nextFloat() * 3.8f
+                    else -> 4.0f
                 },
                 driftAmplitude = if (season == ActiveSeason.MONSOON) 2.0f else 10f + rng.nextFloat() * 16f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
@@ -248,14 +252,26 @@ fun SeasonalAtmosphereOverlay(
                 } else {
                     Color(0xFF93C5FD).copy(alpha = p.alpha)
                 }
-                val dropLen = (14f + (p.tintIndex * 4f)).dp.toPx()
+                val dropLen = (15f + (p.tintIndex * 5f)).dp.toPx()
                 drawLine(
                     color = rainColor,
                     start = Offset(x, y),
-                    end = Offset(x - 3.2.dp.toPx(), y + dropLen),
-                    strokeWidth = 1.25.dp.toPx(),
+                    end = Offset(x - 3.6.dp.toPx(), y + dropLen),
+                    strokeWidth = 1.3.dp.toPx(),
                     cap = StrokeCap.Round
                 )
+                // Delicate expanding water-ripple ring near lower third for every 3rd drop
+                if (p.tintIndex == 0 && yFrac > 0.72f) {
+                    val rippleProgress = ((yFrac - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                    val rippleR = (4.dp.toPx() + rippleProgress * 14.dp.toPx())
+                    val rippleAlpha = ((1f - rippleProgress) * p.alpha * 0.65f).coerceIn(0f, 1f)
+                    drawOval(
+                        color = rainColor.copy(alpha = rippleAlpha),
+                        topLeft = Offset(x - rippleR, y - rippleR * 0.35f),
+                        size = Size(rippleR * 2f, rippleR * 0.7f),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
                 return@forEach
             }
 
@@ -277,11 +293,15 @@ fun SeasonalAtmosphereOverlay(
                     else -> Color(0xFFFBBF24).copy(alpha = p.alpha)
                 }
                 ActiveSeason.ONAM -> when (p.tintIndex) {
-                    0 -> Color(0xFFFFC107).copy(alpha = p.alpha)
-                    1 -> Color(0xFFFF6D00).copy(alpha = p.alpha * 0.95f)
-                    else -> Color(0xFFEC4899).copy(alpha = p.alpha * 0.85f)
+                    0 -> Color(0xFFFF9E2C).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.85f)) // Marigold orange
+                    1 -> Color(0xFFFFD23F).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.85f)) // Saffron yellow
+                    else -> Color(0xFFF45B69).copy(alpha = (p.alpha * 1.05f).coerceAtMost(0.80f)) // Hibiscus rose
                 }
-                ActiveSeason.VISHU -> Color(0xFFFACC15).copy(alpha = p.alpha)
+                ActiveSeason.VISHU -> when (p.tintIndex) {
+                    0 -> Color(0xFFFFD700).copy(alpha = (p.alpha * 1.2f).coerceAtMost(0.88f)) // Pure Kanikonna gold
+                    1 -> Color(0xFFFFE55C).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.85f)) // Sunlit yellow petal
+                    else -> Color(0xFFF5B700).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.85f)) // Warm Cassia amber-yellow
+                }
                 ActiveSeason.FESTIVE -> when (p.tintIndex) {
                     0 -> Color(0xFFFFD54F).copy(alpha = p.alpha)
                     1 -> Color(0xFFFF7043).copy(alpha = p.alpha)
@@ -290,26 +310,124 @@ fun SeasonalAtmosphereOverlay(
                 else -> Color.White.copy(alpha = p.alpha)
             }
 
-            if (season == ActiveSeason.AUTUMN || season == ActiveSeason.SPRING || season == ActiveSeason.ONAM || season == ActiveSeason.VISHU) {
-                rotate(degrees = (t * 20f + p.phase * 40f) % 360f, pivot = Offset(x, y)) {
-                    drawOval(
+            val spinDeg = (t * 18f + p.phase * 57f) % 360f
+            when (season) {
+                ActiveSeason.WINTER -> {
+                    drawCrystalSnowflake(
+                        center = Offset(x, y),
+                        radius = radiusPx,
                         color = color,
-                        topLeft = Offset(x - radiusPx, y - radiusPx * 0.6f),
-                        size = Size(radiusPx * 2f, radiusPx * 1.2f)
+                        rotationDeg = spinDeg
                     )
                 }
-            } else {
-                // Soft glow halo + crisp core for snow/festive sparks
-                drawCircle(
-                    color = color.copy(alpha = (color.alpha * 0.35f).coerceIn(0f, 1f)),
-                    radius = radiusPx * 2.1f,
-                    center = Offset(x, y)
-                )
-                drawCircle(
-                    color = color,
-                    radius = radiusPx,
-                    center = Offset(x, y)
-                )
+                ActiveSeason.CHRISTMAS -> {
+                    when (p.tintIndex) {
+                        0 -> drawStarSparkle(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.92f,
+                            color = color,
+                            rotationDeg = spinDeg * 0.5f
+                        )
+                        1 -> drawHollyBauble(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.65f,
+                            color = color
+                        )
+                        else -> drawCrystalSnowflake(
+                            center = Offset(x, y),
+                            radius = radiusPx,
+                            color = color,
+                            rotationDeg = spinDeg
+                        )
+                    }
+                }
+                ActiveSeason.SPRING -> {
+                    if (p.tintIndex == 0) {
+                        drawSakuraBlossom(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.92f,
+                            petalColor = color,
+                            rotationDeg = spinDeg
+                        )
+                    } else {
+                        drawNotchedSakuraPetal(
+                            center = Offset(x, y),
+                            radius = radiusPx,
+                            color = color,
+                            rotationDeg = spinDeg
+                        )
+                    }
+                }
+                ActiveSeason.AUTUMN -> {
+                    drawMapleLeaf(
+                        center = Offset(x, y),
+                        radius = radiusPx,
+                        color = color,
+                        rotationDeg = spinDeg
+                    )
+                }
+                ActiveSeason.ONAM -> {
+                    if (p.tintIndex == 0) {
+                        drawPookkalamMarigold(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.95f,
+                            color = color,
+                            rotationDeg = spinDeg
+                        )
+                    } else {
+                        drawFlowerPetal(
+                            center = Offset(x, y),
+                            radius = radiusPx,
+                            color = color,
+                            rotationDeg = spinDeg,
+                            veinColor = Color(0xFFFFF8E7).copy(alpha = (color.alpha * 0.48f).coerceIn(0f, 1f))
+                        )
+                    }
+                }
+                ActiveSeason.VISHU -> {
+                    if (p.tintIndex == 0) {
+                        drawKanikonnaBlossom(
+                            center = Offset(x, y),
+                            radius = radiusPx * 0.98f,
+                            petalColor = color,
+                            rotationDeg = spinDeg
+                        )
+                    } else {
+                        drawFlowerPetal(
+                            center = Offset(x, y),
+                            radius = radiusPx,
+                            color = color,
+                            rotationDeg = spinDeg,
+                            veinColor = Color(0xFFD97706).copy(alpha = (color.alpha * 0.42f).coerceIn(0f, 1f))
+                        )
+                    }
+                }
+                ActiveSeason.FESTIVE -> {
+                    // Gently rising Diwali diya flames & warm star sparks
+                    val risingY = h - y
+                    if (p.tintIndex == 1) {
+                        drawDiyaFlame(
+                            center = Offset(x, risingY),
+                            radius = radiusPx,
+                            outerColor = color
+                        )
+                    } else {
+                        drawStarSparkle(
+                            center = Offset(x, risingY),
+                            radius = radiusPx * 0.88f,
+                            color = color,
+                            rotationDeg = spinDeg * 0.4f
+                        )
+                    }
+                }
+                else -> {
+                    drawStarSparkle(
+                        center = Offset(x, y),
+                        radius = radiusPx,
+                        color = color,
+                        rotationDeg = spinDeg
+                    )
+                }
             }
         }
     }
@@ -409,18 +527,405 @@ private fun SummerSunEmblem(
             )
         }
 
-        // Warm drifting sunlit dust motes
+        // Original sunlit drifting dandelion pappus seeds
         val t = timeSec
         motes.forEach { p ->
-            val yFrac = (p.yOffset + t * p.speed) % 0.6f
+            val yFrac = (p.yOffset + t * p.speed) % 0.65f
             val y = yFrac * h
-            val x = (p.xFraction * w + sin(t * 0.6f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
-            val r = p.radiusDp.dp.toPx()
-            drawCircle(
-                color = Color(0xFFFFE082).copy(alpha = p.alpha),
+            val x = (p.xFraction * w + sin(t * 0.65f + p.phase) * p.driftAmplitude).coerceIn(0f, w)
+            val r = (p.radiusDp * 2.4f).dp.toPx()
+            drawDandelionSeed(
+                center = Offset(x, y),
                 radius = r,
-                center = Offset(x, y)
+                color = Color(0xFFFFE57F).copy(alpha = (p.alpha * 1.15f).coerceAtMost(0.75f)),
+                tiltDeg = sin(t * 0.8f + p.phase) * 18f
             )
+        }
+    }
+}
+
+
+/**
+ * Draws a crisp 6-pointed crystalline snowflake with symmetrical dendritic V-branches.
+ */
+private fun DrawScope.drawCrystalSnowflake(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float
+) {
+    val stroke = (radius * 0.16f).coerceIn(1.1f, 2.4f)
+    rotate(degrees = rotationDeg, pivot = center) {
+        // Subtle icy halo
+        drawCircle(
+            color = color.copy(alpha = (color.alpha * 0.16f).coerceIn(0f, 1f)),
+            radius = radius * 1.15f,
+            center = center
+        )
+        for (i in 0 until 6) {
+            val angle = (i * 60.0) * PI / 180.0
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            val tip = Offset(center.x + cosA * radius, center.y + sinA * radius)
+            drawLine(
+                color = color,
+                start = center,
+                end = tip,
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+            // Symmetrical crystal side-branches at 60% along each arm
+            val branchOrigin = Offset(center.x + cosA * radius * 0.58f, center.y + sinA * radius * 0.58f)
+            val branchLen = radius * 0.36f
+            for (deltaDeg in listOf(-45.0, 45.0)) {
+                val bAngle = angle + deltaDeg * PI / 180.0
+                val bEnd = Offset(
+                    branchOrigin.x + cos(bAngle).toFloat() * branchLen,
+                    branchOrigin.y + sin(bAngle).toFloat() * branchLen
+                )
+                drawLine(
+                    color = color,
+                    start = branchOrigin,
+                    end = bEnd,
+                    strokeWidth = (stroke * 0.85f).coerceAtLeast(0.9f),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        drawCircle(
+            color = color,
+            radius = stroke * 0.9f,
+            center = center
+        )
+    }
+}
+
+/**
+ * Draws a graceful curved flower petal / leaf silhouette (used for Onam Pookkalam petals,
+ * Vishu Kanikonna yellow petals, Spring blossoms, and Autumn leaves).
+ */
+private fun DrawScope.drawFlowerPetal(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float,
+    veinColor: Color
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val len = radius * 1.35f
+        val halfW = radius * 0.62f
+        val path = Path().apply {
+            moveTo(center.x, center.y - len)
+            cubicTo(
+                center.x + halfW, center.y - len * 0.35f,
+                center.x + halfW * 0.85f, center.y + len * 0.55f,
+                center.x, center.y + len * 0.85f
+            )
+            cubicTo(
+                center.x - halfW * 0.85f, center.y + len * 0.55f,
+                center.x - halfW, center.y - len * 0.35f,
+                center.x, center.y - len
+            )
+            close()
+        }
+        drawPath(path = path, color = color)
+        drawLine(
+            color = veinColor,
+            start = Offset(center.x, center.y + len * 0.65f),
+            end = Offset(center.x, center.y - len * 0.55f),
+            strokeWidth = (radius * 0.11f).coerceIn(0.8f, 1.6f),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * Draws a delicate 5-petal golden yellow Kanikonna (Cassia fistula) blossom for Vishu.
+ */
+private fun DrawScope.drawKanikonnaBlossom(
+    center: Offset,
+    radius: Float,
+    petalColor: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val petalDist = radius * 0.52f
+        val petalR = radius * 0.42f
+        for (i in 0 until 5) {
+            val angle = (i * 72.0) * PI / 180.0
+            val px = center.x + cos(angle).toFloat() * petalDist
+            val py = center.y + sin(angle).toFloat() * petalDist
+            drawOval(
+                color = petalColor,
+                topLeft = Offset(px - petalR, py - petalR * 0.78f),
+                size = Size(petalR * 2f, petalR * 1.56f)
+            )
+        }
+        // Warm amber center stamen
+        drawCircle(
+            color = Color(0xFFB45309).copy(alpha = (petalColor.alpha * 0.9f).coerceIn(0f, 1f)),
+            radius = (radius * 0.22f).coerceAtLeast(1.5f),
+            center = center
+        )
+    }
+}
+
+
+/**
+ * Draws an original 4-point Bethlehem / Festive star sparkle with tapered crystal rays.
+ */
+private fun DrawScope.drawStarSparkle(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val inner = radius * 0.24f
+        val path = Path().apply {
+            moveTo(center.x, center.y - radius)
+            quadraticTo(center.x + inner * 0.4f, center.y - inner * 0.4f, center.x + radius, center.y)
+            quadraticTo(center.x + inner * 0.4f, center.y + inner * 0.4f, center.x, center.y + radius)
+            quadraticTo(center.x - inner * 0.4f, center.y + inner * 0.4f, center.x - radius, center.y)
+            quadraticTo(center.x - inner * 0.4f, center.y - inner * 0.4f, center.x, center.y - radius)
+            close()
+        }
+        drawCircle(
+            color = color.copy(alpha = (color.alpha * 0.22f).coerceIn(0f, 1f)),
+            radius = radius * 1.1f,
+            center = center
+        )
+        drawPath(path = path, color = color)
+    }
+}
+
+/**
+ * Draws a delicate Christmas bauble ornament with a tiny golden cap and specular highlight.
+ */
+private fun DrawScope.drawHollyBauble(
+    center: Offset,
+    radius: Float,
+    color: Color
+) {
+    drawCircle(color = color, radius = radius, center = center)
+    // Specular highlight dot
+    drawCircle(
+        color = Color.White.copy(alpha = (color.alpha * 0.55f).coerceIn(0f, 1f)),
+        radius = radius * 0.26f,
+        center = Offset(center.x - radius * 0.30f, center.y - radius * 0.30f)
+    )
+    // Tiny gold ornament cap
+    drawLine(
+        color = Color(0xFFFFD54F).copy(alpha = color.alpha),
+        start = Offset(center.x - radius * 0.28f, center.y - radius * 1.05f),
+        end = Offset(center.x + radius * 0.28f, center.y - radius * 1.05f),
+        strokeWidth = (radius * 0.28f).coerceAtLeast(1.4f),
+        cap = StrokeCap.Round
+    )
+}
+
+/**
+ * Draws a notched Spring Sakura (cherry blossom) petal with its signature V-notch at the tip.
+ */
+private fun DrawScope.drawNotchedSakuraPetal(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val len = radius * 1.25f
+        val halfW = radius * 0.72f
+        val path = Path().apply {
+            moveTo(center.x, center.y + len * 0.80f)
+            cubicTo(
+                center.x - halfW, center.y + len * 0.20f,
+                center.x - halfW * 0.95f, center.y - len * 0.75f,
+                center.x - halfW * 0.26f, center.y - len
+            )
+            // Signature sakura tip V-notch
+            lineTo(center.x, center.y - len * 0.72f)
+            lineTo(center.x + halfW * 0.26f, center.y - len)
+            cubicTo(
+                center.x + halfW * 0.95f, center.y - len * 0.75f,
+                center.x + halfW, center.y + len * 0.20f,
+                center.x, center.y + len * 0.80f
+            )
+            close()
+        }
+        drawPath(path = path, color = color)
+    }
+}
+
+/**
+ * Draws a delicate 5-petal Spring Sakura blossom with a soft blush center.
+ */
+private fun DrawScope.drawSakuraBlossom(
+    center: Offset,
+    radius: Float,
+    petalColor: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        for (i in 0 until 5) {
+            val angle = i * 72f
+            rotate(degrees = angle, pivot = center) {
+                drawNotchedSakuraPetal(
+                    center = Offset(center.x, center.y - radius * 0.48f),
+                    radius = radius * 0.44f,
+                    color = petalColor,
+                    rotationDeg = 0f
+                )
+            }
+        }
+        drawCircle(
+            color = Color(0xFFBE185D).copy(alpha = (petalColor.alpha * 0.75f).coerceIn(0f, 1f)),
+            radius = (radius * 0.18f).coerceAtLeast(1.4f),
+            center = center
+        )
+    }
+}
+
+/**
+ * Draws an original 5-lobe Autumn maple leaf silhouette with petiole stem and delicate veins.
+ */
+private fun DrawScope.drawMapleLeaf(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val r = radius * 1.15f
+        val path = Path().apply {
+            // Top central lobe
+            moveTo(center.x, center.y - r)
+            lineTo(center.x + r * 0.24f, center.y - r * 0.36f)
+            // Upper-right lobe
+            lineTo(center.x + r * 0.86f, center.y - r * 0.42f)
+            lineTo(center.x + r * 0.46f, center.y + r * 0.04f)
+            // Lower-right lobe
+            lineTo(center.x + r * 0.70f, center.y + r * 0.42f)
+            lineTo(center.x + r * 0.16f, center.y + r * 0.36f)
+            // Base
+            lineTo(center.x, center.y + r * 0.56f)
+            // Lower-left lobe
+            lineTo(center.x - r * 0.16f, center.y + r * 0.36f)
+            lineTo(center.x - r * 0.70f, center.y + r * 0.42f)
+            // Upper-left lobe
+            lineTo(center.x - r * 0.46f, center.y + r * 0.04f)
+            lineTo(center.x - r * 0.86f, center.y - r * 0.42f)
+            lineTo(center.x - r * 0.24f, center.y - r * 0.36f)
+            close()
+        }
+        drawPath(path = path, color = color)
+        val veinColor = Color(0xFFFEF3C7).copy(alpha = (color.alpha * 0.42f).coerceIn(0f, 1f))
+        val stroke = (radius * 0.10f).coerceIn(0.8f, 1.5f)
+        // Stem + central midrib
+        drawLine(
+            color = veinColor,
+            start = Offset(center.x, center.y + r * 0.92f),
+            end = Offset(center.x, center.y - r * 0.65f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        // Lateral lobe veins
+        drawLine(
+            color = veinColor,
+            start = Offset(center.x, center.y + r * 0.12f),
+            end = Offset(center.x + r * 0.54f, center.y - r * 0.24f),
+            strokeWidth = stroke * 0.8f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = veinColor,
+            start = Offset(center.x, center.y + r * 0.12f),
+            end = Offset(center.x - r * 0.54f, center.y - r * 0.24f),
+            strokeWidth = stroke * 0.8f,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * Draws an original 8-petal Onam Pookkalam marigold flower floret.
+ */
+private fun DrawScope.drawPookkalamMarigold(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float
+) {
+    rotate(degrees = rotationDeg, pivot = center) {
+        val dist = radius * 0.46f
+        val pR = radius * 0.34f
+        for (i in 0 until 8) {
+            val angle = (i * 45.0) * PI / 180.0
+            val px = center.x + cos(angle).toFloat() * dist
+            val py = center.y + sin(angle).toFloat() * dist
+            drawCircle(color = color, radius = pR, center = Offset(px, py))
+        }
+        drawCircle(
+            color = Color(0xFFFFF8E7).copy(alpha = (color.alpha * 0.85f).coerceIn(0f, 1f)),
+            radius = radius * 0.24f,
+            center = center
+        )
+    }
+}
+
+/**
+ * Draws a warm rising Diwali Diya flame teardrop with bright golden core.
+ */
+private fun DrawScope.drawDiyaFlame(
+    center: Offset,
+    radius: Float,
+    outerColor: Color
+) {
+    val h = radius * 1.45f
+    val w = radius * 0.72f
+    val outer = Path().apply {
+        moveTo(center.x, center.y - h)
+        cubicTo(center.x + w, center.y - h * 0.15f, center.x + w, center.y + h * 0.65f, center.x, center.y + h * 0.75f)
+        cubicTo(center.x - w, center.y + h * 0.65f, center.x - w, center.y - h * 0.15f, center.x, center.y - h)
+        close()
+    }
+    drawCircle(
+        color = outerColor.copy(alpha = (outerColor.alpha * 0.25f).coerceIn(0f, 1f)),
+        radius = radius * 1.4f,
+        center = center
+    )
+    drawPath(path = outer, color = outerColor)
+    drawCircle(
+        color = Color(0xFFFFFBEB).copy(alpha = (outerColor.alpha * 0.9f).coerceIn(0f, 1f)),
+        radius = radius * 0.34f,
+        center = Offset(center.x, center.y + h * 0.18f)
+    )
+}
+
+/**
+ * Draws a delicate floating Summer dandelion pappus seed (slender stem + feathery fan).
+ */
+private fun DrawScope.drawDandelionSeed(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    tiltDeg: Float
+) {
+    rotate(degrees = tiltDeg, pivot = center) {
+        val stroke = (radius * 0.09f).coerceIn(0.8f, 1.4f)
+        val top = Offset(center.x, center.y - radius * 0.35f)
+        val bottom = Offset(center.x, center.y + radius * 0.75f)
+        // Slender stem + seed pod
+        drawLine(color = color, start = top, end = bottom, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawCircle(color = color, radius = stroke * 1.5f, center = bottom)
+        // Feathery pappus crown filaments
+        for (deg in listOf(-60.0, -30.0, 0.0, 30.0, 60.0)) {
+            val rad = (-90.0 + deg) * PI / 180.0
+            val tip = Offset(
+                top.x + cos(rad).toFloat() * radius * 0.62f,
+                top.y + sin(rad).toFloat() * radius * 0.62f
+            )
+            drawLine(color = color, start = top, end = tip, strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
         }
     }
 }
