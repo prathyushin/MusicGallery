@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.material.icons.rounded.Lock
+import com.prathyushin.musicgallery.ui.lockscreen.LockScreenPlayerActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1021,6 +1024,16 @@ fun NowPlayingScreen(
                     accent = if (loopA != null) palette.accent else Color.White,
                     onClick = {
                         if (loopA != null && loopB != null) onClearAbLoop() else onToggleAbLoop()
+                    }
+                )
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.Lock,
+                    title = "Lock Screen / AOD Mode",
+                    subtitle = "Liquid Glass lock card & pitch-black OLED Always-On Display",
+                    accent = Color.White,
+                    onClick = {
+                        activeSheet = PlayerSheet.NONE
+                        context.startActivity(Intent(context, LockScreenPlayerActivity::class.java))
                     }
                 )
                 NowPlayingToolRow(
