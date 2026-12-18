@@ -183,8 +183,9 @@ object RadioBrowserClient {
                 }
                 try {
                     if (conn.responseCode in 200..299) {
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        JSONObject(body).optString("url").trim().takeIf { it.startsWith("http") }
+                        val body = conn.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 1 * 1024 * 1024) }
+                        JSONObject(body).optString("url").trim()
+                            .takeIf { InputSanitizer.isSafePublicHttpsUrl(it, allowHttpStream = true) }
                     } else null
                 } finally {
                     conn.disconnect()
@@ -519,7 +520,7 @@ object SelfHostedMusicClient {
         return try {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val body = stream?.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 4 * 1024 * 1024) }.orEmpty()
             if (code !in 200..299) error("HTTP $code: ${body.take(120)}")
             body
         } finally {

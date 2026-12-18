@@ -44,6 +44,9 @@ object LiveWeatherService {
     suspend fun fetchCurrentWeather(city: WeatherCity): Result<LiveWeatherSnapshot> =
         withContext(Dispatchers.IO) {
             runCatching {
+                require(NetworkRateLimiter.allowRequest("weather_${city.name}", minIntervalMs = 2_000L)) {
+                    "Weather refresh throttled"
+                }
                 val url =
                     "https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}&current=temperature_2m,weather_code"
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -53,7 +56,7 @@ object LiveWeatherService {
                     setRequestProperty("User-Agent", "MusicGallery/6.0")
                 }
                 try {
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val body = connection.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 512 * 1024) }
                     parseOpenMeteoResponse(body, city)
                 } finally {
                     connection.disconnect()

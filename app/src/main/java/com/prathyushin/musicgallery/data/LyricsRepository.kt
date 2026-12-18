@@ -115,6 +115,7 @@ object LyricsRepository {
     }
 
     private fun httpGet(url: String): String? = runCatching {
+        if (!NetworkRateLimiter.allowRequest("lrclib", minIntervalMs = 350L)) return@runCatching null
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 10_000

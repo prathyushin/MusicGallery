@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery.platform
 
 import java.net.URLDecoder
 import com.prathyushin.musicgallery.playback.AmbientSoundMode
+import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.radio.MusicMood
 
 sealed interface AppFunctionCommand {
@@ -89,7 +90,11 @@ object AppFunctionsBridge {
                 AppFunctionCommand.PlayMoodWithAmbience(mood, ambience)
             }
             "daylist" -> AppFunctionCommand.PlayDaylist(ambience)
-            "auracast" -> AppFunctionCommand.StartAuracast(params["name"] ?: "Music Gallery Silent Disco")
+            "auracast" -> {
+                val safeRoom = InputSanitizer.sanitizeSearchQuery(params["name"].orEmpty(), maxLength = 48)
+                    .ifBlank { "Music Gallery Silent Disco" }
+                AppFunctionCommand.StartAuracast(safeRoom)
+            }
             "sleep" -> AppFunctionCommand.SetSleepSongs((params["songs"]?.toIntOrNull() ?: 3).coerceIn(1, 20))
             "surprise" -> AppFunctionCommand.SurpriseRadio
             else -> null

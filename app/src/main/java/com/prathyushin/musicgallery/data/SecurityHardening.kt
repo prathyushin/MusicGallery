@@ -40,15 +40,21 @@ object SecureCredentialCipher {
             val combined = ByteArray(iv.size + encrypted.size)
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-            PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
-        }.getOrElse { plaintext }
+            val encoded = runCatching { Base64.encodeToString(combined, Base64.NO_WRAP) }
+                .getOrElse { java.util.Base64.getEncoder().encodeToString(combined) }
+            PREFIX + encoded
+        }.getOrElse { err ->
+            throw SecurityException("Failed to encrypt credential at rest", err)
+        }
     }
 
     fun decrypt(stored: String): String {
         if (stored.isEmpty()) return ""
         if (!stored.startsWith(PREFIX)) return stored // seamless migration of any legacy plaintext value
         return runCatching {
-            val payload = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
+            val b64 = stored.removePrefix(PREFIX)
+            val payload = runCatching { Base64.decode(b64, Base64.NO_WRAP) }
+                .getOrElse { java.util.Base64.getDecoder().decode(b64) }
             if (payload.size <= IV_BYTES) return ""
             val iv = payload.copyOfRange(0, IV_BYTES)
             val ciphertext = payload.copyOfRange(IV_BYTES, payload.size)
@@ -128,9 +134,14 @@ object InputSanitizer {
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
         val scheme = uri.scheme?.lowercase().orEmpty()
         if (scheme != "https" && !(allowHttpStream && scheme == "http")) return false
-        val host = uri.host?.lowercase()?.trim().orEmpty()
+        val host = uri.host?.lowercase()?.trim()?.trimEnd('.')?.removePrefix("[")?.removeSuffix("]").orEmpty()
         if (host.isEmpty()) return false
-        if (host == "localhost" || host == "::1" || host.endsWith(".local")) return false
+        if (host == "localhost" || host == "::1" || host == "::" || host.endsWith(".local") || host.endsWith(".internal")) {
+            return false
+        }
+        if (host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff:")) {
+            return false
+        }
         if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("169.254.") ||
             host.startsWith("192.168.") || host == "0.0.0.0"
         ) {

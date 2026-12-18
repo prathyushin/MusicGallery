@@ -104,7 +104,7 @@ object AppUpdateChecker {
                 setRequestProperty("Cache-Control", "no-cache")
             }
             if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
+                conn.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 1 * 1024 * 1024) }
             } else {
                 null
             }

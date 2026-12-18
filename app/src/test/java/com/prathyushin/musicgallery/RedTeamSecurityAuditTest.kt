@@ -52,5 +52,30 @@ class RedTeamSecurityAuditTest {
         assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://10.0.0.5/secret"))
         assertFalse(InputSanitizer.isSafePublicHttpsUrl("http://api.openverse.org/v1/audio/"))
         assertTrue(InputSanitizer.isSafePublicHttpsUrl("https://api.openverse.org/v1/audio/"))
+        // IPv6 loopback, link-local, unique-local, IPv4-mapped, and trailing-dot localhost
+        assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://[::1]/admin"))
+        assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://[fe80::1]/meta"))
+        assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://[fd00::1]/internal"))
+        assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://[::ffff:127.0.0.1]/"))
+        assertFalse(InputSanitizer.isSafePublicHttpsUrl("https://localhost./"))
+    }
+
+    @Test
+    fun credentialCipher_roundTripsEncryptedWithoutPlaintextLeak() {
+        val secret = "super-secret-navidrome-token-99"
+        val encrypted = com.prathyushin.musicgallery.data.SecureCredentialCipher.encrypt(secret)
+        assertTrue(com.prathyushin.musicgallery.data.SecureCredentialCipher.isEncrypted(encrypted))
+        assertFalse(encrypted.contains(secret))
+        org.junit.Assert.assertEquals(secret, com.prathyushin.musicgallery.data.SecureCredentialCipher.decrypt(encrypted))
+    }
+
+    @Test
+    fun appFunctionsDeepLink_sanitizesAuracastRoomName() {
+        val cmd = com.prathyushin.musicgallery.platform.AppFunctionsBridge.parseDeepLink(
+            "musicgallery://action/auracast?name=Party%0A%0D" + "A".repeat(120)
+        ) as com.prathyushin.musicgallery.platform.AppFunctionCommand.StartAuracast
+        assertTrue(cmd.roomName.length <= 48)
+        assertFalse(cmd.roomName.contains("\n"))
+        assertFalse(cmd.roomName.contains("\r"))
     }
 }
