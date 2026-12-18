@@ -1,5 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.JamendoCatalogClient
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
@@ -76,6 +79,8 @@ import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.motion.MotionCraft
+import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -83,9 +88,9 @@ private val TurquoiseSea = Color(0xFF64DBE8)
 private val ElectricCobalt = Color(0xFF3781FC)
 
 private enum class OpenCatalogProvider(val label: String) {
-    SONGS("Songs"),
+    SONGS("All Songs"),
     LIVE_RADIO("Live Radio"),
-    ARCHIVE("Archive & FMA"),
+    ARCHIVE("Archive & Live"),
     CCMIXTER("ccMixter"),
     MUSOPEN("Classical"),
     LIBRIVOX("Audiobooks"),
@@ -164,7 +169,11 @@ fun OpenMusicScreen(
         val offset = ((pageIndex - 1) * pageSize).coerceAtLeast(0)
         return when (provider) {
             OpenCatalogProvider.SONGS -> {
-                val primary = AudiusCatalogClient.searchTracks(songQuery, pageSize, offset)
+                val primary = FreeMusicMegaAggregator.fetchUnifiedPage(
+                    query = songQuery,
+                    pageIndex = pageIndex,
+                    limitPerSource = 12
+                )
                 val primaryList = primary.getOrNull().orEmpty()
                 if (primaryList.isNotEmpty() || songQuery.isBlank()) {
                     primary
@@ -499,11 +508,16 @@ fun OpenMusicScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(OpenMusicQuickFilter.entries) { filter ->
                     val selected = filter == selectedQuickFilter && activeQuery.isBlank()
+                    val chipBg by animateColorAsState(
+                        targetValue = if (selected) accentColor else Color(0x22FFFFFF),
+                        animationSpec = MotionCraft.Springs.snappy(),
+                        label = "filterChipBg"
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) accentColor else Color(0x22FFFFFF))
-                            .clickable {
+                            .background(chipBg)
+                            .tactilePress(pressedScale = 0.94f) {
                                 activeQuery = ""
                                 searchInput = ""
                                 selectedQuickFilter = filter
@@ -525,11 +539,16 @@ fun OpenMusicScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(OpenCatalogProvider.entries) { prov ->
                     val selected = prov == selectedProvider
+                    val provBg by animateColorAsState(
+                        targetValue = if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill,
+                        animationSpec = MotionCraft.Springs.snappy(),
+                        label = "providerChipBg"
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill)
-                            .clickable { selectedProvider = prov }
+                            .background(provBg)
+                            .tactilePress(pressedScale = 0.94f) { selectedProvider = prov }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
@@ -627,7 +646,11 @@ fun OpenMusicScreen(
                 LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onPlayStreamTrack(trackObj) },
+                        .animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = MotionCraft.Springs.smooth()
+                        )
+                        .tactilePress(pressedScale = 0.975f) { onPlayStreamTrack(trackObj) },
                     shape = RoundedCornerShape(22.dp),
                     tint = if (isPlayingThis) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
                 ) {
@@ -742,7 +765,11 @@ fun OpenMusicScreen(
                 LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = !isResolving) {
+                        .animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = MotionCraft.Springs.smooth()
+                        )
+                        .tactilePress(pressedScale = 0.975f, enabled = !isResolving) {
                             resolvingId = item.identifier
                             scope.launch {
                                 OpenMusicCatalog.resolvePlayableTrack(item)

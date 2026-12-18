@@ -138,6 +138,8 @@ class MusicPlaybackService : MediaLibraryService() {
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppVersion.USER_AGENT)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
 
@@ -152,7 +154,8 @@ class MusicPlaybackService : MediaLibraryService() {
         )
         val routingDataSourceFactory = LocalAndStreamDataSourceFactory(
             context = applicationContext,
-            remoteFactory = cachedStreamFactory
+            remoteFactory = cachedStreamFactory,
+            liveDirectFactory = resolvingFactory
         )
 
         val player = ExoPlayer.Builder(this, renderersFactory)

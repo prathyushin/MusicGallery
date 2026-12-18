@@ -22,27 +22,36 @@ import androidx.media3.datasource.TransferListener
 @OptIn(UnstableApi::class)
 class LocalAndStreamDataSourceFactory(
     private val localFactory: DataSource.Factory,
-    private val remoteFactory: DataSource.Factory
+    private val remoteFactory: DataSource.Factory,
+    private val liveDirectFactory: DataSource.Factory = remoteFactory
 ) : DataSource.Factory {
 
-    constructor(context: Context, remoteFactory: DataSource.Factory) : this(
+    constructor(
+        context: Context,
+        remoteFactory: DataSource.Factory,
+        liveDirectFactory: DataSource.Factory = remoteFactory
+    ) : this(
         localFactory = DefaultDataSource.Factory(context.applicationContext),
-        remoteFactory = remoteFactory
+        remoteFactory = remoteFactory,
+        liveDirectFactory = liveDirectFactory
     )
 
     override fun createDataSource(): DataSource {
         return RoutingDataSource(
             localFactory = localFactory,
-            remoteFactory = remoteFactory
+            remoteFactory = remoteFactory,
+            liveDirectFactory = liveDirectFactory
         )
     }
 
     private class RoutingDataSource(
         private val localFactory: DataSource.Factory,
-        private val remoteFactory: DataSource.Factory
+        private val remoteFactory: DataSource.Factory,
+        private val liveDirectFactory: DataSource.Factory
     ) : DataSource {
         private var localDataSource: DataSource? = null
         private var remoteDataSource: DataSource? = null
+        private var liveDirectDataSource: DataSource? = null
         private var activeDataSource: DataSource? = null
         private val transferListeners = mutableListOf<TransferListener>()
 
@@ -50,18 +59,28 @@ class LocalAndStreamDataSourceFactory(
             transferListeners += transferListener
             localDataSource?.addTransferListener(transferListener)
             remoteDataSource?.addTransferListener(transferListener)
+            liveDirectDataSource?.addTransferListener(transferListener)
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val target = if (isLocalMediaScheme(dataSpec.uri.scheme)) {
-                localDataSource ?: localFactory.createDataSource().also { ds ->
-                    transferListeners.forEach(ds::addTransferListener)
-                    localDataSource = ds
+            val target = when {
+                isLocalMediaScheme(dataSpec.uri.scheme) -> {
+                    localDataSource ?: localFactory.createDataSource().also { ds ->
+                        transferListeners.forEach(ds::addTransferListener)
+                        localDataSource = ds
+                    }
                 }
-            } else {
-                remoteDataSource ?: remoteFactory.createDataSource().also { ds ->
-                    transferListeners.forEach(ds::addTransferListener)
-                    remoteDataSource = ds
+                isLikelyLiveRadioUrl(dataSpec.uri.toString()) -> {
+                    liveDirectDataSource ?: liveDirectFactory.createDataSource().also { ds ->
+                        transferListeners.forEach(ds::addTransferListener)
+                        liveDirectDataSource = ds
+                    }
+                }
+                else -> {
+                    remoteDataSource ?: remoteFactory.createDataSource().also { ds ->
+                        transferListeners.forEach(ds::addTransferListener)
+                        remoteDataSource = ds
+                    }
                 }
             }
             activeDataSource = target
@@ -100,6 +119,34 @@ class LocalAndStreamDataSourceFactory(
         fun isLocalMediaScheme(scheme: String?): Boolean {
             val normalized = scheme?.trim()?.lowercase().orEmpty()
             return normalized.isEmpty() || normalized in LOCAL_SCHEMES
+        }
+
+        /**
+         * Detects unbounded live radio streams (Icecast, Shoutcast, HLS, SomaFM, Radio Paradise, etc.)
+         * so they bypass disk SimpleCache and start immediately without cache-lock stalls.
+         */
+        fun isLikelyLiveRadioUrl(url: String?): Boolean {
+            val lower = url?.trim()?.lowercase().orEmpty()
+            if (lower.isEmpty()) return false
+            if (lower.contains(".m3u8")) return true
+            if (lower.contains("somafm.com") ||
+                lower.contains("radioparadise.com") ||
+                lower.contains("icecast") ||
+                lower.contains("shoutcast") ||
+                lower.contains("streamguys") ||
+                lower.contains("streamtheworld") ||
+                lower.contains("zeno.fm") ||
+                lower.contains("laut.fm") ||
+                lower.contains("radiojar") ||
+                lower.contains(":8000/") ||
+                lower.contains(":8443/")
+            ) return true
+            // Streaming endpoints without a static file extension (other than Audius/archive) are typically live radio
+            val path = lower.substringBefore('?')
+            val hasStaticAudioExt = path.endsWith(".mp3") || path.endsWith(".m4a") ||
+                path.endsWith(".ogg") || path.endsWith(".flac") || path.endsWith(".wav") ||
+                path.endsWith(".opus") || path.contains("/v1/tracks/")
+            return !hasStaticAudioExt && (lower.startsWith("https://") || lower.startsWith("http://"))
         }
     }
 }

@@ -3,6 +3,8 @@ package com.prathyushin.musicgallery.data
 import android.content.Context
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -253,9 +255,137 @@ object AudiusCatalogClient {
 object RadioMusicCatalogClient {
     private val MIRRORS = listOf(
         "https://de1.api.radio-browser.info",
+        "https://fi1.api.radio-browser.info",
         "https://at1.api.radio-browser.info",
         "https://nl1.api.radio-browser.info"
     )
+
+    private val UNPLAYABLE_PLAYLIST_EXTS = listOf(".pls", ".m3u", ".asx", ".xspf")
+
+    /**
+     * Verified 24/7 ad-free HTTPS live music radio streams (SomaFM & Radio Paradise)
+     * used to guarantee instant, reliable HTTPS playback even if a Radio Browser mirror is slow.
+     */
+    internal val CURATED_HTTPS_STATIONS = listOf(
+        LegalCatalogTrack(
+            id = "somafm_groovesalad",
+            provider = "Live Radio",
+            title = "SomaFM · Groove Salad",
+            artist = "Ambient · Downtempo · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/groovesalad-128-mp3",
+            artworkUrl = "https://somafm.com/img3/groovesalad-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "somafm_dronezone",
+            provider = "Live Radio",
+            title = "SomaFM · Drone Zone",
+            artist = "Atmospheric · Ambient · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/dronezone-128-mp3",
+            artworkUrl = "https://somafm.com/img3/dronezone-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "somafm_lush",
+            provider = "Live Radio",
+            title = "SomaFM · Lush",
+            artist = "Mellow Vocals · Indie · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/lush-128-mp3",
+            artworkUrl = "https://somafm.com/img3/lush-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "somafm_beatblender",
+            provider = "Live Radio",
+            title = "SomaFM · Beat Blender",
+            artist = "Deep House · Chill Beats · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/beatblender-128-mp3",
+            artworkUrl = "https://somafm.com/img3/beatblender-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "somafm_indiepop",
+            provider = "Live Radio",
+            title = "SomaFM · Indie Pop Rocks!",
+            artist = "Indie · Pop · Rock · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/indiepop-128-mp3",
+            artworkUrl = "https://somafm.com/img3/indiepop-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "somafm_sonicuniverse",
+            provider = "Live Radio",
+            title = "SomaFM · Sonic Universe",
+            artist = "Nu-Jazz · Avant-Garde Jazz · 128 kbps",
+            album = "Live Radio",
+            streamUrl = "https://ice2.somafm.com/sonicuniverse-128-mp3",
+            artworkUrl = "https://somafm.com/img3/sonicuniverse-400.jpg",
+            licenseBadge = "LIVE · 128k",
+            attributionText = "Listener-supported, commercial-free radio from SomaFM (https://somafm.com)",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "radioparadise_main",
+            provider = "Live Radio",
+            title = "Radio Paradise · Main Mix",
+            artist = "Eclectic · Rock · Indie · World · 320 kbps",
+            album = "Live Radio",
+            streamUrl = "https://stream.radioparadise.com/aac-320",
+            artworkUrl = "https://radioparadise.com/apple-touch-icon.png",
+            licenseBadge = "LIVE · 320k",
+            attributionText = "Listener-supported commercial-free streaming from Radio Paradise",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "radioparadise_mellow",
+            provider = "Live Radio",
+            title = "Radio Paradise · Mellow Mix",
+            artist = "Chill · Acoustic · Folk · 320 kbps",
+            album = "Live Radio",
+            streamUrl = "https://stream.radioparadise.com/mellow-320",
+            artworkUrl = "https://radioparadise.com/apple-touch-icon.png",
+            licenseBadge = "LIVE · 320k",
+            attributionText = "Listener-supported commercial-free streaming from Radio Paradise",
+            downloadAllowed = false
+        ),
+        LegalCatalogTrack(
+            id = "radioparadise_global",
+            provider = "Live Radio",
+            title = "Radio Paradise · Global Mix",
+            artist = "World · Indian · Global Grooves · 320 kbps",
+            album = "Live Radio",
+            streamUrl = "https://stream.radioparadise.com/global-320",
+            artworkUrl = "https://radioparadise.com/apple-touch-icon.png",
+            licenseBadge = "LIVE · 320k",
+            attributionText = "Listener-supported commercial-free streaming from Radio Paradise",
+            downloadAllowed = false
+        )
+    )
+
+    internal fun isPlayableHttpsRadioUrl(url: String): Boolean {
+        val clean = url.trim()
+        if (!clean.startsWith("https://", ignoreCase = true)) return false
+        if (!InputSanitizer.isSafePublicHttpsUrl(clean)) return false
+        val path = clean.substringBefore('?').lowercase()
+        // Allow .m3u8 (HLS) but reject static playlist wrappers (.pls, .m3u, .asx, .xspf)
+        if (UNPLAYABLE_PLAYLIST_EXTS.any { path.endsWith(it) }) return false
+        return true
+    }
 
     suspend fun searchMusicStations(
         query: String,
@@ -267,29 +397,51 @@ object RadioMusicCatalogClient {
                 val clean = InputSanitizer.sanitizeSearchQuery(query).lowercase().trim()
                 val safeLimit = limit.coerceIn(5, 40)
                 val safeOffset = offset.coerceAtLeast(0)
-                val tag = clean.ifBlank { "pop" }
+                // Request extra rows because we strictly filter to verified HTTPS playable streams
+                val fetchLimit = (safeLimit * 2).coerceAtMost(60)
+                val tag = clean.ifBlank { "music" }
                 val paths = if (clean.isBlank()) {
-                    listOf("/json/stations/search?hidebroken=true&order=votes&reverse=true&limit=$safeLimit&offset=$safeOffset")
+                    listOf("/json/stations/search?hidebroken=true&lastcheckok=1&order=votes&reverse=true&limit=$fetchLimit&offset=$safeOffset")
                 } else {
                     listOf(
-                        "/json/stations/bytag/${urlEnc(tag)}?hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit&offset=$safeOffset",
-                        "/json/stations/search?name=${urlEnc(clean)}&hidebroken=true&order=clickcount&reverse=true&limit=$safeLimit&offset=$safeOffset"
+                        "/json/stations/search?tag=${urlEnc(tag)}&hidebroken=true&lastcheckok=1&order=clickcount&reverse=true&limit=$fetchLimit&offset=$safeOffset",
+                        "/json/stations/search?name=${urlEnc(clean)}&hidebroken=true&lastcheckok=1&order=clickcount&reverse=true&limit=$fetchLimit&offset=$safeOffset",
+                        "/json/stations/search?language=${urlEnc(clean)}&hidebroken=true&lastcheckok=1&order=clickcount&reverse=true&limit=$fetchLimit&offset=$safeOffset"
                     )
                 }
-                var lastErr: Throwable? = null
+
+                val collected = LinkedHashMap<String, LegalCatalogTrack>()
+                // Include matching curated 24/7 HTTPS stations on page 1 so playback is always instant
+                if (safeOffset == 0) {
+                    val curatedMatches = if (clean.isBlank()) {
+                        CURATED_HTTPS_STATIONS
+                    } else {
+                        CURATED_HTTPS_STATIONS.filter {
+                            it.title.contains(clean, ignoreCase = true) ||
+                                it.artist.contains(clean, ignoreCase = true)
+                        }
+                    }
+                    curatedMatches.forEach { collected[it.streamUrl] = it }
+                }
+
                 for (path in paths) {
+                    if (collected.size >= safeLimit) break
                     for (mirror in MIRRORS.shuffled()) {
-                        try {
-                            val raw = httpGet("$mirror$path")
-                            val parsed = parseStationsAsCatalogTracks(raw)
-                            if (parsed.isNotEmpty()) return@runCatching parsed
-                        } catch (t: Throwable) {
-                            lastErr = t
+                        val parsed = runCatching {
+                            parseStationsAsCatalogTracks(httpGet("$mirror$path"))
+                        }.getOrNull()
+                        if (!parsed.isNullOrEmpty()) {
+                            parsed.forEach { collected.putIfAbsent(it.streamUrl, it) }
+                            break
                         }
                     }
                 }
-                if (lastErr != null) throw lastErr
-                emptyList()
+
+                if (collected.isEmpty() && safeOffset == 0) {
+                    CURATED_HTTPS_STATIONS
+                } else {
+                    collected.values.take(safeLimit)
+                }
             }
         }
 
@@ -299,10 +451,12 @@ object RadioMusicCatalogClient {
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
+                if (o.optInt("lastcheckok", 1) == 0) continue
                 val streamUrl = o.optString("url_resolved").ifBlank { o.optString("url") }.trim()
                 val name = o.optString("name").trim()
                 if (streamUrl.isEmpty() || name.isEmpty()) continue
-                if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) continue
+                // Strictly require HTTPS playable stream URLs (cleartext HTTP is blocked by Android network_security_config)
+                if (!isPlayableHttpsRadioUrl(streamUrl)) continue
                 if (!seen.add(streamUrl)) continue
                 val uuid = o.optString("stationuuid").ifBlank { streamUrl.hashCode().toString() }
                 val country = o.optString("country").trim()
@@ -313,6 +467,8 @@ object RadioMusicCatalogClient {
                     if (bitrate > 0) add("${bitrate} kbps")
                     if (tags.isNotBlank()) add(tags.split(",").take(2).joinToString(" · ") { it.trim() })
                 }.joinToString(" · ").ifBlank { "Live Music Radio" }
+                val rawFavicon = o.optString("favicon").trim()
+                val safeFavicon = if (rawFavicon.startsWith("https://", ignoreCase = true)) rawFavicon else ""
                 add(
                     LegalCatalogTrack(
                         id = uuid,
@@ -322,13 +478,98 @@ object RadioMusicCatalogClient {
                         album = "Live Radio",
                         durationMs = 0L,
                         streamUrl = streamUrl,
-                        artworkUrl = o.optString("favicon").trim(),
+                        artworkUrl = safeFavicon,
                         licenseBadge = if (bitrate > 0) "LIVE · ${bitrate}k" else "LIVE RADIO",
                         downloadAllowed = false
                     )
                 )
             }
         }
+    }
+}
+
+/**
+ * Unified Multi-Catalog Free Music Aggregator (100% legal, zero API key).
+ * Queries Audius, ccMixter, Openverse Audio, and Musopen Commons in parallel and interleaves
+ * results round-robin so online-first listeners get millions of playable full-length free tracks.
+ */
+object FreeMusicMegaAggregator {
+
+    suspend fun fetchUnifiedPage(
+        query: String,
+        pageIndex: Int = 1,
+        limitPerSource: Int = 12
+    ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safePage = pageIndex.coerceAtLeast(1)
+            val offset = (safePage - 1) * limitPerSource
+            val cleanQuery = InputSanitizer.sanitizeSearchQuery(query)
+
+            val batches: List<List<LegalCatalogTrack>> = coroutineScope {
+                val audiusDeferred = async {
+                    AudiusCatalogClient.searchTracks(cleanQuery, limit = limitPerSource + 6, offset = offset)
+                        .getOrNull().orEmpty()
+                }
+                val ccMixterDeferred = async {
+                    CcMixterCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, offset = offset)
+                        .getOrNull().orEmpty()
+                }
+                val openverseDeferred = async {
+                    if (safePage <= 3) {
+                        val ovQuery = cleanQuery.ifBlank {
+                            listOf("music song", "lofi beat", "indie vocal")[(safePage - 1) % 3]
+                        }
+                        OpenverseAudioClient.searchAudio(ovQuery, limitPerSource)
+                            .getOrNull().orEmpty()
+                            .map { it.toLegalCatalogTrack() }
+                    } else {
+                        emptyList()
+                    }
+                }
+                val musopenDeferred = async {
+                    if (cleanQuery.contains("classical", ignoreCase = true) ||
+                        cleanQuery.contains("piano", ignoreCase = true) ||
+                        cleanQuery.contains("violin", ignoreCase = true) ||
+                        safePage % 3 == 0
+                    ) {
+                        MusopenCommonsClient.searchRecordings(cleanQuery.ifBlank { "Musopen" }, limit = 8, offset = offset)
+                            .getOrNull().orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                }
+                listOf(
+                    audiusDeferred.await(),
+                    ccMixterDeferred.await(),
+                    openverseDeferred.await(),
+                    musopenDeferred.await()
+                )
+            }
+
+            interleaveDeduplicated(batches)
+        }
+    }
+
+    internal fun interleaveDeduplicated(batches: List<List<LegalCatalogTrack>>): List<LegalCatalogTrack> {
+        val queues = batches.map { ArrayDeque(it) }.filter { it.isNotEmpty() }.toMutableList()
+        val seenKeys = HashSet<String>()
+        val out = ArrayList<LegalCatalogTrack>()
+        while (queues.isNotEmpty()) {
+            val iter = queues.iterator()
+            while (iter.hasNext()) {
+                val q = iter.next()
+                if (q.isEmpty()) {
+                    iter.remove()
+                    continue
+                }
+                val item = q.removeFirst()
+                val key = "${item.title.trim().lowercase()}|${item.artist.trim().lowercase()}"
+                if (seenKeys.add(key)) {
+                    out += item
+                }
+            }
+        }
+        return out
     }
 }
 

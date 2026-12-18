@@ -13,9 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,6 +42,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import com.prathyushin.musicgallery.ui.motion.MotionCraft
+import com.prathyushin.musicgallery.ui.motion.rememberReducedMotion
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -1161,8 +1165,14 @@ fun MusicGalleryApp(
                                         } else {
                                             AnimatedVisibility(
                                                 visible = currentTrack != null,
-                                                enter = fadeIn() + slideInVertically { it / 2 },
-                                                exit = fadeOut() + slideOutVertically { it / 2 }
+                                                enter = fadeIn(tween(200)) + slideInVertically(
+                                                    initialOffsetY = { it / 2 },
+                                                    animationSpec = MotionCraft.Springs.smooth()
+                                                ),
+                                                exit = fadeOut(tween(140)) + slideOutVertically(
+                                                    targetOffsetY = { it / 2 },
+                                                    animationSpec = MotionCraft.Springs.snappy()
+                                                )
                                             ) {
                                                 currentTrack?.let { track ->
                                                     val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
@@ -1198,9 +1208,15 @@ fun MusicGalleryApp(
                             }
                         ) { padding ->
                             val screenModifier = Modifier.padding(padding)
+                            val reducedMotion = rememberReducedMotion()
                             val detail = activeDetail
 
-                            if (detail != null) {
+                            AnimatedContent(
+                                targetState = Pair(detail != null, destination),
+                                transitionSpec = { MotionCraft.contentSwap(reducedMotion) },
+                                label = "mainDestinationTransition"
+                            ) { (showingDetail, targetDestination) ->
+                            if (showingDetail && detail != null) {
                                 CollectionDetailScreen(
                                     detail = detail,
                                     currentTrackId = currentTrack?.id,
@@ -1245,7 +1261,7 @@ fun MusicGalleryApp(
                                     modifier = Modifier.statusBarsPadding().padding(bottom = padding.calculateBottomPadding())
                                 )
                             } else {
-                                when (destination) {
+                                when (targetDestination) {
                                     AppDestination.HOME -> HomeScreen(
                                         tracks = tracks,
                                         recentlyAdded = recentlyAdded,
@@ -1505,6 +1521,7 @@ fun MusicGalleryApp(
                                         modifier = screenModifier
                                     )
                                 }
+                            }
                             }
                         }
 

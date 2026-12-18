@@ -94,6 +94,16 @@ enum class OpenMusicCategory(
         label = "Hindustani",
         queryTerm = "(hindustani OR sitar OR tabla OR sarod OR khayal)",
         subtitle = "Public Domain & CC Hindustani classical recordings"
+    ),
+    LIVE_CONCERTS(
+        label = "Live Concerts",
+        queryTerm = "collection:etree",
+        subtitle = "250,000+ free full-length live concerts from Live Music Archive"
+    ),
+    VINTAGE_78RPM(
+        label = "Vintage 78s",
+        queryTerm = "collection:78rpm",
+        subtitle = "400,000+ digitized public-domain vintage recordings"
     )
 }
 
@@ -132,15 +142,23 @@ object OpenMusicCatalog {
         val cleanQuery = userQuery.trim()
             .replace(Regex("[^A-Za-z0-9\\s\\-]"), " ")
             .trim()
-        val collections = if (category == OpenMusicCategory.FREE_MUSIC_ARCHIVE) {
-            "collection:freemusicarchive"
-        } else {
-            "(collection:freemusicarchive OR collection:netlabels OR collection:audio_music OR collection:opensource_audio)"
+        val collections = when (category) {
+            OpenMusicCategory.FREE_MUSIC_ARCHIVE -> "collection:freemusicarchive"
+            OpenMusicCategory.LIVE_CONCERTS -> "collection:etree"
+            OpenMusicCategory.VINTAGE_78RPM -> "collection:78rpm"
+            else -> "(collection:freemusicarchive OR collection:netlabels OR collection:audio_music OR collection:opensource_audio OR collection:etree)"
         }
-        val base = "mediatype:audio AND $collections AND format:MP3 AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*)"
+        val licenseClause = if (category == OpenMusicCategory.LIVE_CONCERTS || category == OpenMusicCategory.VINTAGE_78RPM) {
+            ""
+        } else {
+            " AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*)"
+        }
+        val base = "mediatype:audio AND $collections AND format:MP3$licenseClause"
         return when {
             cleanQuery.isNotEmpty() -> "$base AND (title:($cleanQuery) OR creator:($cleanQuery) OR subject:($cleanQuery))"
-            category == OpenMusicCategory.FREE_MUSIC_ARCHIVE -> base
+            category == OpenMusicCategory.FREE_MUSIC_ARCHIVE ||
+                category == OpenMusicCategory.LIVE_CONCERTS ||
+                category == OpenMusicCategory.VINTAGE_78RPM -> base
             else -> "$base AND ${category.queryTerm}"
         }
     }

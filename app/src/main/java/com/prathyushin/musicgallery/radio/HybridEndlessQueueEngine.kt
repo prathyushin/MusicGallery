@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.radio
 
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
@@ -320,13 +321,22 @@ object HybridEndlessQueueEngine {
         val collectedOnline = LinkedHashMap<Long, Track>()
         val offset = (pageIndex * 12).coerceAtMost(180)
 
-        for (query in queries) {
+        for ((idx, query) in queries.withIndex()) {
             if (collectedOnline.size >= batchSize * 2) break
-            val fetched = AudiusCatalogClient.searchTracks(
-                query = query,
-                limit = 20,
-                offset = offset
-            ).getOrNull().orEmpty()
+            val fetched = if (idx == 0) {
+                // First pass pulls from the unified multi-catalog mega-aggregator (Audius + ccMixter + Openverse + Musopen)
+                FreeMusicMegaAggregator.fetchUnifiedPage(
+                    query = query,
+                    pageIndex = pageIndex + 1,
+                    limitPerSource = 10
+                ).getOrNull().orEmpty()
+            } else {
+                AudiusCatalogClient.searchTracks(
+                    query = query,
+                    limit = 20,
+                    offset = offset
+                ).getOrNull().orEmpty()
+            }
             for (catTrack in fetched) {
                 val track = catTrack.toTrack()
                 if (track.id !in excludedIds && track.id != seed.id) {
