@@ -28,7 +28,7 @@
     <a href="#build-from-source">Build from Source</a>
   </p>
 
-  <p><em>Pre-Christmas Release Incoming — Date 22/12/2026. Built natively in Kotlin & Jetpack Compose.</em></p>
+  <p><em>Pre-Christmas Release Incoming — *Date 22/12/2026* Built natively in Kotlin & Jetpack Compose.</em></p>
 </div>
 
 ---
