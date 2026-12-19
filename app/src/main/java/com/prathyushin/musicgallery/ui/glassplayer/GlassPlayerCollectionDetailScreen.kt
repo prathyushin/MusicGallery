@@ -181,7 +181,7 @@ fun GlassPlayerCollectionDetailScreen(
 
     LaunchedEffect(coverTrack?.id, coverTrack?.albumId) {
         if (coverTrack != null) {
-            coverBitmap = ArtworkRepository.loadBitmap(context, coverTrack, 768)
+            coverBitmap = ArtworkRepository.loadBitmap(context, coverTrack, 1024)
             extractedPalette = ArtworkRepository.extractPalette(context, coverTrack)
         }
     }
@@ -218,9 +218,9 @@ fun GlassPlayerCollectionDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(455.dp)
+                        .height(485.dp)
                 ) {
-                    // Edge-to-edge cover image
+                    // Full-bleed edge-to-edge cover image extending seamlessly behind the status bar
                     if (coverBitmap != null) {
                         Image(
                             bitmap = coverBitmap!!.asImageBitmap(),
@@ -228,13 +228,13 @@ fun GlassPlayerCollectionDetailScreen(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(390.dp)
+                                .height(424.dp)
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(390.dp)
+                                .height(424.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
@@ -254,14 +254,18 @@ fun GlassPlayerCollectionDetailScreen(
                         }
                     }
 
-                    // Top subtle readability gradient for status bar & floating glass buttons
+                    // Smooth top readability gradient merging status bar icons & floating glass buttons into the artwork
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(110.dp)
+                            .height(144.dp)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent)
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Black.copy(alpha = 0.50f),
+                                        0.48f to Color.Black.copy(alpha = 0.20f),
+                                        1.0f to Color.Transparent
+                                    )
                                 )
                             )
                     )

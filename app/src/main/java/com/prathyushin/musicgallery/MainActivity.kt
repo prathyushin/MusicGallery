@@ -1365,8 +1365,8 @@ fun MusicGalleryApp(
                                         libraryViewModel.recordRadioEvent(track.id, RadioEventType.QUEUE_ADD, 0L)
                                     },
                                     onAddToPlaylist = { trackForPlaylistDialog = it },
-                                        onInspectTrack = { inspectedTrack = it },
-                                    modifier = Modifier.statusBarsPadding()
+                                    onInspectTrack = { inspectedTrack = it },
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 when (targetDestination) {
