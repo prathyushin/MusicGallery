@@ -1,5 +1,11 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,31 +29,45 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.BusinessCenter
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SentimentVerySatisfied
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,38 +86,69 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.model.PodcastEpisode
-import com.prathyushin.musicgallery.podcast.PodcastFeed
 import com.prathyushin.musicgallery.podcast.PodcastCategory
 import com.prathyushin.musicgallery.podcast.PodcastDirectoryItem
 import com.prathyushin.musicgallery.podcast.PodcastDirectoryService
+import com.prathyushin.musicgallery.podcast.PodcastFeed
 import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
-import kotlinx.coroutines.delay
+import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.formatDuration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.sin
 
-private object StudioLightColors {
-    val Canvas = Color(0xFFF8F6F2)
-    val Card = Color(0xFFFFFFFF)
-    val CardMuted = Color(0xFFF1EEE8)
-    val Ink = Color(0xFF141824)
-    val InkSecondary = Color(0xFF6B7080)
-    val Amber = Color(0xFFF6A623)
-    val AmberSoft = Color(0xFFFFF3DC)
-    val Navy = Color(0xFF1A2B49)
-    val Border = Color(0xFFE6E1D8)
+private enum class PodcastDockTab(val label: String, val icon: ImageVector) {
+    DISCOVER("Discover", Icons.Rounded.Explore),
+    FOLLOWING("Following", Icons.Rounded.Subscriptions),
+    DOWNLOADS("Offline", Icons.Rounded.OfflinePin)
 }
+
+private fun PodcastCategory.icon(): ImageVector = when (this) {
+    PodcastCategory.TRENDING -> Icons.Rounded.LocalFireDepartment
+    PodcastCategory.MUSIC -> Icons.Rounded.MusicNote
+    PodcastCategory.INDIA -> Icons.Rounded.Public
+    PodcastCategory.MALAYALAM -> Icons.Rounded.Language
+    PodcastCategory.TECH -> Icons.Rounded.Memory
+    PodcastCategory.COMEDY -> Icons.Rounded.SentimentVerySatisfied
+    PodcastCategory.SCIENCE -> Icons.Rounded.Science
+    PodcastCategory.NEWS -> Icons.Rounded.Newspaper
+    PodcastCategory.BUSINESS -> Icons.Rounded.BusinessCenter
+    PodcastCategory.STORIES -> Icons.Rounded.AutoStories
+}
+
+@Composable
+private fun glassCardColor(): Color =
+    if (LiquidColors.isLightMode) Color(0xCCFFFFFF) else Color(0xA6101B29)
+
+@Composable
+private fun glassDockColor(): Color =
+    if (LiquidColors.isLightMode) Color(0xB8FFFFFF) else Color(0x99081421)
+
+@Composable
+private fun glassBorderColor(): Color =
+    if (LiquidColors.isLightMode) Color(0x280F172A) else Color(0x2EFFFFFF)
+
+@Composable
+private fun glassSpecularHighlight(): Brush = Brush.verticalGradient(
+    colors = if (LiquidColors.isLightMode) {
+        listOf(Color(0x99FFFFFF), Color(0x18FFFFFF), Color.Transparent)
+    } else {
+        listOf(Color(0x28FFFFFF), Color(0x0AFFFFFF), Color.Transparent)
+    }
+)
 
 @Composable
 fun PodcastStudioScreen(
@@ -117,6 +169,9 @@ fun PodcastStudioScreen(
     val context = LocalContext.current
     val repository = remember { PodcastFeedRepository() }
     val scope = rememberCoroutineScope()
+    val accent = LiquidColors.Accent
+    val onAccent = LiquidColors.contentOnAccent(accent)
+
     var downloadedIds by remember { mutableStateOf(repository.getDownloadedEpisodeIds(context)) }
     var downloadingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -145,27 +200,15 @@ fun PodcastStudioScreen(
     var activeEpisode by remember { mutableStateOf<Pair<PodcastEpisode, String>?>(null) }
     var showPodcastPlayer by remember { mutableStateOf(false) }
 
-    // Live Podcast Directory & Search state (zero-setup discovery)
+    // Navigation & Live Podcast Directory state
+    var activeTab by remember { mutableStateOf(PodcastDockTab.DISCOVER) }
+    var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(PodcastCategory.TRENDING) }
     var directoryShows by remember { mutableStateOf<List<PodcastDirectoryItem>>(PodcastDirectoryService.curatedStarterShows) }
     var directoryLoading by remember { mutableStateOf(true) }
     var openingShowFeedUrl by remember { mutableStateOf<String?>(null) }
     var directoryError by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(selectedCategory, searchQuery) {
-        directoryLoading = true
-        directoryError = null
-        val q = searchQuery.trim()
-        if (q.isNotEmpty()) {
-            delay(350L)
-            val results = PodcastDirectoryService.searchPodcasts(q, limit = 24)
-            directoryShows = results
-        } else {
-            directoryShows = PodcastDirectoryService.browseCategory(selectedCategory, limit = 20)
-        }
-        directoryLoading = false
-    }
 
     LaunchedEffect(feedUrls) {
         if (feedUrls.isEmpty()) {
@@ -181,6 +224,19 @@ fun PodcastStudioScreen(
         loading = false
     }
 
+    LaunchedEffect(selectedCategory, searchQuery) {
+        directoryLoading = true
+        directoryError = null
+        val q = searchQuery.trim()
+        if (q.isNotEmpty()) {
+            delay(350L)
+            directoryShows = PodcastDirectoryService.searchPodcasts(q, limit = 24)
+        } else {
+            directoryShows = PodcastDirectoryService.browseCategory(selectedCategory, limit = 20)
+        }
+        directoryLoading = false
+    }
+
     LaunchedEffect(activeEpisode?.first?.id, positionMs) {
         val ep = activeEpisode?.first ?: return@LaunchedEffect
         if (currentMediaId == "podcast:${ep.id}" && positionMs > 0L) {
@@ -188,11 +244,62 @@ fun PodcastStudioScreen(
         }
     }
 
+    fun openDirectoryShow(item: PodcastDirectoryItem) {
+        if (openingShowFeedUrl != null) return
+        openingShowFeedUrl = item.feedUrl
+        directoryError = null
+        scope.launch {
+            val loaded = repository.load(item.feedUrl)
+            openingShowFeedUrl = null
+            loaded.onSuccess { feed ->
+                val patchedShow = if (feed.show.artworkUrl.isNullOrBlank() && !item.artworkUrl.isNullOrBlank()) {
+                    feed.show.copy(artworkUrl = item.artworkUrl)
+                } else {
+                    feed.show
+                }
+                selectedFeed = feed.copy(show = patchedShow)
+            }.onFailure {
+                directoryError = "Couldn't open \"${item.title}\" right now. Try another show."
+            }
+        }
+    }
+
+    // Full-screen Liquid Glass backdrop
+    val backdropBrush = Brush.verticalGradient(
+        colors = if (LiquidColors.isLightMode) {
+            listOf(Color(0xFFF2F6FC), Color(0xFFEAF0FA), Color(0xFFF6F8FC))
+        } else {
+            listOf(Color(0xFF04141E), Color(0xFF081B2C), Color(0xFF04101A))
+        }
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(StudioLightColors.Canvas)
+            .background(backdropBrush)
     ) {
+        // Soft ambient accent aura behind the Liquid Glass surfaces
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = if (LiquidColors.isLightMode) 0.14f else 0.22f), Color.Transparent),
+                    center = Offset(size.width * 0.16f, size.height * 0.12f),
+                    radius = size.width * 0.65f
+                ),
+                radius = size.width * 0.65f,
+                center = Offset(size.width * 0.16f, size.height * 0.12f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF64DBE8).copy(alpha = if (LiquidColors.isLightMode) 0.12f else 0.16f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.82f),
+                    radius = size.width * 0.60f
+                ),
+                radius = size.width * 0.60f,
+                center = Offset(size.width * 0.88f, size.height * 0.82f)
+            )
+        }
+
         if (showPodcastPlayer && activeEpisode != null) {
             val (episode, showTitle) = activeEpisode!!
             PodcastEditorialPlayer(
@@ -202,6 +309,9 @@ fun PodcastStudioScreen(
                 positionMs = if (currentMediaId == "podcast:${episode.id}") positionMs else sessionStore.getEpisodeProgress(episode.id),
                 durationMs = if (durationMs > 0L && currentMediaId == "podcast:${episode.id}") durationMs else episode.durationMs,
                 playbackSpeed = playbackSpeed,
+                isDownloaded = episode.id in downloadedIds,
+                isDownloading = episode.id in downloadingIds,
+                onToggleDownload = { toggleDownload(episode) },
                 onClose = { showPodcastPlayer = false },
                 onPlayPause = {
                     if (currentMediaId == "podcast:${episode.id}") {
@@ -216,17 +326,21 @@ fun PodcastStudioScreen(
             )
         } else if (selectedFeed != null) {
             val feed = selectedFeed!!
+            val isFollowed = feedUrls.any { it.equals(feed.show.feedUrl, ignoreCase = true) }
             PodcastShowDetail(
                 feed = feed,
+                isFollowed = isFollowed,
                 sessionStore = sessionStore,
                 currentMediaId = currentMediaId,
                 downloadedIds = downloadedIds,
                 downloadingIds = downloadingIds,
                 onBack = { selectedFeed = null },
-                onRemoveFeed = {
-                    sessionStore.removePodcastFeed(feed.show.feedUrl.orEmpty())
-                    feedUrls = sessionStore.getSavedPodcastFeeds()
-                    selectedFeed = null
+                onToggleFollow = {
+                    val url = feed.show.feedUrl.orEmpty()
+                    if (url.isNotBlank()) {
+                        if (isFollowed) sessionStore.removePodcastFeed(url) else sessionStore.addPodcastFeed(url)
+                        feedUrls = sessionStore.getSavedPodcastFeeds()
+                    }
                 },
                 onToggleDownload = ::toggleDownload,
                 onPlayEpisode = { episode ->
@@ -237,461 +351,560 @@ fun PodcastStudioScreen(
                 }
             )
         } else {
+            // Edge-to-edge scrolling feed that flows visibly underneath both the floating Liquid Glass top bar and bottom dock
+            val continueEpisodes = remember(feeds) {
+                feeds.flatMap { feed -> feed.episodes.take(3).map { it to feed.show.title } }
+            }
+            val offlineEpisodes = remember(feeds, downloadedIds) {
+                feeds.flatMap { feed ->
+                    feed.episodes.filter { it.id in downloadedIds }.map { it to feed.show.title }
+                }
+            }
+            val bottomContentPad = if (activeEpisode != null) 186.dp else 118.dp
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 110.dp)
+                contentPadding = PaddingValues(top = 116.dp, bottom = bottomContentPad)
             ) {
+                // Expandable Liquid Glass Search Bar
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    AnimatedVisibility(
+                        visible = searchExpanded || searchQuery.isNotBlank(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
                     ) {
-                        StudioModeToggle(
-                            isPodcastMode = true,
-                            onSelectMusic = onSwitchToMusic,
-                            onSelectPodcast = {}
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clickable { showAddFeedDialog = true },
-                            shape = CircleShape,
-                            color = StudioLightColors.Amber
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, "Add RSS feed", tint = StudioLightColors.Card)
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Column {
-                        Text(
-                            text = "PODCAST STUDIO",
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
-                            color = StudioLightColors.Amber,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Listen to your\nfavorite shows.",
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                            color = StudioLightColors.Ink
-                        )
-                    }
-                }
-
-                if (loading) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = StudioLightColors.Amber)
-                        }
-                    }
-                }
-
-                // Instant Search Bar for millions of public podcasts
-                item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(22.dp),
-                        placeholder = {
-                            Text(
-                                text = "Search podcasts, hosts, or topics...",
-                                color = StudioLightColors.InkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search podcasts",
-                                tint = StudioLightColors.InkSecondary
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search",
-                                        tint = StudioLightColors.InkSecondary
-                                    )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = glassCardColor(),
+                                unfocusedContainerColor = glassCardColor(),
+                                focusedBorderColor = accent.copy(alpha = 0.7f),
+                                unfocusedBorderColor = glassBorderColor(),
+                                focusedTextColor = LiquidColors.TextPrimary,
+                                unfocusedTextColor = LiquidColors.TextPrimary
+                            ),
+                            placeholder = {
+                                Text(
+                                    text = "Search any podcast, host, or topic...",
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, "Search", tint = accent)
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    searchQuery = ""
+                                    searchExpanded = false
+                                }) {
+                                    Icon(Icons.Rounded.Close, "Close search", tint = LiquidColors.TextSecondary)
                                 }
                             }
-                        }
-                    )
-                }
-
-                // Category filter chips when browsing
-                if (searchQuery.isBlank()) {
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(PodcastCategory.entries, key = { it.name }) { category ->
-                                val selected = category == selectedCategory
-                                Surface(
-                                    modifier = Modifier.clickable { selectedCategory = category },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (selected) StudioLightColors.Navy else StudioLightColors.Card,
-                                    border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, StudioLightColors.Border)
-                                ) {
-                                    Text(
-                                        text = category.label,
-                                        color = if (selected) Color.White else StudioLightColors.Ink,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
 
                 if (directoryError != null) {
                     item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = StudioLightColors.AmberSoft
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = directoryError!!,
-                                color = StudioLightColors.Navy,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                color = LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
 
-                // Subscribed Shows & Latest Episodes (when user follows shows and isn't actively searching)
-                if (feeds.isNotEmpty() && searchQuery.isBlank()) {
-                    item {
-                        val featured = feeds.first()
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedFeed = featured },
-                            shape = RoundedCornerShape(28.dp),
-                            color = StudioLightColors.Amber
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "SUBSCRIBED SHOW",
-                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                                        color = StudioLightColors.Navy
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = featured.show.title,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = StudioLightColors.Ink,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "${featured.episodes.size} episodes",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StudioLightColors.Navy
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                PodcastArtwork(featured.show.artworkUrl, 86.dp, 22.dp)
-                            }
-                        }
-                    }
-
-                    item {
-                        Text(
-                            text = "Your Shows",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = StudioLightColors.Ink
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(feeds, key = { it.show.id }) { feed ->
-                                Surface(
-                                    modifier = Modifier
-                                        .width(146.dp)
-                                        .clickable { selectedFeed = feed },
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = StudioLightColors.Card,
-                                    shadowElevation = 1.dp
-                                ) {
-                                    Column(Modifier.padding(10.dp)) {
-                                        PodcastArtwork(feed.show.artworkUrl, 126.dp, 16.dp)
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = feed.show.title,
-                                            color = StudioLightColors.Ink,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = feed.show.author.ifBlank { "${feed.episodes.size} episodes" },
-                                            color = StudioLightColors.InkSecondary,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    val latestEpisodes = feeds.flatMap { feed ->
-                        feed.episodes.take(4).map { it to feed.show.title }
-                    }
-                    if (latestEpisodes.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Latest Episodes",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = StudioLightColors.Ink
-                            )
-                        }
-                        items(latestEpisodes, key = { it.first.id }) { (episode, showTitle) ->
-                            val savedPos = sessionStore.getEpisodeProgress(episode.id)
-                            EpisodeCard(
-                                episode = episode,
-                                showTitle = showTitle,
-                                savedPosMs = savedPos,
-                                isPlayingThis = currentMediaId == "podcast:${episode.id}" && playing,
-                                isDownloaded = episode.id in downloadedIds,
-                                isDownloading = episode.id in downloadingIds,
-                                onToggleDownload = { toggleDownload(episode) },
-                                onClick = {
-                                    activeEpisode = episode to showTitle
-                                    onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
-                                    showPodcastPlayer = true
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Live Discover / Search Results section (always populated — never an empty screen!)
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (searchQuery.isNotBlank()) "Search Results" else "${selectedCategory.label} Shows",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = StudioLightColors.Ink
-                        )
-                        if (directoryLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = StudioLightColors.Amber
-                            )
-                        }
-                    }
-                }
-
-                if (directoryShows.isEmpty() && !directoryLoading) {
-                    item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
-                            color = StudioLightColors.Card
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "No shows found for \"$searchQuery\"",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = StudioLightColors.Ink
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "Try another keyword or tap + to add an RSS feed URL directly.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = StudioLightColors.InkSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    items(directoryShows, key = { it.id }) { item ->
-                        val isFollowed = feedUrls.any { it.equals(item.feedUrl, ignoreCase = true) }
-                        val isOpening = openingShowFeedUrl == item.feedUrl
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = openingShowFeedUrl == null) {
-                                    openingShowFeedUrl = item.feedUrl
-                                    directoryError = null
-                                    scope.launch {
-                                        val loaded = repository.load(item.feedUrl)
-                                        openingShowFeedUrl = null
-                                        loaded.onSuccess { feed ->
-                                            val patchedShow = if (feed.show.artworkUrl.isNullOrBlank() && !item.artworkUrl.isNullOrBlank()) {
-                                                feed.show.copy(artworkUrl = item.artworkUrl)
-                                            } else {
-                                                feed.show
-                                            }
-                                            selectedFeed = feed.copy(show = patchedShow)
-                                        }.onFailure {
-                                            directoryError = "Couldn't open \"${item.title}\" right now. Please try another show."
+                when (activeTab) {
+                    PodcastDockTab.DISCOVER -> {
+                        // 1. Hero Featured Podcast Banner (inspired by reference card, rendered in Liquid Glass)
+                        if (searchQuery.isBlank()) {
+                            item {
+                                val heroShow = directoryShows.firstOrNull()
+                                FeaturedPodcastHeroBanner(
+                                    kicker = "ENJOY TOP PODCASTS",
+                                    headline = heroShow?.title ?: "Listen to your\nfavorite shows",
+                                    subtitle = heroShow?.author ?: "Stream & download free public shows",
+                                    artworkUrl = heroShow?.artworkUrl,
+                                    accent = accent,
+                                    isOpening = heroShow != null && openingShowFeedUrl == heroShow.feedUrl,
+                                    onPlayNow = {
+                                        if (feeds.isNotEmpty() && feeds.first().episodes.isNotEmpty()) {
+                                            val f = feeds.first()
+                                            val ep = f.episodes.first()
+                                            activeEpisode = ep to f.show.title
+                                            onPlayEpisode(
+                                                repository.resolvePlayableEpisode(context, ep),
+                                                f.show.title,
+                                                sessionStore.getEpisodeProgress(ep.id)
+                                            )
+                                            showPodcastPlayer = true
+                                        } else if (heroShow != null) {
+                                            openDirectoryShow(heroShow)
                                         }
                                     }
-                                },
-                            shape = RoundedCornerShape(22.dp),
-                            color = StudioLightColors.Card,
-                            shadowElevation = 1.dp
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                PodcastArtwork(item.artworkUrl, 64.dp, 16.dp)
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 12.dp)
-                                ) {
-                                    Text(
-                                        text = item.title,
-                                        color = StudioLightColors.Ink,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = item.author,
-                                        color = StudioLightColors.InkSecondary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (item.episodeCount > 0) "${item.genre} · ${item.episodeCount} episodes" else item.genre,
-                                        color = StudioLightColors.Amber,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (isOpening) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        strokeWidth = 2.dp,
-                                        color = StudioLightColors.Amber
-                                    )
-                                } else {
-                                    Surface(
-                                        modifier = Modifier.clickable {
-                                            if (isFollowed) {
-                                                sessionStore.removePodcastFeed(item.feedUrl)
-                                            } else {
-                                                sessionStore.addPodcastFeed(item.feedUrl)
-                                            }
-                                            feedUrls = sessionStore.getSavedPodcastFeeds()
-                                        },
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = if (isFollowed) StudioLightColors.AmberSoft else StudioLightColors.Navy
+                                )
+                            }
+
+                            // 2. Circular Icon Category Row (reference philosophy in Liquid Glass)
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            if (isFollowed) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = StudioLightColors.Navy,
-                                                    modifier = Modifier.size(14.dp)
+                                        Text(
+                                            text = "Category",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = selectedCategory.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = accent
+                                        )
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        items(PodcastCategory.entries, key = { it.name }) { category ->
+                                            val selected = category == selectedCategory
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .width(66.dp)
+                                                    .clickable { selectedCategory = category }
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(56.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (selected) accent
+                                                            else glassCardColor()
+                                                        )
+                                                        .border(
+                                                            width = if (selected) 1.2.dp else 0.8.dp,
+                                                            color = if (selected) Color.White.copy(alpha = 0.5f) else glassBorderColor(),
+                                                            shape = CircleShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = category.icon(),
+                                                        contentDescription = category.label,
+                                                        tint = if (selected) onAccent else accent,
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = category.label,
+                                                    color = if (selected) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            Text(
-                                                text = if (isFollowed) "Following" else "Follow",
-                                                color = if (isFollowed) StudioLightColors.Navy else Color.White,
-                                                fontWeight = FontWeight.SemiBold,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
                                         }
                                     }
                                 }
+                            }
+
+                            // 3. Continue Listening Horizontal Glass Cards with progress bar & %
+                            if (continueEpisodes.isNotEmpty()) {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Continue Listening",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = LiquidColors.TextPrimary
+                                            )
+                                            Text(
+                                                text = "See All",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = accent,
+                                                modifier = Modifier.clickable { activeTab = PodcastDockTab.FOLLOWING }
+                                            )
+                                        }
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            items(continueEpisodes.take(8), key = { it.first.id }) { (episode, showTitle) ->
+                                                val savedPos = sessionStore.getEpisodeProgress(episode.id)
+                                                val frac = if (episode.durationMs > 0L) {
+                                                    (savedPos.toFloat() / episode.durationMs.toFloat()).coerceIn(0f, 1f)
+                                                } else 0f
+                                                ContinueListeningGlassCard(
+                                                    episode = episode,
+                                                    showTitle = showTitle,
+                                                    progressFraction = frac,
+                                                    isDownloaded = episode.id in downloadedIds,
+                                                    accent = accent,
+                                                    onToggleDownload = { toggleDownload(episode) },
+                                                    onClick = {
+                                                        activeEpisode = episode to showTitle
+                                                        onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
+                                                        showPodcastPlayer = true
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Recommended / Search Results Podcasts
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (searchQuery.isNotBlank()) "Search Results" else "Recommended Podcasts",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary
+                                )
+                                if (directoryLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = accent
+                                    )
+                                }
+                            }
+                        }
+
+                        if (directoryShows.isEmpty() && !directoryLoading) {
+                            item {
+                                GlassEmptyNotice(
+                                    title = "No shows found for \"$searchQuery\"",
+                                    subtitle = "Try another keyword or tap + in the top bar to add a direct RSS URL."
+                                )
+                            }
+                        } else {
+                            items(directoryShows, key = { it.id }) { item ->
+                                val isFollowed = feedUrls.any { it.equals(item.feedUrl, ignoreCase = true) }
+                                DirectoryShowGlassCard(
+                                    item = item,
+                                    isFollowed = isFollowed,
+                                    isOpening = openingShowFeedUrl == item.feedUrl,
+                                    accent = accent,
+                                    onAccent = onAccent,
+                                    onOpen = { openDirectoryShow(item) },
+                                    onToggleFollow = {
+                                        if (isFollowed) sessionStore.removePodcastFeed(item.feedUrl)
+                                        else sessionStore.addPodcastFeed(item.feedUrl)
+                                        feedUrls = sessionStore.getSavedPodcastFeeds()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    PodcastDockTab.FOLLOWING -> {
+                        item {
+                            Text(
+                                text = "Following (${feeds.size})",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        if (loading) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = accent)
+                                }
+                            }
+                        } else if (feeds.isEmpty()) {
+                            item {
+                                GlassEmptyNotice(
+                                    title = "No followed shows yet",
+                                    subtitle = "Tap Follow on any show in Discover to keep its latest episodes here."
+                                )
+                            }
+                        } else {
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(feeds, key = { it.show.id }) { feed ->
+                                        Box(
+                                            modifier = Modifier
+                                                .width(142.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(glassCardColor())
+                                                .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+                                                .clickable { selectedFeed = feed }
+                                                .padding(10.dp)
+                                        ) {
+                                            Column {
+                                                PodcastArtwork(feed.show.artworkUrl, 122.dp, 16.dp)
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    text = feed.show.title,
+                                                    color = LiquidColors.TextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${feed.episodes.size} episodes",
+                                                    color = LiquidColors.TextSecondary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (continueEpisodes.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Latest Episodes",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                }
+                                items(continueEpisodes, key = { "fol_${it.first.id}" }) { (episode, showTitle) ->
+                                    val savedPos = sessionStore.getEpisodeProgress(episode.id)
+                                    EpisodeCard(
+                                        episode = episode,
+                                        showTitle = showTitle,
+                                        savedPosMs = savedPos,
+                                        isPlayingThis = currentMediaId == "podcast:${episode.id}" && playing,
+                                        isDownloaded = episode.id in downloadedIds,
+                                        isDownloading = episode.id in downloadingIds,
+                                        onToggleDownload = { toggleDownload(episode) },
+                                        onClick = {
+                                            activeEpisode = episode to showTitle
+                                            onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
+                                            showPodcastPlayer = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    PodcastDockTab.DOWNLOADS -> {
+                        item {
+                            Text(
+                                text = "Offline Episodes (${offlineEpisodes.size})",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        if (offlineEpisodes.isEmpty()) {
+                            item {
+                                GlassEmptyNotice(
+                                    title = "No downloaded episodes",
+                                    subtitle = "Tap the download icon on any episode to listen completely offline."
+                                )
+                            }
+                        } else {
+                            items(offlineEpisodes, key = { "dl_${it.first.id}" }) { (episode, showTitle) ->
+                                val savedPos = sessionStore.getEpisodeProgress(episode.id)
+                                EpisodeCard(
+                                    episode = episode,
+                                    showTitle = showTitle,
+                                    savedPosMs = savedPos,
+                                    isPlayingThis = currentMediaId == "podcast:${episode.id}" && playing,
+                                    isDownloaded = true,
+                                    isDownloading = false,
+                                    onToggleDownload = { toggleDownload(episode) },
+                                    onClick = {
+                                        activeEpisode = episode to showTitle
+                                        onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
+                                        showPodcastPlayer = true
+                                    }
+                                )
                             }
                         }
                     }
                 }
             }
-        }
 
-        if (!showPodcastPlayer && activeEpisode != null) {
-            val (ep, showTitle) = activeEpisode!!
-            Surface(
+            // Floating Transparent Liquid Glass Top Bar (content scrolls smoothly underneath)
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .clickable { showPodcastPlayer = true },
-                shape = RoundedCornerShape(24.dp),
-                color = StudioLightColors.Navy,
-                shadowElevation = 6.dp
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                LiquidColors.Background.copy(alpha = 0.72f),
+                                LiquidColors.Background.copy(alpha = 0.28f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PodcastArtwork(ep.artworkUrl, 44.dp, 12.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(
-                            text = ep.title,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    StudioModeToggle(
+                        isPodcastMode = true,
+                        onSelectMusic = onSwitchToMusic,
+                        onSelectPodcast = {},
+                        accentColor = accent
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiquidGlassIconCircle(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search podcasts",
+                            tint = if (searchExpanded) accent else LiquidColors.TextPrimary,
+                            onClick = {
+                                activeTab = PodcastDockTab.DISCOVER
+                                searchExpanded = !searchExpanded
+                                if (!searchExpanded) searchQuery = ""
+                            }
                         )
-                        Text(
-                            text = showTitle,
-                            color = Color.White.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1
+                        LiquidGlassIconCircle(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "Add RSS feed",
+                            tint = accent,
+                            onClick = { showAddFeedDialog = true }
                         )
                     }
-                    IconButton(onClick = onPlayPause) {
-                        Icon(
-                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Play or pause",
-                            tint = StudioLightColors.Amber
+                }
+            }
+
+            // Floating Transparent Liquid Glass Bottom Dock + Mini Player (scrolling layer flows right underneath!)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                LiquidColors.Background.copy(alpha = 0.24f),
+                                LiquidColors.Background.copy(alpha = 0.62f)
+                            )
                         )
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (activeEpisode != null) {
+                    val (ep, showTitle) = activeEpisode!!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(glassDockColor())
+                            .background(glassSpecularHighlight())
+                            .border(0.9.dp, glassBorderColor(), RoundedCornerShape(24.dp))
+                            .clickable { showPodcastPlayer = true }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PodcastArtwork(ep.artworkUrl, 42.dp, 12.dp)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(
+                                    text = ep.title,
+                                    color = LiquidColors.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = showTitle,
+                                    color = LiquidColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                                    .clickable(onClick = onPlayPause),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play or pause",
+                                    tint = onAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Transparent Liquid Glass Bottom Dock
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(glassDockColor())
+                        .background(glassSpecularHighlight())
+                        .border(0.9.dp, glassBorderColor(), RoundedCornerShape(28.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PodcastDockTab.entries.forEach { tab ->
+                            val selected = tab == activeTab
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable { activeTab = tab }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) accent else LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -715,7 +928,7 @@ fun PodcastStudioScreen(
                     )
                     if (!errorMessage.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        Text(errorMessage!!, color = Color(0xFFD32F2F), style = MaterialTheme.typography.bodySmall)
+                        Text(errorMessage!!, color = Color(0xFFEF4444), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -750,23 +963,342 @@ fun PodcastStudioScreen(
 }
 
 @Composable
+private fun LiquidGlassIconCircle(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(glassDockColor())
+            .background(glassSpecularHighlight())
+            .border(0.9.dp, glassBorderColor(), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun FeaturedPodcastHeroBanner(
+    kicker: String,
+    headline: String,
+    subtitle: String,
+    artworkUrl: String?,
+    accent: Color,
+    isOpening: Boolean,
+    onPlayNow: () -> Unit
+) {
+    val bannerBrush = Brush.linearGradient(
+        colors = listOf(
+            accent.copy(alpha = 0.88f),
+            Color(0xFF4F46E5).copy(alpha = 0.86f),
+            Color(0xFF0E7490).copy(alpha = 0.82f)
+        )
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(bannerBrush)
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(28.dp))
+            .clickable(onClick = onPlayNow)
+            .padding(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = kicker,
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFFD9F99D)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isOpening) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF0F172A)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color(0xFF0F172A),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = "Play Now",
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(contentAlignment = Alignment.Center) {
+                PodcastArtwork(artworkUrl, 96.dp, 22.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueListeningGlassCard(
+    episode: PodcastEpisode,
+    showTitle: String,
+    progressFraction: Float,
+    isDownloaded: Boolean,
+    accent: Color,
+    onToggleDownload: () -> Unit,
+    onClick: () -> Unit
+) {
+    val pct = (progressFraction * 100f).toInt().coerceIn(0, 100)
+    Box(
+        modifier = Modifier
+            .width(278.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(glassCardColor())
+            .background(glassSpecularHighlight())
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PodcastArtwork(episode.artworkUrl, 68.dp, 16.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = episode.title,
+                    color = LiquidColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = showTitle,
+                    color = LiquidColors.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(LiquidColors.TextSecondary.copy(alpha = 0.22f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressFraction.coerceAtLeast(0.06f))
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(accent)
+                        )
+                    }
+                    Text(
+                        text = "$pct%",
+                        color = LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Icon(
+                        imageVector = if (isDownloaded) Icons.Rounded.OfflinePin else Icons.Rounded.Download,
+                        contentDescription = "Download",
+                        tint = if (isDownloaded) accent else LiquidColors.TextSecondary,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable(onClick = onToggleDownload)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryShowGlassCard(
+    item: PodcastDirectoryItem,
+    isFollowed: Boolean,
+    isOpening: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onOpen: () -> Unit,
+    onToggleFollow: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(glassCardColor())
+            .background(glassSpecularHighlight())
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PodcastArtwork(item.artworkUrl, 64.dp, 16.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    color = LiquidColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item.author,
+                    color = LiquidColors.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (item.episodeCount > 0) "${item.genre} · ${item.episodeCount} episodes" else item.genre,
+                    color = accent,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isOpening) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = accent
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.clickable(onClick = onToggleFollow),
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isFollowed) accent.copy(alpha = 0.20f) else accent,
+                    border = if (isFollowed) BorderStroke(0.8.dp, accent.copy(alpha = 0.5f)) else null
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isFollowed) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isFollowed) "Following" else "Follow",
+                            color = if (isFollowed) LiquidColors.TextPrimary else onAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassEmptyNotice(title: String, subtitle: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(glassCardColor())
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
 fun StudioModeToggle(
     isPodcastMode: Boolean,
     onSelectMusic: () -> Unit,
     onSelectPodcast: () -> Unit,
     modifier: Modifier = Modifier,
-    accentColor: Color = com.prathyushin.musicgallery.ui.LiquidColors.Accent
+    accentColor: Color = LiquidColors.Accent
 ) {
-    val isLight = isPodcastMode || com.prathyushin.musicgallery.ui.LiquidColors.isLightMode
-    val containerBg = if (isLight) Color(0xE8FFFFFF) else Color(0xCC101820)
-    val borderCol = if (isLight) Color(0x220F172A) else Color(0x26FFFFFF)
-    val onAccent = com.prathyushin.musicgallery.ui.LiquidColors.contentOnAccent(accentColor)
+    val isLight = LiquidColors.isLightMode
+    val containerBg = if (isLight) Color(0xC8FFFFFF) else Color(0x990A1624)
+    val borderCol = if (isLight) Color(0x280F172A) else Color(0x2EFFFFFF)
+    val onAccent = LiquidColors.contentOnAccent(accentColor)
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
             .background(containerBg)
-            .border(1.dp, borderCol, RoundedCornerShape(24.dp))
+            .border(0.9.dp, borderCol, RoundedCornerShape(24.dp))
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -779,20 +1311,20 @@ fun StudioModeToggle(
         ) {
             Text(
                 text = "Music",
-                color = if (!isPodcastMode) onAccent else StudioLightColors.InkSecondary,
+                color = if (!isPodcastMode) onAccent else LiquidColors.TextSecondary,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (isPodcastMode) StudioLightColors.Navy else Color.Transparent)
+                .background(if (isPodcastMode) accentColor else Color.Transparent)
                 .clickable(onClick = onSelectPodcast)
                 .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Text(
                 text = "Podcasts",
-                color = if (isPodcastMode) Color.White else com.prathyushin.musicgallery.ui.LiquidColors.TextSecondary,
+                color = if (isPodcastMode) onAccent else LiquidColors.TextSecondary,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
@@ -802,81 +1334,119 @@ fun StudioModeToggle(
 @Composable
 private fun PodcastShowDetail(
     feed: PodcastFeed,
+    isFollowed: Boolean,
     sessionStore: SessionStore,
     currentMediaId: String?,
     downloadedIds: Set<String>,
     downloadingIds: Set<String>,
     onBack: () -> Unit,
-    onRemoveFeed: () -> Unit,
+    onToggleFollow: () -> Unit,
     onToggleDownload: (PodcastEpisode) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 110.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = StudioLightColors.Ink)
-                }
-                IconButton(onClick = onRemoveFeed) {
-                    Icon(Icons.Rounded.DeleteOutline, "Unsubscribe", tint = StudioLightColors.InkSecondary)
+    val accent = LiquidColors.Accent
+    val onAccent = LiquidColors.contentOnAccent(accent)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 112.dp, bottom = 120.dp)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    PodcastArtwork(feed.show.artworkUrl, 176.dp, 28.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = feed.show.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (feed.show.author.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = feed.show.author,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
-        }
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                PodcastArtwork(feed.show.artworkUrl, 176.dp, 28.dp)
-                Spacer(Modifier.height(14.dp))
+            item {
                 Text(
-                    text = feed.show.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = StudioLightColors.Ink,
-                    textAlign = TextAlign.Center
+                    text = "Episodes (${feed.episodes.size})",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
                 )
-                if (feed.show.author.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+            }
+            items(feed.episodes, key = { it.id }) { episode ->
+                val savedPos = sessionStore.getEpisodeProgress(episode.id)
+                EpisodeCard(
+                    episode = episode,
+                    showTitle = feed.show.title,
+                    savedPosMs = savedPos,
+                    isPlayingThis = currentMediaId == "podcast:${episode.id}",
+                    isDownloaded = episode.id in downloadedIds,
+                    isDownloading = episode.id in downloadingIds,
+                    onToggleDownload = { onToggleDownload(episode) },
+                    onClick = { onPlayEpisode(episode) }
+                )
+            }
+        }
+
+        // Floating Liquid Glass Top Bar on Show Detail
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(LiquidColors.Background.copy(alpha = 0.75f), Color.Transparent)
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LiquidGlassIconCircle(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                tint = LiquidColors.TextPrimary,
+                onClick = onBack
+            )
+            Surface(
+                modifier = Modifier.clickable(onClick = onToggleFollow),
+                shape = RoundedCornerShape(20.dp),
+                color = if (isFollowed) glassDockColor() else accent,
+                border = BorderStroke(0.9.dp, if (isFollowed) glassBorderColor() else Color.Transparent)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFollowed) Icons.Rounded.DeleteOutline else Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = if (isFollowed) LiquidColors.TextPrimary else onAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
-                        text = feed.show.author,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudioLightColors.Amber,
-                        fontWeight = FontWeight.SemiBold
+                        text = if (isFollowed) "Unfollow" else "Follow",
+                        color = if (isFollowed) LiquidColors.TextPrimary else onAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium
                     )
                 }
             }
-        }
-        item {
-            Text(
-                text = "Episodes (${feed.episodes.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = StudioLightColors.Ink
-            )
-        }
-        items(feed.episodes, key = { it.id }) { episode ->
-            val savedPos = sessionStore.getEpisodeProgress(episode.id)
-            EpisodeCard(
-                episode = episode,
-                showTitle = feed.show.title,
-                savedPosMs = savedPos,
-                isPlayingThis = currentMediaId == "podcast:${episode.id}",
-                isDownloaded = episode.id in downloadedIds,
-                isDownloading = episode.id in downloadingIds,
-                onToggleDownload = { onToggleDownload(episode) },
-                onClick = { onPlayEpisode(episode) }
-            )
         }
     }
 }
@@ -892,21 +1462,28 @@ private fun EpisodeCard(
     onToggleDownload: () -> Unit,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
-        color = StudioLightColors.Card,
-        shadowElevation = 1.dp
+    val accent = LiquidColors.Accent
+    val onAccent = LiquidColors.contentOnAccent(accent)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(glassCardColor())
+            .background(glassSpecularHighlight())
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PodcastArtwork(episode.artworkUrl, 58.dp, 14.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(
                     text = episode.title,
-                    color = StudioLightColors.Ink,
+                    color = LiquidColors.TextPrimary,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -920,7 +1497,7 @@ private fun EpisodeCard(
                 }
                 Text(
                     text = meta,
-                    color = StudioLightColors.InkSecondary,
+                    color = LiquidColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -934,18 +1511,18 @@ private fun EpisodeCard(
                     isDownloading -> CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = StudioLightColors.Navy
+                        color = accent
                     )
                     isDownloaded -> Icon(
                         imageVector = Icons.Rounded.OfflinePin,
-                        contentDescription = "Downloaded offline (tap to remove)",
-                        tint = StudioLightColors.Navy,
+                        contentDescription = "Downloaded offline",
+                        tint = accent,
                         modifier = Modifier.size(20.dp)
                     )
                     else -> Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Download episode",
-                        tint = StudioLightColors.InkSecondary,
+                        tint = LiquidColors.TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -955,13 +1532,13 @@ private fun EpisodeCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (isPlayingThis) StudioLightColors.Navy else StudioLightColors.Amber),
+                    .background(accent),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPlayingThis) Icons.Rounded.Headphones else Icons.Rounded.PlayArrow,
                     contentDescription = "Play episode",
-                    tint = Color.White,
+                    tint = onAccent,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -977,168 +1554,259 @@ private fun PodcastEditorialPlayer(
     positionMs: Long,
     durationMs: Long,
     playbackSpeed: Float,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    onToggleDownload: () -> Unit,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onChangeSpeed: (Float) -> Unit
 ) {
-    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
-    val effectiveDuration = durationMs.coerceAtLeast(1L)
-    val progress = (positionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+    val accent = LiquidColors.Accent
+    val onAccent = LiquidColors.contentOnAccent(accent)
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val fraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(StudioLightColors.AmberSoft, StudioLightColors.Canvas, StudioLightColors.Card)
-                )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp)
+                .padding(top = 64.dp, bottom = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Large Square Hero Artwork (reference player layout)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(30.dp))
+                    .border(1.dp, glassBorderColor(), RoundedCornerShape(30.dp))
+            ) {
+                PodcastArtwork(episode.artworkUrl, 320.dp, 30.dp, fillMax = true)
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                text = episode.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = showTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LiquidColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            // Interactive Waveform Scrubber
+            PodcastWaveformScrubber(
+                seed = episode.id.hashCode(),
+                progress = fraction,
+                accent = accent,
+                onSeekFraction = { frac -> onSeekTo((safeDuration * frac).toLong()) }
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatDuration(positionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextSecondary
+                )
+                Text(
+                    text = formatDuration(durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Transport Controls (Speed · -10s · Large Accent Play/Pause · +10s · Download)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.clickable {
+                        val nextIdx = (speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f } + 1) % speeds.size
+                        onChangeSpeed(speeds[nextIdx])
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = glassCardColor(),
+                    border = BorderStroke(0.8.dp, glassBorderColor())
+                ) {
+                    Text(
+                        text = "${playbackSpeed}x",
+                        color = LiquidColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+
+                IconButton(onClick = { onSeekBy(-10_000L) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Replay10,
+                        contentDescription = "Rewind 10 seconds",
+                        tint = LiquidColors.TextPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable(onClick = onPlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play or pause",
+                        tint = onAccent,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                IconButton(onClick = { onSeekBy(10_000L) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Forward10,
+                        contentDescription = "Forward 10 seconds",
+                        tint = LiquidColors.TextPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                IconButton(onClick = onToggleDownload) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent)
+                    } else {
+                        Icon(
+                            imageVector = if (isDownloaded) Icons.Rounded.OfflinePin else Icons.Rounded.Download,
+                            contentDescription = "Download episode",
+                            tint = if (isDownloaded) accent else LiquidColors.TextPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            // About Episode Glass Card
+            if (episode.description.isNotBlank()) {
+                Spacer(Modifier.height(26.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(glassCardColor())
+                        .background(glassSpecularHighlight())
+                        .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
+                        .padding(18.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "About Episode",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        val cleanDesc = remember(episode.description) {
+                            episode.description.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+                        }
+                        Text(
+                            text = cleanDesc,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating Liquid Glass Top Bar on Player
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "Close podcast player", tint = StudioLightColors.Ink)
-            }
-            Text(
-                text = "EPISODE",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                color = StudioLightColors.InkSecondary
+            LiquidGlassIconCircle(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Close player",
+                tint = LiquidColors.TextPrimary,
+                onClick = onClose
             )
-            Surface(
-                modifier = Modifier.clickable {
-                    val nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.size
-                    onChangeSpeed(speeds[nextIdx])
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = StudioLightColors.CardMuted
-            ) {
-                Text(
-                    text = "${playbackSpeed}x",
-                    color = StudioLightColors.Navy,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        Box(
-            modifier = Modifier
-                .size(240.dp)
-                .clip(CircleShape)
-                .border(8.dp, StudioLightColors.Amber.copy(alpha = 0.22f), CircleShape)
-                .padding(10.dp)
-        ) {
-            PodcastArtwork(episode.artworkUrl, 220.dp, 110.dp, Modifier.fillMaxSize())
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        Text(
-            text = episode.title,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = StudioLightColors.Ink,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = showTitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = StudioLightColors.InkSecondary
-        )
-
-        Spacer(Modifier.height(28.dp))
-
-        EditorialWaveform(
-            seedKey = episode.id.hashCode(),
-            progress = progress,
-            onSeekFraction = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
-            modifier = Modifier.fillMaxWidth().height(48.dp)
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(formatDuration(positionMs), color = StudioLightColors.InkSecondary, style = MaterialTheme.typography.labelSmall)
-            Text(formatDuration(effectiveDuration), color = StudioLightColors.InkSecondary, style = MaterialTheme.typography.labelSmall)
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { onSeekBy(-10_000L) }, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.Rounded.Replay10, "Back 10s", tint = StudioLightColors.Navy, modifier = Modifier.size(30.dp))
-            }
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(StudioLightColors.Amber)
-                    .clickable(onClick = onPlayPause),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play or pause",
-                    tint = Color.White,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
-            IconButton(onClick = { onSeekBy(10_000L) }, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.Rounded.Forward10, "Forward 10s", tint = StudioLightColors.Navy, modifier = Modifier.size(30.dp))
-            }
+            Text(
+                text = "Podcast Player",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary
+            )
+            Spacer(Modifier.size(42.dp))
         }
     }
 }
 
 @Composable
-private fun EditorialWaveform(
-    seedKey: Int,
+private fun PodcastWaveformScrubber(
+    seed: Int,
     progress: Float,
-    onSeekFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    accent: Color,
+    onSeekFraction: (Float) -> Unit
 ) {
-    val barCount = 42
-    val bars = remember(seedKey) {
-        List(barCount) { i ->
-            val wave = (sin(i * 0.52 + (seedKey % 5)) * 0.4 + 0.55).toFloat()
-            wave.coerceIn(0.2f, 1f)
+    val barCount = 46
+    val bars = remember(seed) {
+        List(barCount) { idx ->
+            val raw = 0.25f + 0.75f * kotlin.math.abs(sin(idx * 0.62 + seed * 0.13)).toFloat()
+            raw.coerceIn(0.22f, 1f)
         }
     }
+    val inactiveColor = LiquidColors.TextSecondary.copy(alpha = 0.28f)
+
     Canvas(
-        modifier = modifier.pointerInput(seedKey) {
-            detectTapGestures { offset ->
-                onSeekFraction((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeekFraction(frac)
+                }
             }
-        }
     ) {
-        val gap = 4.dp.toPx()
-        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
-        val centerY = size.height / 2f
+        val gap = size.width / barCount
+        val barWidth = (gap * 0.56f).coerceAtLeast(3f)
         bars.forEachIndexed { idx, amp ->
-            val played = (idx.toFloat() / barCount.toFloat()) <= progress
+            val x = idx * gap + (gap - barWidth) / 2f
             val h = (size.height * amp).coerceAtLeast(6f)
+            val y = (size.height - h) / 2f
+            val played = (idx.toFloat() / barCount.toFloat()) <= progress
             drawRoundRect(
-                color = if (played) StudioLightColors.Amber else StudioLightColors.Navy.copy(alpha = 0.20f),
-                topLeft = Offset(idx * (barWidth + gap), centerY - h / 2f),
+                color = if (played) accent else inactiveColor,
+                topLeft = Offset(x, y),
                 size = Size(barWidth, h),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
@@ -1149,30 +1817,39 @@ private fun EditorialWaveform(
 @Composable
 private fun PodcastArtwork(
     url: String?,
-    size: androidx.compose.ui.unit.Dp,
-    cornerRadius: androidx.compose.ui.unit.Dp,
-    modifier: Modifier = Modifier
+    size: Dp,
+    cornerRadius: Dp,
+    fillMax: Boolean = false
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(StudioLightColors.AmberSoft),
-        contentAlignment = Alignment.Center
-    ) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
+    val shape = RoundedCornerShape(cornerRadius)
+    val accent = LiquidColors.Accent
+    val mod = if (fillMax) {
+        Modifier.fillMaxSize().clip(shape)
+    } else {
+        Modifier.size(size).clip(shape)
+    }
+
+    if (!url.isNullOrBlank()) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = mod.background(accent.copy(alpha = 0.16f))
+        )
+    } else {
+        Box(
+            modifier = mod.background(
+                Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.32f), Color(0xFF64DBE8).copy(alpha = 0.22f))
+                )
+            ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Podcasts,
                 contentDescription = null,
-                tint = StudioLightColors.Amber,
-                modifier = Modifier.size((size / 2.6f).coerceAtLeast(20.dp))
+                tint = accent,
+                modifier = Modifier.size(if (fillMax) 64.dp else (size * 0.42f))
             )
         }
     }

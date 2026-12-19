@@ -28,7 +28,12 @@
     <a href="#build-from-source">Build from Source</a>
   </p>
 
-  <p><em>Pre-Christmas Release Incoming — *Date 22/12/2026* Built natively in Kotlin & Jetpack Compose.</em></p>
+  <p>
+    <a href="https://github.com/prathyushin/MusicGallery/releases">
+      <img alt="Music Gallery Launch Countdown — 22 Dec 2026 10:00 AM IST" src="assets/launch-countdown.svg" width="760" />
+    </a>
+  </p>
+  <p><em>Pre-Christmas Launch — <strong>22 December 2026 · 10:00 AM IST</strong> · Built natively in Kotlin &amp; Jetpack Compose.</em></p>
 </div>
 
 ---
