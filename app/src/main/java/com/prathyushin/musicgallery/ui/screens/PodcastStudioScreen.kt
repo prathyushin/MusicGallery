@@ -37,7 +37,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -74,7 +77,11 @@ import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.podcast.PodcastFeed
+import com.prathyushin.musicgallery.podcast.PodcastCategory
+import com.prathyushin.musicgallery.podcast.PodcastDirectoryItem
+import com.prathyushin.musicgallery.podcast.PodcastDirectoryService
 import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
+import kotlinx.coroutines.delay
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.launch
 import kotlin.math.sin
@@ -137,6 +144,28 @@ fun PodcastStudioScreen(
     var selectedFeed by remember { mutableStateOf<PodcastFeed?>(null) }
     var activeEpisode by remember { mutableStateOf<Pair<PodcastEpisode, String>?>(null) }
     var showPodcastPlayer by remember { mutableStateOf(false) }
+
+    // Live Podcast Directory & Search state (zero-setup discovery)
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(PodcastCategory.TRENDING) }
+    var directoryShows by remember { mutableStateOf<List<PodcastDirectoryItem>>(PodcastDirectoryService.curatedStarterShows) }
+    var directoryLoading by remember { mutableStateOf(true) }
+    var openingShowFeedUrl by remember { mutableStateOf<String?>(null) }
+    var directoryError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedCategory, searchQuery) {
+        directoryLoading = true
+        directoryError = null
+        val q = searchQuery.trim()
+        if (q.isNotEmpty()) {
+            delay(350L)
+            val results = PodcastDirectoryService.searchPodcasts(q, limit = 24)
+            directoryShows = results
+        } else {
+            directoryShows = PodcastDirectoryService.browseCategory(selectedCategory, limit = 20)
+        }
+        directoryLoading = false
+    }
 
     LaunchedEffect(feedUrls) {
         if (feedUrls.isEmpty()) {
@@ -267,62 +296,87 @@ fun PodcastStudioScreen(
                     }
                 }
 
-                if (feeds.isEmpty() && !loading) {
-                    item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(28.dp),
-                            color = StudioLightColors.Card,
-                            shadowElevation = 2.dp
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                        .background(StudioLightColors.AmberSoft),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                // Instant Search Bar for millions of public podcasts
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(22.dp),
+                        placeholder = {
+                            Text(
+                                text = "Search podcasts, hosts, or topics...",
+                                color = StudioLightColors.InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search podcasts",
+                                tint = StudioLightColors.InkSecondary
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
                                     Icon(
-                                        imageVector = Icons.Rounded.RssFeed,
-                                        contentDescription = null,
-                                        tint = StudioLightColors.Amber,
-                                        modifier = Modifier.size(32.dp)
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear search",
+                                        tint = StudioLightColors.InkSecondary
                                     )
                                 }
-                                Spacer(Modifier.height(14.dp))
-                                Text(
-                                    text = "RSS-First Podcast Studio",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = StudioLightColors.Ink
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Add any podcast RSS feed URL to subscribe, browse episodes, and resume where you left off.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = StudioLightColors.InkSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(18.dp))
+                            }
+                        }
+                    )
+                }
+
+                // Category filter chips when browsing
+                if (searchQuery.isBlank()) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(PodcastCategory.entries, key = { it.name }) { category ->
+                                val selected = category == selectedCategory
                                 Surface(
-                                    modifier = Modifier.clickable { showAddFeedDialog = true },
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = StudioLightColors.Navy
+                                    modifier = Modifier.clickable { selectedCategory = category },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (selected) StudioLightColors.Navy else StudioLightColors.Card,
+                                    border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, StudioLightColors.Border)
                                 ) {
                                     Text(
-                                        text = "Add RSS Feed",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                                        text = category.label,
+                                        color = if (selected) Color.White else StudioLightColors.Ink,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                                     )
                                 }
                             }
                         }
                     }
-                } else if (feeds.isNotEmpty()) {
+                }
+
+                if (directoryError != null) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = StudioLightColors.AmberSoft
+                        ) {
+                            Text(
+                                text = directoryError!!,
+                                color = StudioLightColors.Navy,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Subscribed Shows & Latest Episodes (when user follows shows and isn't actively searching)
+                if (feeds.isNotEmpty() && searchQuery.isBlank()) {
                     item {
                         val featured = feeds.first()
                         Surface(
@@ -431,6 +485,167 @@ fun PodcastStudioScreen(
                                     showPodcastPlayer = true
                                 }
                             )
+                        }
+                    }
+                }
+
+                // Live Discover / Search Results section (always populated — never an empty screen!)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (searchQuery.isNotBlank()) "Search Results" else "${selectedCategory.label} Shows",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = StudioLightColors.Ink
+                        )
+                        if (directoryLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = StudioLightColors.Amber
+                            )
+                        }
+                    }
+                }
+
+                if (directoryShows.isEmpty() && !directoryLoading) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(22.dp),
+                            color = StudioLightColors.Card
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No shows found for \"$searchQuery\"",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = StudioLightColors.Ink
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Try another keyword or tap + to add an RSS feed URL directly.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StudioLightColors.InkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(directoryShows, key = { it.id }) { item ->
+                        val isFollowed = feedUrls.any { it.equals(item.feedUrl, ignoreCase = true) }
+                        val isOpening = openingShowFeedUrl == item.feedUrl
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = openingShowFeedUrl == null) {
+                                    openingShowFeedUrl = item.feedUrl
+                                    directoryError = null
+                                    scope.launch {
+                                        val loaded = repository.load(item.feedUrl)
+                                        openingShowFeedUrl = null
+                                        loaded.onSuccess { feed ->
+                                            val patchedShow = if (feed.show.artworkUrl.isNullOrBlank() && !item.artworkUrl.isNullOrBlank()) {
+                                                feed.show.copy(artworkUrl = item.artworkUrl)
+                                            } else {
+                                                feed.show
+                                            }
+                                            selectedFeed = feed.copy(show = patchedShow)
+                                        }.onFailure {
+                                            directoryError = "Couldn't open \"${item.title}\" right now. Please try another show."
+                                        }
+                                    }
+                                },
+                            shape = RoundedCornerShape(22.dp),
+                            color = StudioLightColors.Card,
+                            shadowElevation = 1.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PodcastArtwork(item.artworkUrl, 64.dp, 16.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        color = StudioLightColors.Ink,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = item.author,
+                                        color = StudioLightColors.InkSecondary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = if (item.episodeCount > 0) "${item.genre} · ${item.episodeCount} episodes" else item.genre,
+                                        color = StudioLightColors.Amber,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isOpening) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                        color = StudioLightColors.Amber
+                                    )
+                                } else {
+                                    Surface(
+                                        modifier = Modifier.clickable {
+                                            if (isFollowed) {
+                                                sessionStore.removePodcastFeed(item.feedUrl)
+                                            } else {
+                                                sessionStore.addPodcastFeed(item.feedUrl)
+                                            }
+                                            feedUrls = sessionStore.getSavedPodcastFeeds()
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (isFollowed) StudioLightColors.AmberSoft else StudioLightColors.Navy
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (isFollowed) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = StudioLightColors.Navy,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (isFollowed) "Following" else "Follow",
+                                                color = if (isFollowed) StudioLightColors.Navy else Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

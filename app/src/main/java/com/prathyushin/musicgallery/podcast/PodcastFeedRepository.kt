@@ -163,8 +163,13 @@ class PodcastFeedRepository {
                         val value = parser.nextText().trim()
                         if (!inItem && inChannel) channelAuthor = value
                     }
-                    "image" -> if (!inItem) {
-                        channelImage = parser.getAttributeValue(null, "href")
+                    "image", "itunes:image" -> if (!inItem) {
+                        val href = parser.getAttributeValue(null, "href")
+                        if (!href.isNullOrBlank()) channelImage = href
+                    }
+                    "url" -> if (!inItem && inChannel && channelImage.isNullOrBlank()) {
+                        val candidate = parser.nextText().trim()
+                        if (candidate.startsWith("http")) channelImage = candidate
                     }
                     "enclosure" -> if (inItem) {
                         currentAudio = parser.getAttributeValue(null, "url")
