@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.podcast
 import android.content.Context
 import android.net.Uri
 import android.util.Xml
+import com.prathyushin.musicgallery.data.DownloadSecurityGuard
 import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.PodcastShow
@@ -63,33 +64,50 @@ class PodcastFeedRepository {
     suspend fun downloadEpisode(context: Context, episode: PodcastEpisode): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = episode.audioUrl ?: error("Episode has no audio URL")
+                val rawUrl = episode.audioUrl ?: error("Episode has no audio URL")
+                val url = DownloadSecurityGuard.validatePodcastDownloadUrl(rawUrl).getOrThrow()
+                DownloadSecurityGuard.acquireDownloadSlot(context).getOrThrow()
+
                 val dir = podcastsDir(context)
                 val target = File(dir, "${sanitizeId(episode.id)}.mp3")
                 val temp = File(dir, "${sanitizeId(episode.id)}.tmp")
 
-                val connection = InputSanitizer.openSafePublicHttpsConnection(
-                    rawUrl = url,
-                    allowHttpStream = false,
-                    connectTimeoutMs = 15_000,
-                    readTimeoutMs = 60_000,
-                    headers = mapOf("User-Agent" to "MusicGallery/6.1")
-                )
                 try {
-                    if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-                    connection.inputStream.use { input ->
-                        FileOutputStream(temp).use { output ->
-                            InputSanitizer.copyBounded(input, output, maxBytes = 250L * 1024 * 1024)
+                    val connection = InputSanitizer.openSafePublicHttpsConnection(
+                        rawUrl = url,
+                        allowHttpStream = false,
+                        connectTimeoutMs = 15_000,
+                        readTimeoutMs = 60_000,
+                        headers = mapOf("User-Agent" to "MusicGallery/6.1")
+                    )
+                    val bytesWritten: Long = try {
+                        if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
+                        DownloadSecurityGuard.validatePodcastDownloadUrl(connection.url.toString()).getOrThrow()
+                        DownloadSecurityGuard.validateAudioContentType(connection.contentType).getOrThrow()
+                        connection.inputStream.use { input ->
+                            FileOutputStream(temp).use { output ->
+                                DownloadSecurityGuard.copyVerifiedAudioStream(
+                                    input = input,
+                                    output = output,
+                                    maxBytes = DownloadSecurityGuard.MAX_PODCAST_BYTES
+                                )
+                            }
                         }
+                    } finally {
+                        connection.disconnect()
                     }
                     if (target.exists()) target.delete()
                     if (!temp.renameTo(target)) {
                         temp.copyTo(target, overwrite = true)
                         temp.delete()
                     }
+                    DownloadSecurityGuard.recordDownloadSuccess(context, bytesWritten)
                     target
+                } catch (e: Throwable) {
+                    if (temp.exists()) runCatching { temp.delete() }
+                    throw e
                 } finally {
-                    connection.disconnect()
+                    DownloadSecurityGuard.releaseDownloadSlot()
                 }
             }
         }

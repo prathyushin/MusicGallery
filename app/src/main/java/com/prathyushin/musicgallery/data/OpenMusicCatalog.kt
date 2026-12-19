@@ -202,23 +202,49 @@ object OpenMusicCatalog {
 
     suspend fun downloadTrackOffline(context: Context, track: Track): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val streamUrl = track.contentUri?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it, allowHttpStream = false) }
-                ?: error("Not a safe remote open-music stream")
+            val rawStreamUrl = track.contentUri?.trim().orEmpty()
+            val streamUrl = DownloadSecurityGuard.validateMusicDownloadUrl(rawStreamUrl).getOrThrow()
+            if (!DownloadSecurityGuard.isPermittedOpenLicense(track.album)) {
+                throw SecurityException("Blocked: track license does not permit offline download")
+            }
+            DownloadSecurityGuard.acquireDownloadSlot(context).getOrThrow()
+
             val safeTitle = track.title.replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().ifBlank { "OpenMusicTrack" }
             val fileName = "${safeTitle.take(64)}.mp3"
+            val stagingFile = File(context.cacheDir, "mg_dl_${System.currentTimeMillis()}_${abs(fileName.hashCode())}.part")
 
-            val conn = InputSanitizer.openSafePublicHttpsConnection(
-                rawUrl = streamUrl,
-                allowHttpStream = false,
-                connectTimeoutMs = TIMEOUT_MS,
-                readTimeoutMs = 25_000,
-                headers = mapOf("User-Agent" to USER_AGENT)
-            )
             try {
-                if (conn.responseCode !in 200..299) {
-                    error("HTTP ${conn.responseCode} downloading track")
+                val conn = InputSanitizer.openSafePublicHttpsConnection(
+                    rawUrl = streamUrl,
+                    allowHttpStream = false,
+                    connectTimeoutMs = TIMEOUT_MS,
+                    readTimeoutMs = 25_000,
+                    headers = mapOf("User-Agent" to USER_AGENT)
+                )
+                val bytesWritten: Long = try {
+                    if (conn.responseCode !in 200..299) {
+                        error("HTTP ${conn.responseCode} downloading track")
+                    }
+                    // Re-verify final redirected host is still an authorized legal open-catalog host
+                    DownloadSecurityGuard.validateMusicDownloadUrl(conn.url.toString()).getOrThrow()
+                    DownloadSecurityGuard.validateAudioContentType(conn.contentType).getOrThrow()
+
+                    // Stream to private staging file with upfront magic-byte & size cap security scan
+                    stagingFile.outputStream().use { stagingOut ->
+                        conn.inputStream.use { input ->
+                            DownloadSecurityGuard.copyVerifiedAudioStream(
+                                input = input,
+                                output = stagingOut,
+                                maxBytes = DownloadSecurityGuard.MAX_TRACK_BYTES
+                            )
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+
+                // Commit verified audio file atomically into MediaStore / Music/MusicGallery
+                val resultMessage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                         put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
@@ -231,13 +257,18 @@ object OpenMusicCatalog {
                     val resolver = context.contentResolver
                     val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: error("Unable to create MusicGallery download entry")
-                    resolver.openOutputStream(uri)?.use { out ->
-                        conn.inputStream.use { input -> InputSanitizer.copyBounded(input, out, maxBytes = 150L * 1024 * 1024) }
-                    } ?: error("Unable to open output stream")
-                    values.clear()
-                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    "Saved '$fileName' to Music/MusicGallery"
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            stagingFile.inputStream().use { verifiedIn -> verifiedIn.copyTo(out) }
+                        } ?: error("Unable to open output stream")
+                        values.clear()
+                        values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        "Saved '$fileName' to Music/MusicGallery"
+                    } catch (e: Throwable) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw e
+                    }
                 } else {
                     @Suppress("DEPRECATION")
                     val dir = File(
@@ -246,13 +277,15 @@ object OpenMusicCatalog {
                     )
                     if (!dir.exists()) dir.mkdirs()
                     val outFile = File(dir, fileName)
-                    outFile.outputStream().use { out ->
-                        conn.inputStream.use { input -> InputSanitizer.copyBounded(input, out, maxBytes = 150L * 1024 * 1024) }
-                    }
+                    stagingFile.copyTo(outFile, overwrite = true)
                     "Saved '${outFile.name}' to Music/MusicGallery"
                 }
+
+                DownloadSecurityGuard.recordDownloadSuccess(context, bytesWritten)
+                resultMessage
             } finally {
-                conn.disconnect()
+                if (stagingFile.exists()) runCatching { stagingFile.delete() }
+                DownloadSecurityGuard.releaseDownloadSlot()
             }
         }
     }
