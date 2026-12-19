@@ -623,6 +623,8 @@ object JamendoCatalogClient {
                 val title = o.optString("name").trim()
                 val streamUrl = o.optString("audio").trim()
                 if (id.isEmpty() || title.isEmpty() || !InputSanitizer.isSafePublicHttpsUrl(streamUrl)) continue
+                val jamDurMs = o.optLong("duration", 0L) * 1000L
+                if (!LibraryAudioFilter.isValidOnlineTrack(jamDurMs)) continue
                 val dlAllowed = o.optBoolean("audiodownload_allowed", false)
                 add(
                     LegalCatalogTrack(
@@ -941,6 +943,8 @@ object FederatedPodClient {
                 val fileUrl = v.optJSONArray("files")?.optJSONObject(0)?.optString("fileUrl").orEmpty()
                 val stream = hlsUrl.ifBlank { fileUrl }
                 if (stream.isBlank()) continue
+                val ptDurMs = v.optLong("duration", 0L) * 1000L
+                if (!LibraryAudioFilter.isValidOnlineTrack(ptDurMs)) continue
                 val thumb = v.optString("thumbnailPath").let { if (it.startsWith("/")) "$baseUrl$it" else it }
                 add(
                     LegalCatalogTrack(

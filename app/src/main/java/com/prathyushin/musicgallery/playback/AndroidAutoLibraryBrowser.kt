@@ -214,7 +214,7 @@ object AndroidAutoLibraryBrowser {
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
                     val duration = cursor.getLong(durCol)
-                    if (duration < 5_000L) continue
+                    if (duration < com.prathyushin.musicgallery.data.LibraryAudioFilter.MIN_TRACK_DURATION_MS) continue
                     val albumId = cursor.getLong(albumIdCol)
                     val contentUri = ContentUris.withAppendedId(collection, id).toString()
                     val artworkUri = if (albumId > 0L) {

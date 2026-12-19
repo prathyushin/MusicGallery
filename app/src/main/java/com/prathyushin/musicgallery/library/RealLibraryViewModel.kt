@@ -575,7 +575,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun refreshUserData(scanned: List<Track>) {
-        val byId = scanned.associateBy { it.id }
+        val byId = db.getStreamTrackHistory() + scanned.associateBy { it.id }
         _favorites.value = db.getFavoriteIds()
         _playlists.value = db.getPlaylists()
         _weeklyStats.value = db.getWeeklyStats(byId)
@@ -778,7 +778,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             projection += MediaStore.Audio.Media.RELATIVE_PATH
         }
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 5000"
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${com.prathyushin.musicgallery.data.LibraryAudioFilter.MIN_TRACK_DURATION_MS}"
         val result = mutableListOf<Track>()
 
         resolver.query(
@@ -818,6 +818,11 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 val folderName = folderPath.substringAfterLast('/').ifBlank { "Device" }
 
+                val durationMs = cursor.getLong(durationCol)
+                if (!com.prathyushin.musicgallery.data.LibraryAudioFilter.isValidOfflineTrack(durationMs, folderPath, filePath)) {
+                    continue
+                }
+
                 val rawArtist = cursor.getString(artistCol).orEmpty()
                 val artist = if (rawArtist.isBlank() || rawArtist == "<unknown>") "Unknown artist" else rawArtist
                 val rawAlbum = cursor.getString(albumCol).orEmpty()
@@ -828,7 +833,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     title = cursor.getString(titleCol).orEmpty().ifBlank { "Unknown title" },
                     artist = artist,
                     album = album,
-                    durationMs = cursor.getLong(durationCol),
+                    durationMs = durationMs,
                     artworkUri = "content://media/external/audio/albumart/$albumId",
                     contentUri = contentUri,
                     albumId = albumId,

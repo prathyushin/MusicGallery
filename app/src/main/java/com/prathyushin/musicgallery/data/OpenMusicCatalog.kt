@@ -301,6 +301,7 @@ object OpenMusicCatalog {
             val durationSec = parseDurationSeconds(f.optString("length"))
             val durationMs = (durationSec * 1000.0).toLong().coerceAtLeast(0L)
             val streamUrl = "$DOWNLOAD_ENDPOINT/${urlEncodePathSegment(identifier)}/${encodeRelativePath(name)}"
+            if (durationMs in 1L until LibraryAudioFilter.MIN_TRACK_DURATION_MS) continue
             val candidate = ResolvedAudioFile(name, streamUrl, durationMs)
             if (fallback == null) fallback = candidate
 

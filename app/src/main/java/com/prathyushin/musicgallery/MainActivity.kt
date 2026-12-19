@@ -1031,7 +1031,23 @@ fun MusicGalleryApp(
 
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
-        controller.playQueue(list, index)
+        val requested = list[index]
+        val filtered = list.filter { t ->
+            if (com.prathyushin.musicgallery.data.LibraryAudioFilter.isStreamTrack(t.id, t.contentUri)) {
+                com.prathyushin.musicgallery.data.LibraryAudioFilter.isValidOnlineTrack(t.durationMs)
+            } else {
+                t.durationMs >= com.prathyushin.musicgallery.data.LibraryAudioFilter.MIN_TRACK_DURATION_MS
+            }
+        }
+        if (filtered.isEmpty()) return
+        val streamEntries = filtered
+            .filter { com.prathyushin.musicgallery.data.LibraryAudioFilter.isStreamTrack(it.id, it.contentUri) }
+            .associateBy { it.id }
+        if (streamEntries.isNotEmpty()) {
+            streamTracksById = streamTracksById + streamEntries
+        }
+        val targetIndex = filtered.indexOfFirst { it.id == requested.id }.takeIf { it >= 0 } ?: 0
+        controller.playQueue(filtered, targetIndex)
     }
 
     LaunchedEffect(pendingNotifAction, tracks.size, daylistMix) {

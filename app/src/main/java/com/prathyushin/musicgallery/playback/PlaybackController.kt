@@ -121,6 +121,9 @@ class PlaybackController(
             val activeDur = controller?.duration?.takeIf { it > 0L } ?: _durationMs.value
             val now = android.os.SystemClock.elapsedRealtime()
             listeningTracker.onPlaybackStateChanged(activeId, activeDur, isPlaying, now)?.let(onListeningFlushed)
+            if (!isPlaying) {
+                listeningTracker.flush(now)?.let(onListeningFlushed)
+            }
             if (isPlaying) startPositionTicker() else stopPositionTicker()
             syncSnapshot()
         }

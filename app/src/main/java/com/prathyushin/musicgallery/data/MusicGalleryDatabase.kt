@@ -54,6 +54,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         db.execSQL("CREATE INDEX idx_play_events_time ON play_events(played_at)")
         createOverridesTable(db)
         createSongNotesTable(db)
+        createStreamHistoryTable(db)
     }
 
     private fun createOverridesTable(db: SQLiteDatabase) {
@@ -92,6 +93,49 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         if (oldVersion < 3) {
             createSongNotesTable(db)
         }
+        if (oldVersion < 4) {
+            createStreamHistoryTable(db)
+        }
+    }
+
+    private fun createStreamHistoryTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS stream_track_history (
+                track_id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                artwork_uri TEXT,
+                content_uri TEXT,
+                last_played_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    fun getStreamTrackHistory(): Map<Long, Track> {
+        val out = linkedMapOf<Long, Track>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, title, artist, album, duration_ms, artwork_uri, content_uri, last_played_at FROM stream_track_history ORDER BY last_played_at DESC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                out[id] = Track(
+                    id = id,
+                    title = c.getString(1).orEmpty().ifBlank { "Online Track" },
+                    artist = c.getString(2).orEmpty().ifBlank { "Online Radio" },
+                    album = c.getString(3).orEmpty().ifBlank { "Online Stream" },
+                    durationMs = c.getLong(4).coerceAtLeast(0L),
+                    artworkUri = c.getString(5),
+                    contentUri = c.getString(6),
+                    folderName = "Online"
+                )
+            }
+        }
+        return out
     }
 
     data class SongNote(
@@ -297,13 +341,32 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         if (safeListenedMs < com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_LOGGABLE_MS) {
             return
         }
+        val nowMs = System.currentTimeMillis()
         val values = ContentValues().apply {
             put("track_id", track.id)
             put("artist", track.artist)
             put("duration_ms", safeListenedMs)
-            put("played_at", System.currentTimeMillis())
+            put("played_at", nowMs)
         }
         writableDatabase.insert("play_events", null, values)
+        if (LibraryAudioFilter.isStreamTrack(track.id, track.contentUri)) {
+            val streamCv = ContentValues().apply {
+                put("track_id", track.id)
+                put("title", track.title.ifBlank { "Online Track" })
+                put("artist", track.artist.ifBlank { "Online Radio" })
+                put("album", track.album.ifBlank { "Online Stream" })
+                put("duration_ms", track.durationMs.coerceAtLeast(0L))
+                put("artwork_uri", track.artworkUri)
+                put("content_uri", track.contentUri)
+                put("last_played_at", nowMs)
+            }
+            writableDatabase.insertWithOnConflict(
+                "stream_track_history",
+                null,
+                streamCv,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        }
     }
 
     data class PlayEventRow(
@@ -498,7 +561,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
 
     companion object {
         private const val DB_NAME = "musicgallery.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }
