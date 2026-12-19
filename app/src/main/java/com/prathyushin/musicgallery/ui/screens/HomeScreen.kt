@@ -91,6 +91,8 @@ fun HomeScreen(
     mostPlayed: List<Track> = emptyList(),
     recentlyPlayed: List<Track> = emptyList(),
     weatherMix: CuratedMix? = null,
+    liveWeatherTempC: Float? = null,
+    liveWeatherCode: Int? = null,
     habitMix: CuratedMix? = null,
     daylistMix: DaylistMix? = null,
     weeklyDiscoveryDrop: WeeklyDiscoveryDrop? = null,
@@ -350,46 +352,38 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {
-        // Smooth, understated personalized greeting header
+        // Natural time-of-day greeting with compact, subtle weather whisper subtext
         item {
+            val currentHour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+            val timeGreeting = remember(currentHour) { formatTimeOfDayGreeting(currentHour) }
+            val weatherWhisper = remember(liveWeatherCode, liveWeatherTempC, currentHour) {
+                formatWeatherWhisper(liveWeatherCode, liveWeatherTempC, currentHour)
+            }
+            val trimmedName = userName.trim()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
             ) {
-                val cleanGreeting = greeting.substringBefore("·").trim()
-                val trimmedName = userName.trim()
-                Text(
-                    text = cleanGreeting,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = labelAccent.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
+                            append(timeGreeting)
+                        }
                         if (trimmedName.isNotEmpty()) {
                             withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
-                                append("Hey, ")
+                                append(", ")
                             }
                             withStyle(SpanStyle(color = labelAccent)) {
                                 append(trimmedName)
                             }
-                        } else {
-                            withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
-                                append("Good Music Today.")
-                            }
                         }
                     },
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp
+                        letterSpacing = (-0.5).sp
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -399,13 +393,30 @@ fun HomeScreen(
                     text = if (tracks.isEmpty()) {
                         "Scanning audio stored on your device."
                     } else {
-                        "${tracks.size} songs · ${albums.size} albums"
+                        weatherWhisper
                     },
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = "tnum"
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        letterSpacing = 0.1.sp
                     ),
-                    color = LiquidColors.TextSecondary.copy(alpha = 0.72f)
+                    color = LiquidColors.TextSecondary.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (tracks.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${tracks.size} songs · ${albums.size} albums",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = LiquidColors.TextSecondary.copy(alpha = 0.56f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -1419,5 +1430,41 @@ private fun SmartMixCard(
                 )
             }
         }
+    }
+}
+
+internal fun formatTimeOfDayGreeting(hourOfDay: Int): String = when (hourOfDay) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..20 -> "Good evening"
+    else -> "Good night"
+}
+
+internal fun formatWeatherWhisper(
+    weatherCode: Int?,
+    temperatureC: Float?,
+    hourOfDay: Int
+): String {
+    if (weatherCode != null) {
+        when (weatherCode) {
+            95, 96, 99 -> return "Stormy out there, right? Stay in with a cozy mix."
+            63, 65, 81, 82 -> return "Heavy rain outside, right? Warm up with a cozy mix."
+            51, 53, 55, 56, 57, 61, 66, 67, 80 -> return "Raining outside, right? Perfect for a chill vibe."
+            71, 73, 75, 77, 85, 86 -> return "Too cold and snowy out — warm up with a mix?"
+            45, 48 -> return "Misty outside, right? Settle in with mellow tracks."
+        }
+    }
+    if (temperatureC != null) {
+        if (temperatureC <= 17f) return "Too cold out there — warm up with a mix?"
+        if (temperatureC >= 32f) return "Too hot out there — cool down with a track?"
+    }
+    if (weatherCode != null && weatherCode in setOf(0, 1, 2, 3)) {
+        return "Good weather out, right? Ready for some music?"
+    }
+    return when (hourOfDay) {
+        in 5..11 -> "Fresh morning ahead — ease in with a track?"
+        in 12..16 -> "Keeping the afternoon flowing?"
+        in 17..20 -> "Unwinding for the evening?"
+        else -> "Quiet night — ready for late-night tracks?"
     }
 }

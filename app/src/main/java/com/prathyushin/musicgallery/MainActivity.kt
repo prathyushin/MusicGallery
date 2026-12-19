@@ -385,6 +385,8 @@ fun MusicGalleryApp(
             }
         )
     }
+    var liveWeatherTempC by remember { mutableStateOf(sessionStore.getLastWeatherTempC()) }
+    var liveWeatherCode by remember { mutableStateOf(sessionStore.getLastWeatherCode()) }
     var weatherStatusText by remember {
         mutableStateOf(sessionStore.getLastWeatherSummary().takeIf { it.isNotBlank() })
     }
@@ -408,6 +410,8 @@ fun MusicGalleryApp(
             LiveWeatherService.fetchCurrentWeather(weatherCity)
                 .onSuccess { snap ->
                     liveWeatherSeason = snap.mappedSeason
+                    liveWeatherTempC = snap.temperatureC
+                    liveWeatherCode = snap.weatherCode
                     weatherStatusText = "${snap.formattedSummary} -> ${snap.mappedSeason.badge}"
                     sessionStore.saveLastWeatherSnapshot(snap.formattedSummary, snap.temperatureC, snap.weatherCode)
                 }
@@ -1215,76 +1219,6 @@ fun MusicGalleryApp(
                                             }
                                         }
 
-                                        if (destination == AppDestination.HOME && customization.seasonalEffectsEnabled && activeSeason != ActiveSeason.NONE) {
-                                            val seasonIcon = when (activeSeason) {
-                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Icons.Rounded.AcUnit
-                                                ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
-                                                ActiveSeason.MONSOON -> Icons.Rounded.WaterDrop
-                                                ActiveSeason.SPRING, ActiveSeason.ONAM, ActiveSeason.VISHU -> Icons.Rounded.LocalFlorist
-                                                ActiveSeason.AUTUMN -> Icons.Rounded.Park
-                                                ActiveSeason.FESTIVE -> Icons.Rounded.Celebration
-                                                ActiveSeason.NONE -> Icons.Rounded.WbSunny
-                                            }
-                                            val rawWeather = weatherStatusText
-                                                ?.substringBefore("->")
-                                                ?.trim()
-                                                ?.takeIf { liveWeatherEnabled && it.isNotBlank() }
-                                            // Keep weather whisper compact: "32°C · Kochi" instead of a bloated full-width banner
-                                            val compactWeather = if (rawWeather != null) {
-                                                val parts = rawWeather.split("·").map { it.trim() }
-                                                val cityShort = parts.firstOrNull()?.substringBefore(",")?.trim().orEmpty()
-                                                val temp = parts.getOrNull(1).orEmpty()
-                                                if (cityShort.isNotEmpty() && temp.isNotEmpty()) "$temp · $cityShort" else rawWeather
-                                            } else {
-                                                seasonPref.label.substringBefore(" (")
-                                            }
-                                            val seasonTint = when (activeSeason) {
-                                                ActiveSeason.SUMMER -> Color(0xFFFBBF24)
-                                                ActiveSeason.WINTER, ActiveSeason.CHRISTMAS -> Color(0xFF7DD3FC)
-                                                ActiveSeason.AUTUMN -> Color(0xFFFB923C)
-                                                ActiveSeason.MONSOON -> Color(0xFF60A5FA)
-                                                ActiveSeason.SPRING -> Color(0xFFF472B6)
-                                                ActiveSeason.ONAM, ActiveSeason.VISHU, ActiveSeason.FESTIVE -> Color(0xFFF59E0B)
-                                                ActiveSeason.NONE -> activePalette.accent
-                                            }
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.045f)
-                                                        else Color.White.copy(alpha = 0.055f)
-                                                    )
-                                                    .border(
-                                                        0.5.dp,
-                                                        if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.09f)
-                                                        else Color.White.copy(alpha = 0.11f),
-                                                        CircleShape
-                                                    )
-                                                    .clickable { showSeasonDialog = true }
-                                                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = seasonIcon,
-                                                    contentDescription = "${activeSeason.badge} weather",
-                                                    tint = seasonTint.copy(alpha = 0.92f),
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = compactWeather,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontFeatureSettings = "tnum",
-                                                        letterSpacing = 0.15.sp
-                                                    ),
-                                                    color = LiquidColors.TextPrimary.copy(alpha = 0.88f),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             },
@@ -1442,6 +1376,8 @@ fun MusicGalleryApp(
                                         mostPlayed = mostPlayed,
                                         recentlyPlayed = recentlyPlayed,
                                         weatherMix = weatherMix,
+                                        liveWeatherTempC = if (liveWeatherEnabled) liveWeatherTempC else null,
+                                        liveWeatherCode = if (liveWeatherEnabled) liveWeatherCode else null,
                                         habitMix = habitMix,
                                         daylistMix = daylistMix,
                                         weeklyDiscoveryDrop = weeklyDiscoveryDrop,
