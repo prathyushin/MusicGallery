@@ -23,6 +23,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -83,26 +86,26 @@ fun LivingAtmosphereOverlay(
     }
     val lunar = remember { LivingAtmosphereEngine.computeLunarPhase(System.currentTimeMillis()) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val speedMul = motionSpeed.coerceIn(0.5f, 1.5f)
-    val infinite = rememberInfiniteTransition(label = "living_atmosphere")
-    val slowPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (14_000 / speedMul).toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "slowPhase"
-    )
-    val pulsePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (3_600 / speedMul).toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulsePhase"
-    )
+    var slowPhase by remember { mutableFloatStateOf(0f) }
+    var pulsePhase by remember { mutableFloatStateOf(0f) }
+    // Thermal-friendly 24 FPS lifecycle-aware clock instead of continuous 120Hz infinite transitions
+    LaunchedEffect(speedMul, lifecycleOwner) {
+        val stepMs = 42L
+        var elapsedMs = 0L
+        val slowPeriodMs = (14_000f / speedMul).coerceAtLeast(1_000f)
+        val pulsePeriodMs = (3_600f / speedMul).coerceAtLeast(500f)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(stepMs)
+                elapsedMs += stepMs
+                slowPhase = (elapsedMs % slowPeriodMs.toLong()) / slowPeriodMs
+                val halfCycle = (elapsedMs % (pulsePeriodMs.toLong() * 2L)) / pulsePeriodMs
+                pulsePhase = if (halfCycle <= 1f) halfCycle else 2f - halfCycle
+            }
+        }
+    }
 
     // Gyroscope / accelerometer gravity vector for Monsoon Droplets
     var gravX by remember { mutableFloatStateOf(0f) }
@@ -140,10 +143,13 @@ fun LivingAtmosphereOverlay(
             }
         )
     }
-    LaunchedEffect(activeWeather) {
-        while (activeWeather == WeatherPhysicsMode.MONSOON_DROPLETS) {
-            droplets = LivingAtmosphereEngine.stepDroplets(droplets, gravX, gravY, dtSec = 0.05f * speedMul)
-            delay(50L)
+    LaunchedEffect(activeWeather, lifecycleOwner) {
+        if (activeWeather != WeatherPhysicsMode.MONSOON_DROPLETS) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (activeWeather == WeatherPhysicsMode.MONSOON_DROPLETS) {
+                droplets = LivingAtmosphereEngine.stepDroplets(droplets, gravX, gravY, dtSec = 0.05f * speedMul)
+                delay(50L)
+            }
         }
     }
 

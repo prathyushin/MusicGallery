@@ -1,7 +1,13 @@
 package com.prathyushin.musicgallery.ui.components
 
 import android.graphics.RuntimeShader
+import android.content.Context
 import android.os.Build
+import android.os.PowerManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -194,12 +200,29 @@ fun AnimatedLiquidShaderBackground(
     }
 
     if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val context = LocalContext.current
         var elapsedSec by remember(preset) { mutableFloatStateOf(0f) }
-        LaunchedEffect(preset) {
-            val startNanos = withFrameNanos { it }
-            while (true) {
-                val now = withFrameNanos { it }
-                elapsedSec = ((now - startNanos) / 1_000_000_000f) % 628.3185f
+        val isActiveAudio = audioEnergy > 0.02f
+        // Thermal optimization: ambient liquid shaders move slowly and look identical at
+        // 24 FPS (playing) / 18 FPS (idle), cutting full-screen GPU fragment passes by ~75–85%
+        // on 90–120Hz displays, and pausing completely when backgrounded or in Battery Saver.
+        LaunchedEffect(preset, lifecycleOwner, isActiveAudio) {
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val minIntervalNanos = if (isActiveAudio) 41_666_666L else 55_555_555L
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (powerManager?.isPowerSaveMode == true) return@repeatOnLifecycle
+                var lastNanos = withFrameNanos { it }
+                var accSec = elapsedSec
+                while (true) {
+                    val now = withFrameNanos { it }
+                    val delta = now - lastNanos
+                    if (delta >= minIntervalNanos) {
+                        accSec = (accSec + delta / 1_000_000_000f) % 628.3185f
+                        elapsedSec = accSec
+                        lastNanos = now
+                    }
+                }
             }
         }
         val shaderBrush = remember(runtimeShader) { ShaderBrush(runtimeShader) }

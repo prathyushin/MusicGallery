@@ -15,6 +15,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -197,13 +200,23 @@ fun SeasonalAtmosphereOverlay(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var timeSec by remember(season) { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(season) {
-        val startNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                timeSec = (frameNanos - startNanos) / 1_000_000_000f
+    // Cap ambient seasonal particles (snow, maple leaves, rain) to 30 FPS and pause when backgrounded
+    LaunchedEffect(season, lifecycleOwner) {
+        val minIntervalNanos = 33_333_333L
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = withFrameNanos { it }
+            var accSec = timeSec
+            while (true) {
+                val frameNanos = withFrameNanos { it }
+                val delta = frameNanos - lastNanos
+                if (delta >= minIntervalNanos) {
+                    accSec += delta / 1_000_000_000f
+                    timeSec = accSec
+                    lastNanos = frameNanos
+                }
             }
         }
     }
@@ -452,26 +465,6 @@ private fun SummerSunEmblem(
     isLightSurface: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "summerSun")
-    val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            tween(5200, easing = LinearEasing),
-            RepeatMode.Reverse
-        ),
-        label = "sunPulse"
-    )
-    val flareDrift by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(9000, easing = LinearEasing),
-            RepeatMode.Reverse
-        ),
-        label = "sunFlareDrift"
-    )
-
     val motes = remember {
         val rng = Random(404)
         List(18) {
@@ -488,15 +481,27 @@ private fun SummerSunEmblem(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var timeSec by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val startNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                timeSec = (frameNanos - startNanos) / 1_000_000_000f
+    // Single 30 FPS lifecycle-aware clock drives pulse, flare drift, and golden dust motes together
+    LaunchedEffect(lifecycleOwner) {
+        val minIntervalNanos = 33_333_333L
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = withFrameNanos { it }
+            var accSec = timeSec
+            while (true) {
+                val frameNanos = withFrameNanos { it }
+                val delta = frameNanos - lastNanos
+                if (delta >= minIntervalNanos) {
+                    accSec += delta / 1_000_000_000f
+                    timeSec = accSec
+                    lastNanos = frameNanos
+                }
             }
         }
     }
+    val pulse = 1.0f + 0.06f * sin(timeSec * (PI.toFloat() / 5.2f))
+    val flareDrift = sin(timeSec * (PI.toFloat() / 9.0f))
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width

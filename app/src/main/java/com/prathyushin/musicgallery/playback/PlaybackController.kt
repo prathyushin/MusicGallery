@@ -200,7 +200,7 @@ class PlaybackController(
             while (isActive && !released) {
                 listeningTracker.onTick(android.os.SystemClock.elapsedRealtime())
                 syncSnapshot()
-                delay(250L)
+                delay(400L)
             }
         }
     }

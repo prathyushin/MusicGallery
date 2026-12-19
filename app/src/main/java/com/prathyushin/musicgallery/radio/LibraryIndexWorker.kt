@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.prathyushin.musicgallery.recommendation.intelligence.AudioEmbeddingEngine
 import com.prathyushin.musicgallery.recommendation.policy.RecommendationPolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class LibraryIndexWorker(
@@ -57,6 +58,8 @@ class LibraryIndexWorker(
             } else {
                 db.updateAcousticFeatures(track.id, -24f, 0.35f)
             }
+            // Brief thermal breather between MediaCodec decodes
+            delay(120L)
         }
 
         if (db.getTracksNeedingEmbeddingUpgrade(AudioEmbeddingEngine.MODEL_VERSION, limit = 1).isNotEmpty()) {
@@ -67,13 +70,14 @@ class LibraryIndexWorker(
 
     companion object {
         private const val WORK_NAME = "smart_queue_audio_indexer"
-        private const val BATCH_SIZE = 20
+        private const val BATCH_SIZE = 10
 
         fun schedule(
             context: Context,
             policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP
         ) {
             val constraints = Constraints.Builder()
+                .setRequiresCharging(true)
                 .setRequiresBatteryNotLow(true)
                 .build()
             val request = OneTimeWorkRequestBuilder<LibraryIndexWorker>()

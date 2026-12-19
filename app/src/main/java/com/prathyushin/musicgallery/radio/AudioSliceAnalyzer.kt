@@ -18,7 +18,7 @@ data class AcousticSummary(
 )
 
 object AudioSliceAnalyzer {
-    private const val SLICE_DURATION_US = 10_000_000L // 10s per slice
+    private const val SLICE_DURATION_US = 3_500_000L // 3.5s per slice (~32k samples @ 11kHz, 65% less CPU)
     private const val SILENCE_THRESHOLD = 0.0005
     private const val TARGET_DSP_SAMPLE_RATE = 11_025
     private const val MAX_DSP_SAMPLES_PER_SLICE = 32_768
@@ -137,7 +137,9 @@ object AudioSliceAnalyzer {
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 ||
+                            sliceSampleCount >= MAX_DSP_SAMPLES_PER_SLICE
+                        ) {
                             break
                         }
                     } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone) {
