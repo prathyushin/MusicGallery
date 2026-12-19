@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,7 +76,7 @@ fun TrackArtwork(
     var bitmap by remember(track?.id, track?.albumId, coverVersion) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(track?.id, track?.albumId, coverVersion) {
-        bitmap = if (track != null) ArtworkRepository.loadBitmap(context, track) else null
+        bitmap = if (track != null) ArtworkRepository.loadBitmap(context, track, ArtworkRepository.HD_ARTWORK_PX) else null
     }
 
     val shape = RoundedCornerShape(cornerRadius)
@@ -96,6 +97,7 @@ fun TrackArtwork(
                     bitmap = bitmap!!.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             }

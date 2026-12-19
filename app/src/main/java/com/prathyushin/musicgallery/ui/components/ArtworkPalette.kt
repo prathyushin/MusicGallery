@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
@@ -33,6 +34,7 @@ data class ArtworkPalette(
 }
 
 object ArtworkRepository {
+    const val HD_ARTWORK_PX = 1024
     private val bitmapCache = object : LruCache<Long, Bitmap>(48) {}
     private val trackBitmapCache = object : LruCache<Long, Bitmap>(64) {}
     private val paletteCache = object : LruCache<Long, ArtworkPalette>(64) {}
@@ -49,8 +51,8 @@ object ArtworkRepository {
         _coverUpdateVersion.value = _coverUpdateVersion.value + 1
     }
 
-    suspend fun loadBitmap(context: Context, track: Track, sizePx: Int = 512): Bitmap? {
-        trackBitmapCache.get(track.id)?.let { return it }
+    suspend fun loadBitmap(context: Context, track: Track, sizePx: Int = HD_ARTWORK_PX): Bitmap? {
+        trackBitmapCache.get(track.id)?.takeIf { it.width >= sizePx / 2 || it.height >= sizePx / 2 }?.let { return it }
         // 1. User-chosen custom cover always takes top priority
         val customCover = withContext(Dispatchers.IO) {
             val f = CoverArtFetcher.customCoverFile(context, track.id)
@@ -62,7 +64,7 @@ object ArtworkRepository {
         }
 
         if (track.albumId != 0L) {
-            bitmapCache.get(track.albumId)?.let { return it }
+            bitmapCache.get(track.albumId)?.takeIf { it.width >= sizePx / 2 || it.height >= sizePx / 2 }?.let { return it }
         }
         return withContext(Dispatchers.IO) {
             val local = loadFromMediaStore(context, track, sizePx)
@@ -92,7 +94,7 @@ object ArtworkRepository {
 
     suspend fun extractPalette(context: Context, track: Track): ArtworkPalette {
         paletteCache.get(track.albumId)?.let { return it }
-        val bitmap = loadBitmap(context, track, 256) ?: return ArtworkPalette.Default
+        val bitmap = loadBitmap(context, track, HD_ARTWORK_PX) ?: return ArtworkPalette.Default
         return withContext(Dispatchers.Default) {
             val palette = Palette.from(bitmap).generate()
             val vibrant = palette.vibrantSwatch?.rgb
@@ -138,17 +140,50 @@ object ArtworkRepository {
 
     private fun loadFromMediaStore(context: Context, track: Track, sizePx: Int): Bitmap? {
         val resolver = context.contentResolver
+        // 1. Prefer full-resolution embedded cover art from the audio file (avoids blurry 256px MediaStore thumbs)
+        if (!track.contentUri.isNullOrBlank() && track.contentUri.startsWith("content://")) {
+            val embedded = runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, Uri.parse(track.contentUri))
+                    val bytes = retriever.embeddedPicture
+                    if (bytes != null && bytes.isNotEmpty()) decodeSampledBytes(bytes, sizePx) else null
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrNull()
+            if (embedded != null) return embedded
+        }
+        // 2. Fallback to high-res MediaStore thumbnail
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
             val thumb = runCatching {
                 resolver.loadThumbnail(Uri.parse(track.contentUri), Size(sizePx, sizePx), null)
             }.getOrNull()
             if (thumb != null) return thumb
         }
+        // 3. Fallback to album artwork URI
         val artUri = track.artworkUri ?: return null
         return runCatching {
             resolver.openInputStream(Uri.parse(artUri))?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
         }.getOrNull()
+    }
+
+    private fun decodeSampledBytes(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val rawW = bounds.outWidth
+        val rawH = bounds.outHeight
+        if (rawW <= 0 || rawH <= 0) return null
+        var sample = 1
+        while ((rawW / sample) > maxDimPx * 2 || (rawH / sample) > maxDimPx * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 }

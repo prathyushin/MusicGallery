@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +42,7 @@ import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerCollectionDetailScreen
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
 
@@ -160,11 +162,23 @@ fun CollectionDetailScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                TrackArtwork(
-                    track = detail.tracks.firstOrNull(),
-                    size = 196.dp,
-                    cornerRadius = 28.dp
-                )
+                val distinctAlbums = remember(detail.tracks) {
+                    detail.tracks.map { if (it.albumId != 0L) it.albumId.toString() else it.album }.distinct().size
+                }
+                if (distinctAlbums >= 2) {
+                    PlaylistCoverArt(
+                        tracks = detail.tracks,
+                        size = 196.dp,
+                        cornerRadius = 28.dp,
+                        titleSeed = detail.title
+                    )
+                } else {
+                    TrackArtwork(
+                        track = detail.tracks.firstOrNull(),
+                        size = 196.dp,
+                        cornerRadius = 28.dp
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = detail.title,

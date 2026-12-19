@@ -72,6 +72,7 @@ import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.SonicRadarCard
 import com.prathyushin.musicgallery.ui.components.SectionHeader
+import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
@@ -774,7 +775,7 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TrackArtwork(track = daylistMix.tracks.firstOrNull(), size = 64.dp, cornerRadius = 14.dp)
+                                PlaylistCoverArt(tracks = daylistMix.tracks, size = 68.dp, cornerRadius = 16.dp, titleSeed = daylistMix.title)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -973,7 +974,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = weatherMix.title,
                                     subtitle = weatherMix.subtitle,
-                                    sampleTrack = weatherMix.tracks.first(),
+                                    tracks = weatherMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(weatherMix.title, weatherMix.subtitle, weatherMix.tracks) }
                                 )
@@ -984,7 +985,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = habitMix.title,
                                     subtitle = habitMix.subtitle,
-                                    sampleTrack = habitMix.tracks.first(),
+                                    tracks = habitMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(habitMix.title, habitMix.subtitle, habitMix.tracks) }
                                 )
@@ -995,7 +996,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = rediscoverMix.title,
                                     subtitle = rediscoverMix.subtitle,
-                                    sampleTrack = rediscoverMix.tracks.first(),
+                                    tracks = rediscoverMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(rediscoverMix.title, rediscoverMix.subtitle, rediscoverMix.tracks) }
                                 )
@@ -1006,7 +1007,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = similarMix.title,
                                     subtitle = similarMix.subtitle,
-                                    sampleTrack = similarMix.tracks.first(),
+                                    tracks = similarMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(similarMix.title, similarMix.subtitle, similarMix.tracks) }
                                 )
@@ -1017,7 +1018,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = constellationMix.title,
                                     subtitle = constellationMix.subtitle,
-                                    sampleTrack = constellationMix.tracks.first(),
+                                    tracks = constellationMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(constellationMix.title, constellationMix.subtitle, constellationMix.tracks) }
                                 )
@@ -1028,7 +1029,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = deepCutsMix.title,
                                     subtitle = deepCutsMix.subtitle,
-                                    sampleTrack = deepCutsMix.tracks.first(),
+                                    tracks = deepCutsMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(deepCutsMix.title, deepCutsMix.subtitle, deepCutsMix.tracks) }
                                 )
@@ -1039,7 +1040,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = energyFlowMix.title,
                                     subtitle = energyFlowMix.subtitle,
-                                    sampleTrack = energyFlowMix.tracks.first(),
+                                    tracks = energyFlowMix.tracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix(energyFlowMix.title, energyFlowMix.subtitle, energyFlowMix.tracks) }
                                 )
@@ -1050,7 +1051,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = "Most Played",
                                     subtitle = "${mostPlayed.size} tracks",
-                                    sampleTrack = mostPlayed.first(),
+                                    tracks = mostPlayed,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix("Most Played", "Your top offline repeats", mostPlayed) }
                                 )
@@ -1061,7 +1062,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = "Recently Played",
                                     subtitle = "${recentlyPlayed.size} tracks",
-                                    sampleTrack = recentlyPlayed.first(),
+                                    tracks = recentlyPlayed,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix("Recently Played", "Pick up where you left off", recentlyPlayed) }
                                 )
@@ -1072,7 +1073,7 @@ fun HomeScreen(
                                 SmartMixCard(
                                     title = "Liked Songs",
                                     subtitle = "${favoriteTracks.size} favorites",
-                                    sampleTrack = favoriteTracks.first(),
+                                    tracks = favoriteTracks,
                                     radius = customization.cornerStyle.cardRadius,
                                     onClick = { onOpenMix("Liked Songs", "Your favorite tracks", favoriteTracks) }
                                 )
@@ -1361,7 +1362,7 @@ private fun SoundtrackHeroCard(
 private fun SmartMixCard(
     title: String,
     subtitle: String,
-    sampleTrack: Track,
+    tracks: List<Track>,
     radius: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit
 ) {
@@ -1374,12 +1375,13 @@ private fun SmartMixCard(
         shape = cardShape
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            TrackArtwork(
-                track = sampleTrack,
-                size = 200.dp,
-                cornerRadius = radius
+            PlaylistCoverArt(
+                tracks = tracks,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = radius,
+                titleSeed = title
             )
-            // Progressive bottom frosted-scrim inspired by editorial cards for 100% text readability
+            // Keep top 55% crystal clear; crisp bottom scrim for high-contrast title readability
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1387,9 +1389,9 @@ private fun SmartMixCard(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0.0f to Color.Transparent,
-                                0.45f to Color(0x2804141E),
-                                0.78f to Color(0xCC04141E),
-                                1.0f to Color(0xEE04141E)
+                                0.54f to Color.Transparent,
+                                0.78f to Color(0xBD04141E),
+                                1.0f to Color(0xF004141E)
                             )
                         )
                     )
