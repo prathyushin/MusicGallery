@@ -268,7 +268,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             smartQueueDb.recordPlaybackEvent(indexed.id, eventType, msPlayed)
             if (eventType == RadioEventType.EARLY_SKIP) {
                 val allIndexed = smartQueueDb.getAllTracks()
-                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                val embeddings = smartQueueDb.getActiveEmbeddings().second
                 RadioQueueRanker.applyEarlySkipPenalty(
                     skippedTrack = indexed,
                     allTracks = allIndexed,
@@ -304,9 +304,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
             val rankedTracks = if (seedIndexed != null) {
                 val allIndexed = smartQueueDb.getAllTracks()
-                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                val (activeModelVersion, embeddings) = smartQueueDb.getActiveEmbeddings()
                 val events = smartQueueDb.getRecentPlaybackEvents(windowDays = 90)
-                RadioQueueRanker.rankRadioQueue(
+                val rankedIndexed = RadioQueueRanker.rankRadioQueue(
                     seed = seedIndexed,
                     candidates = allIndexed,
                     embeddings = embeddings,
@@ -316,7 +316,13 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     limit = limit,
                     config = sessionStore.loadAlgorithmConfig(),
                     favoriteIds = _favorites.value
-                ).mapNotNull { tracksById[it.mediaStoreId] }
+                )
+                smartQueueDb.recordRecommendationImpressions(
+                    trackIds = rankedIndexed.map { it.id },
+                    surface = "smart_radio",
+                    modelVersion = activeModelVersion
+                )
+                rankedIndexed.mapNotNull { tracksById[it.mediaStoreId] }
             } else {
                 emptyList()
             }
@@ -345,9 +351,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             val seedIndexed = smartQueueDb.getTrackByMediaStoreId(seedTrack.id)
             val ranked = if (seedIndexed != null) {
                 val allIndexed = smartQueueDb.getAllTracks()
-                val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+                val (activeModelVersion, embeddings) = smartQueueDb.getActiveEmbeddings()
                 val events = smartQueueDb.getRecentPlaybackEvents(windowDays = 90)
-                RadioQueueRanker.rankRadioQueue(
+                val rankedIndexed = RadioQueueRanker.rankRadioQueue(
                     seed = seedIndexed,
                     candidates = allIndexed,
                     embeddings = embeddings,
@@ -357,7 +363,13 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                     limit = limit,
                     config = sessionStore.loadAlgorithmConfig(),
                     favoriteIds = _favorites.value
-                ).mapNotNull { tracksById[it.mediaStoreId] }
+                )
+                smartQueueDb.recordRecommendationImpressions(
+                    trackIds = rankedIndexed.map { it.id },
+                    surface = "similar_tracks",
+                    modelVersion = activeModelVersion
+                )
+                rankedIndexed.mapNotNull { tracksById[it.mediaStoreId] }
             } else {
                 emptyList()
             }
@@ -642,7 +654,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
             diversityWindow = algoConfig.artistDiversityWindow
         ).takeIf { it.tracks.isNotEmpty() }
 
-        val embeddings = smartQueueDb.getEmbeddings(modelVersion = 1)
+        val embeddings = smartQueueDb.getActiveEmbeddings().second
         _indexedTrackCount.value = indexedList.count { it.energyProxy != null }
 
         _deepCutsMix.value = VibeRecommendationEngine.buildDeepCutsMix(

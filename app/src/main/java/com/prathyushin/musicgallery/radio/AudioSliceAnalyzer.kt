@@ -5,18 +5,23 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.prathyushin.musicgallery.recommendation.intelligence.AcousticDspFeatures
+import com.prathyushin.musicgallery.recommendation.intelligence.AudioFeatureExtractor
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
 
 data class AcousticSummary(
     val rmsDb: Float,
-    val energyProxy: Float
+    val energyProxy: Float,
+    val dspFeatures: AcousticDspFeatures? = null
 )
 
 object AudioSliceAnalyzer {
     private const val SLICE_DURATION_US = 10_000_000L // 10s per slice
     private const val SILENCE_THRESHOLD = 0.0005
+    private const val TARGET_DSP_SAMPLE_RATE = 11_025
+    private const val MAX_DSP_SAMPLES_PER_SLICE = 32_768
 
     fun analyzeMiddleSlices(
         context: Context,
@@ -42,6 +47,15 @@ object AudioSliceAnalyzer {
             if (audioTrackIndex < 0 || format == null) return null
             extractor.selectTrack(audioTrackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+            val rawSampleRate = runCatching { format.getInteger(MediaFormat.KEY_SAMPLE_RATE) }
+                .getOrDefault(44_100)
+                .coerceAtLeast(8_000)
+            val channelCount = runCatching { format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }
+                .getOrDefault(1)
+                .coerceIn(1, 8)
+            val downsampleStride = (rawSampleRate / TARGET_DSP_SAMPLE_RATE).coerceAtLeast(1)
+            val effectiveSampleRate = (rawSampleRate / downsampleStride).coerceAtLeast(8_000)
+
             codec = MediaCodec.createDecoderByType(mime).apply {
                 configure(format, null, null, 0)
                 start()
@@ -55,6 +69,7 @@ object AudioSliceAnalyzer {
             var sumDelta = 0.0
             var sampleCount = 0L
             var prevSample = 0.0
+            val capturedSlices = mutableListOf<FloatArray>()
 
             val bufferInfo = MediaCodec.BufferInfo()
             for (startUs in sliceOffsetsUs) {
@@ -62,6 +77,9 @@ object AudioSliceAnalyzer {
                 codec.flush()
                 val endUs = startUs + SLICE_DURATION_US
                 var inputDone = false
+                val sliceSamples = FloatArray(MAX_DSP_SAMPLES_PER_SLICE)
+                var sliceSampleCount = 0
+                var frameCounter = 0
 
                 while (true) {
                     if (!inputDone) {
@@ -89,11 +107,26 @@ object AudioSliceAnalyzer {
                             val shorts = outBuf.asShortBuffer()
                             var frameSumSq = 0.0
                             val n = shorts.remaining()
+                            var chAcc = 0.0
+                            var chIdx = 0
                             for (i in 0 until n) {
                                 val s = shorts.get() / 32768.0
                                 frameSumSq += s * s
                                 sumDelta += abs(s - prevSample)
                                 prevSample = s
+
+                                chAcc += s
+                                chIdx++
+                                if (chIdx >= channelCount) {
+                                    if (sliceSampleCount < MAX_DSP_SAMPLES_PER_SLICE &&
+                                        frameCounter % downsampleStride == 0
+                                    ) {
+                                        sliceSamples[sliceSampleCount++] = (chAcc / channelCount).toFloat()
+                                    }
+                                    frameCounter++
+                                    chAcc = 0.0
+                                    chIdx = 0
+                                }
                             }
                             if (n > 0) {
                                 val frameRms = sqrt(frameSumSq / n)
@@ -111,14 +144,27 @@ object AudioSliceAnalyzer {
                         break
                     }
                 }
+                if (sliceSampleCount >= 64) {
+                    capturedSlices += sliceSamples.copyOf(sliceSampleCount)
+                }
             }
 
-            if (sampleCount <= 0L) return AcousticSummary(-60f, 0f)
+            if (sampleCount <= 0L) return AcousticSummary(-60f, 0f, dspFeatures = null)
             val rms = sqrt(sumSquares / sampleCount).coerceAtLeast(1e-6)
             val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-60f, 0f)
             val avgDelta = (sumDelta / sampleCount).toFloat().coerceIn(0f, 1f)
             val energyProxy = ((rms * 1.4).toFloat() + avgDelta * 0.6f).coerceIn(0f, 1f)
-            AcousticSummary(rmsDb = rmsDb, energyProxy = energyProxy)
+
+            val dspFeatures = AudioFeatureExtractor.extractFromPcmSlices(
+                slices = capturedSlices,
+                sampleRateHz = effectiveSampleRate
+            )
+
+            AcousticSummary(
+                rmsDb = dspFeatures?.rmsDb ?: rmsDb,
+                energyProxy = dspFeatures?.energyProxy ?: energyProxy,
+                dspFeatures = dspFeatures
+            )
         } catch (_: Exception) {
             null
         } finally {

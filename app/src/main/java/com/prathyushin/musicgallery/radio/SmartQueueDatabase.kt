@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.prathyushin.musicgallery.recommendation.intelligence.AcousticDspFeatures
+import com.prathyushin.musicgallery.recommendation.intelligence.AudioEmbeddingEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -51,9 +53,18 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         db.execSQL(DDL_PLAYBACK_EVENTS)
         db.execSQL(DDL_PLAYBACK_EVENTS_INDEX)
         db.execSQL(DDL_EMBEDDINGS)
+        db.execSQL(DDL_TRACK_FEATURES)
+        db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS)
+        db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS_INDEX)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(DDL_TRACK_FEATURES)
+            db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS)
+            db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS_INDEX)
+        }
+    }
 
     fun upsertTrackIdentity(
         contentKey: String,
@@ -99,12 +110,55 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         writableDatabase.update("tracks", values, "id = ?", arrayOf(trackId.toString()))
     }
 
+    fun upsertTrackFeatures(trackId: Long, features: AcousticDspFeatures) {
+        val values = ContentValues().apply {
+            put("track_id", trackId)
+            put("preprocessing_version", features.preprocessingVersion)
+            put("confidence", features.extractionConfidence)
+            put("rms_db", features.rmsDb)
+            put("energy_proxy", features.energyProxy)
+            features.dynamicRangeDb?.let { put("dynamic_range_db", it) } ?: putNull("dynamic_range_db")
+            features.onsetRate?.let { put("onset_rate", it) } ?: putNull("onset_rate")
+            features.beatRegularity?.let { put("beat_regularity", it) } ?: putNull("beat_regularity")
+            features.spectralCentroidProxy?.let { put("spectral_centroid", it) } ?: putNull("spectral_centroid")
+            features.lowBandRatio?.let { put("low_band", it) } ?: putNull("low_band")
+            features.midBandRatio?.let { put("mid_band", it) } ?: putNull("mid_band")
+            features.highBandRatio?.let { put("high_band", it) } ?: putNull("high_band")
+            features.segmentContrast?.let { put("segment_contrast", it) } ?: putNull("segment_contrast")
+            put("extracted_at", features.extractedAtMs)
+        }
+        writableDatabase.insertWithOnConflict("track_features", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun getUnindexedTracks(limit: Int = 20): List<IndexedTrack> {
         val result = mutableListOf<IndexedTrack>()
         readableDatabase.rawQuery(
             "SELECT id, content_key, media_store_id, duration_ms, artist_norm, album_norm, rms_db, energy_proxy, indexed_at " +
                 "FROM tracks WHERE indexed_at IS NULL LIMIT ?",
             arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += cursorToTrack(cursor)
+            }
+        }
+        return result
+    }
+
+    fun getTracksNeedingEmbeddingUpgrade(
+        modelVersion: Int = AudioEmbeddingEngine.MODEL_VERSION,
+        limit: Int = 20
+    ): List<IndexedTrack> {
+        val result = mutableListOf<IndexedTrack>()
+        readableDatabase.rawQuery(
+            """
+            SELECT t.id, t.content_key, t.media_store_id, t.duration_ms, t.artist_norm,
+                   t.album_norm, t.rms_db, t.energy_proxy, t.indexed_at
+            FROM tracks t
+            LEFT JOIN embeddings e ON e.track_id = t.id AND e.model_version = ?
+            WHERE t.duration_ms >= 15000 AND (t.indexed_at IS NULL OR e.track_id IS NULL)
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(modelVersion.toString(), limit.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result += cursorToTrack(cursor)
@@ -165,6 +219,38 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         return events
     }
 
+    fun recordRecommendationImpressions(
+        trackIds: List<Long>,
+        surface: String,
+        modelVersion: Int = AudioEmbeddingEngine.MODEL_VERSION,
+        ts: Long = System.currentTimeMillis()
+    ) {
+        if (trackIds.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            trackIds.forEachIndexed { idx, trackId ->
+                val values = ContentValues().apply {
+                    put("track_id", trackId)
+                    put("surface", surface)
+                    put("position", idx)
+                    put("model_version", modelVersion)
+                    put("ts", ts)
+                }
+                db.insert("recommendation_impressions", null, values)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getImpressionsCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM recommendation_impressions", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
     fun upsertEmbedding(trackId: Long, modelVersion: Int, vector: FloatArray) {
         val buf = ByteBuffer.allocate(vector.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         vector.forEach { buf.putFloat(it) }
@@ -197,6 +283,17 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         return map
     }
 
+    /**
+     * Returns embeddings from a single consistent model version (never mixing incompatible versions).
+     * Prefers [AudioEmbeddingEngine.MODEL_VERSION] and only falls back to version 1 if v2 is empty.
+     */
+    fun getActiveEmbeddings(): Pair<Int, Map<Long, FloatArray>> {
+        val current = getEmbeddings(AudioEmbeddingEngine.MODEL_VERSION)
+        if (current.isNotEmpty()) return AudioEmbeddingEngine.MODEL_VERSION to current
+        val legacy = getEmbeddings(1)
+        return if (legacy.isNotEmpty()) 1 to legacy else AudioEmbeddingEngine.MODEL_VERSION to emptyMap()
+    }
+
     private fun cursorToTrack(cursor: android.database.Cursor): IndexedTrack {
         return IndexedTrack(
             id = cursor.getLong(0),
@@ -213,7 +310,7 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
 
     companion object {
         private const val DB_NAME = "smart_queue.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         const val DDL_TRACKS = """
             CREATE TABLE IF NOT EXISTS tracks (
@@ -253,6 +350,41 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
                 FOREIGN KEY(track_id) REFERENCES tracks(id) ON DELETE CASCADE
             )
         """
+
+        const val DDL_TRACK_FEATURES = """
+            CREATE TABLE IF NOT EXISTS track_features (
+                track_id INTEGER PRIMARY KEY,
+                preprocessing_version INTEGER NOT NULL,
+                confidence REAL NOT NULL,
+                rms_db REAL NOT NULL,
+                energy_proxy REAL NOT NULL,
+                dynamic_range_db REAL,
+                onset_rate REAL,
+                beat_regularity REAL,
+                spectral_centroid REAL,
+                low_band REAL,
+                mid_band REAL,
+                high_band REAL,
+                segment_contrast REAL,
+                extracted_at INTEGER NOT NULL,
+                FOREIGN KEY(track_id) REFERENCES tracks(id) ON DELETE CASCADE
+            )
+        """
+
+        const val DDL_RECOMMENDATION_IMPRESSIONS = """
+            CREATE TABLE IF NOT EXISTS recommendation_impressions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id INTEGER NOT NULL,
+                surface TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                model_version INTEGER NOT NULL,
+                ts INTEGER NOT NULL,
+                FOREIGN KEY(track_id) REFERENCES tracks(id) ON DELETE CASCADE
+            )
+        """
+
+        const val DDL_RECOMMENDATION_IMPRESSIONS_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_rec_impressions_ts ON recommendation_impressions(surface, ts DESC)"
 
         fun normalizeText(raw: String): String {
             return raw.trim().lowercase().replace(Regex("\\s+"), " ")
