@@ -76,6 +76,7 @@ import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
+import com.prathyushin.musicgallery.ui.components.rememberCurrentHourOfDay
 
 private enum class HomeFilterChip(val label: String) {
     ALL("All"),
@@ -129,7 +130,14 @@ fun HomeScreen(
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val greeting = remember(activeSeason, userName) { buildSeasonalGreeting(activeSeason, if (customization.uiDesignStyle == UiDesignStyle.LIQUID_GLASS) "" else userName) }
+    val currentHour = rememberCurrentHourOfDay()
+    val greeting = remember(activeSeason, userName, currentHour) {
+        buildSeasonalGreeting(
+            season = activeSeason,
+            userName = if (customization.uiDesignStyle == UiDesignStyle.LIQUID_GLASS) "" else userName,
+            hourOfDay = currentHour
+        )
+    }
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
@@ -354,7 +362,6 @@ fun HomeScreen(
     ) {
         // Natural time-of-day greeting with compact, subtle weather whisper subtext
         item {
-            val currentHour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
             val timeGreeting = remember(currentHour) { formatTimeOfDayGreeting(currentHour) }
             val weatherWhisper = remember(liveWeatherCode, liveWeatherTempC, currentHour) {
                 formatWeatherWhisper(liveWeatherCode, liveWeatherTempC, currentHour)

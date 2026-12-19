@@ -12,12 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -127,17 +129,58 @@ private fun resolveIndiaFestivalOrSeason(year: Int, month: Int, day: Int): Activ
     }
 }
 
-fun buildSeasonalGreeting(season: ActiveSeason, userName: String = ""): String {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val timePart = when (hour) {
+/**
+ * Returns true during local daytime hours (6:00 AM – 6:59 PM) when the sun should be visible,
+ * and false at night (7:00 PM – 5:59 AM) when the sun should be gone.
+ */
+fun isDaytimeHour(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean {
+    return hourOfDay in 6..18
+}
+
+/**
+ * Returns the local time-of-day greeting:
+ * - 5:00 AM – 11:59 AM  -> GOOD MORNING
+ * - 12:00 PM – 4:59 PM  -> GOOD AFTERNOON
+ * - 5:00 PM – 8:59 PM   -> GOOD EVENING
+ * - 9:00 PM – 4:59 AM   -> GOOD NIGHT
+ */
+fun resolveTimeOfDayGreeting(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String {
+    return when (hourOfDay) {
         in 5..11 -> "GOOD MORNING"
         in 12..16 -> "GOOD AFTERNOON"
-        in 17..21 -> "GOOD EVENING"
-        else -> "LATE NIGHT"
+        in 17..20 -> "GOOD EVENING"
+        else -> "GOOD NIGHT"
     }
+}
+
+fun buildSeasonalGreeting(
+    season: ActiveSeason,
+    userName: String = "",
+    hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+): String {
+    val timePart = resolveTimeOfDayGreeting(hourOfDay)
     val base = season.festivalGreeting ?: if (season == ActiveSeason.NONE) timePart else "$timePart · ${season.badge.uppercase()}"
     val cleanName = userName.trim()
     return if (cleanName.isNotEmpty()) "$base, ${cleanName.uppercase()}" else base
+}
+
+/**
+ * Lifecycle-aware live local hour-of-day state that refreshes immediately on resume
+ * and checks once per minute so greetings and day/night sky sync automatically.
+ */
+@Composable
+fun rememberCurrentHourOfDay(): Int {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                delay(60_000L)
+            }
+        }
+    }
+    return hour
 }
 
 private data class Particle(
@@ -165,7 +208,12 @@ fun SeasonalAtmosphereOverlay(
     if (season == ActiveSeason.NONE) return
 
     if (season == ActiveSeason.SUMMER) {
-        SummerSunEmblem(isLightSurface = isLightSurface, modifier = modifier)
+        val currentHour = rememberCurrentHourOfDay()
+        if (isDaytimeHour(currentHour)) {
+            SummerSunEmblem(isLightSurface = isLightSurface, modifier = modifier)
+        } else {
+            SummerNightSkyEmblem(isLightSurface = isLightSurface, modifier = modifier)
+        }
         return
     }
 
@@ -456,6 +504,91 @@ fun SeasonalAtmosphereOverlay(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SummerNightSkyEmblem(
+    isLightSurface: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val stars = remember {
+        val rng = Random(909)
+        List(22) {
+            Particle(
+                xFraction = rng.nextFloat(),
+                yOffset = 0.02f + rng.nextFloat() * 0.36f,
+                speed = 0.7f + rng.nextFloat() * 1.4f,
+                radiusDp = 0.9f + rng.nextFloat() * 1.4f,
+                driftAmplitude = 0f,
+                phase = rng.nextFloat() * (2f * PI.toFloat()),
+                alpha = 0.22f + rng.nextFloat() * 0.42f,
+                tintIndex = rng.nextInt(3)
+            )
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(lifecycleOwner) {
+        val minIntervalNanos = 41_666_666L // 24 FPS gentle twinkle
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = withFrameNanos { it }
+            var accSec = timeSec
+            while (true) {
+                val frameNanos = withFrameNanos { it }
+                val delta = frameNanos - lastNanos
+                if (delta >= minIntervalNanos) {
+                    accSec += delta / 1_000_000_000f
+                    timeSec = accSec
+                    lastNanos = frameNanos
+                }
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        // Soft upper-right moonlight atmosphere (zero sun at night)
+        val moonCenter = Offset(w * 0.92f, 22.dp.toPx())
+        val haloR = 115.dp.toPx()
+        val intensity = if (isLightSurface) 0.55f else 1.0f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFFE0F2FE).copy(alpha = 0.16f * intensity),
+                    0.35f to Color(0xFF93C5FD).copy(alpha = 0.10f * intensity),
+                    0.70f to Color(0xFF3B82F6).copy(alpha = 0.04f * intensity),
+                    1.00f to Color.Transparent
+                ),
+                center = moonCenter,
+                radius = haloR
+            ),
+            radius = haloR,
+            center = moonCenter
+        )
+
+        // Tiny gently twinkling night stars in the upper sky
+        for (star in stars) {
+            val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(timeSec * star.speed + star.phase))
+            val starColor = when (star.tintIndex) {
+                0 -> Color(0xFFF8FAFC)
+                1 -> Color(0xFFDBEAFE)
+                else -> Color(0xFFE0E7FF)
+            }
+            val cx = star.xFraction * w
+            val cy = star.yOffset * h
+            val r = star.radiusDp.dp.toPx()
+            drawCircle(
+                color = starColor.copy(alpha = (star.alpha * twinkle * intensity).coerceIn(0f, 0.75f)),
+                radius = r,
+                center = Offset(cx, cy)
+            )
         }
     }
 }
