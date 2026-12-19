@@ -114,6 +114,7 @@ import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.typography.TypographyStudioSection
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.LiquidEclipseThemeToggle
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import kotlin.math.cos
 import kotlin.math.sin
@@ -531,6 +532,37 @@ private fun AppearanceSettingsPage(
     ) {
         item {
             SettingsPageTopBar("Appearance & Player", "Theme, Now Playing style & Home layout", onBack)
+        }
+
+        item {
+            SettingsGroupCard("THEME MODE", accentColor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (customization.isLightMode) "White Mode" else "Dark Mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "Tap or slide the Liquid Glass eclipse switch",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    LiquidEclipseThemeToggle(
+                        isDarkMode = !customization.isLightMode,
+                        onToggle = { dark ->
+                            onUpdateCustomization(customization.copy(isLightMode = !dark))
+                        }
+                    )
+                }
+            }
         }
 
         item {

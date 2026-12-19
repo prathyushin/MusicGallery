@@ -154,6 +154,7 @@ import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.LiquidMiniPlayer
+import com.prathyushin.musicgallery.ui.components.LiquidEclipseThemeToggle
 import com.prathyushin.musicgallery.ui.components.SessionSummarySheet
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerFloatingChrome
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerMiniPlayer
@@ -1934,6 +1935,9 @@ fun MusicGalleryApp(
                     availableUpdate = availableUpdate,
                     onBack = { showSettings = false },
                     onUpdateCustomization = { updated ->
+                        if (updated.isLightMode != customization.isLightMode) {
+                            themeSpreadNonce++
+                        }
                         customization = updated
                         sessionStore.saveCustomization(updated)
                     },
@@ -2173,32 +2177,34 @@ fun MusicGalleryApp(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             LiquidGlassContainer(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        val nextLight = !customization.isLightMode
-                                        customization = customization.copy(isLightMode = nextLight)
-                                        sessionStore.saveCustomization(customization)
-                                        themeSpreadNonce++
-                                    },
+                                modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(16.dp),
                                 tint = LiquidColors.SurfaceElevated
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = if (customization.isLightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                        contentDescription = "Theme Mode",
-                                        tint = activePalette.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (customization.isLightMode) "White Mode" else "Dark Mode",
+                                        text = if (customization.isLightMode) "Light" else "Dark",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = LiquidColors.TextPrimary
+                                    )
+                                    LiquidEclipseThemeToggle(
+                                        isDarkMode = !customization.isLightMode,
+                                        onToggle = { dark ->
+                                            val nextLight = !dark
+                                            if (customization.isLightMode != nextLight) {
+                                                customization = customization.copy(isLightMode = nextLight)
+                                                sessionStore.saveCustomization(customization)
+                                                themeSpreadNonce++
+                                            }
+                                        },
+                                        width = 84.dp,
+                                        height = 48.dp
                                     )
                                 }
                             }
@@ -2601,15 +2607,28 @@ fun MusicGalleryApp(
                         ) {
                             Text("Appearance & Effects", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("White Mode (Light)", color = LiquidColors.TextPrimary)
-                                Switch(
-                                    checked = customization.isLightMode,
-                                    onCheckedChange = {
-                                        customization = customization.copy(isLightMode = it)
-                                        sessionStore.saveCustomization(customization)
-                                        themeSpreadNonce++
-                                    },
-                                    colors = dialogSwitchColors
+                                Column {
+                                    Text(
+                                        if (customization.isLightMode) "White Mode" else "Dark Mode",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        "Tap or slide to switch theme",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                LiquidEclipseThemeToggle(
+                                    isDarkMode = !customization.isLightMode,
+                                    onToggle = { dark ->
+                                        val nextLight = !dark
+                                        if (customization.isLightMode != nextLight) {
+                                            customization = customization.copy(isLightMode = nextLight)
+                                            sessionStore.saveCustomization(customization)
+                                            themeSpreadNonce++
+                                        }
+                                    }
                                 )
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
