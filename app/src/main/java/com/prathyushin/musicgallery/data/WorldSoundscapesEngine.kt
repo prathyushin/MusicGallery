@@ -363,19 +363,22 @@ object WorldSoundscapeCatalog {
 }
 
 internal fun httpGetJson(urlString: String, extraHeaders: Map<String, String> = emptyMap()): String {
-    require(InputSanitizer.isSafePublicHttpsUrl(urlString)) { "Blocked unsafe URL" }
-    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 9_000
-        readTimeout = 10_000
-        setRequestProperty("User-Agent", AppVersion.USER_AGENT)
-        setRequestProperty("Accept", "application/json")
-        extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+    val allHeaders = buildMap {
+        put("User-Agent", AppVersion.USER_AGENT)
+        put("Accept", "application/json")
+        putAll(extraHeaders)
     }
+    val conn = InputSanitizer.openSafePublicHttpsConnection(
+        rawUrl = urlString,
+        allowHttpStream = false,
+        connectTimeoutMs = 9_000,
+        readTimeoutMs = 10_000,
+        headers = allHeaders
+    )
     try {
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val body = stream?.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 4 * 1024 * 1024) }.orEmpty()
         if (code !in 200..299) {
             throw IllegalStateException("HTTP $code")
         }

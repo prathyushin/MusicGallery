@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.podcast
 import android.content.Context
 import android.net.Uri
 import android.util.Xml
+import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.PodcastShow
 import kotlinx.coroutines.Dispatchers
@@ -16,13 +17,22 @@ import java.net.URL
 class PodcastFeedRepository {
     suspend fun load(feedUrl: String): Result<PodcastFeed> = withContext(Dispatchers.IO) {
         runCatching {
-            val connection = (URL(feedUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "MusicGallery/6.0")
+            val connection = InputSanitizer.openSafePublicHttpsConnection(
+                rawUrl = feedUrl,
+                allowHttpStream = false,
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = 15_000,
+                headers = mapOf("User-Agent" to "MusicGallery/6.1")
+            )
+            try {
+                if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
+                val xml = connection.inputStream.use { input ->
+                    InputSanitizer.readBoundedUtf8(input, maxBytes = 5 * 1024 * 1024)
+                }
+                parse(xml.byteInputStream(Charsets.UTF_8), feedUrl)
+            } finally {
+                connection.disconnect()
             }
-            connection.inputStream.use { input -> parse(input, feedUrl) }.also { connection.disconnect() }
         }
     }
 
@@ -58,23 +68,18 @@ class PodcastFeedRepository {
                 val target = File(dir, "${sanitizeId(episode.id)}.mp3")
                 val temp = File(dir, "${sanitizeId(episode.id)}.tmp")
 
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 60_000
-                    instanceFollowRedirects = true
-                    requestMethod = "GET"
-                    setRequestProperty("User-Agent", "MusicGallery/6.0")
-                }
+                val connection = InputSanitizer.openSafePublicHttpsConnection(
+                    rawUrl = url,
+                    allowHttpStream = false,
+                    connectTimeoutMs = 15_000,
+                    readTimeoutMs = 60_000,
+                    headers = mapOf("User-Agent" to "MusicGallery/6.1")
+                )
                 try {
+                    if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
                     connection.inputStream.use { input ->
                         FileOutputStream(temp).use { output ->
-                            val buffer = ByteArray(16 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                            }
-                            output.flush()
+                            InputSanitizer.copyBounded(input, output, maxBytes = 250L * 1024 * 1024)
                         }
                     }
                     if (target.exists()) target.delete()

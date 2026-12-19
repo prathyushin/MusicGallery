@@ -113,6 +113,7 @@ import com.prathyushin.musicgallery.data.ListeningNotificationScheduler
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.SessionProgressSnapshot
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
+import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.AppUpdateChecker
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import com.prathyushin.musicgallery.data.UpdateNotificationManager
@@ -601,7 +602,7 @@ fun MusicGalleryApp(
             appScope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        val raw = context.contentResolver.openInputStream(uri)?.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 256 * 1024) }.orEmpty()
                         val friendCard = TasteBlendEngine.parseTasteCard(raw) ?: error("Invalid Taste Card file")
                         val myCard = TasteCard(
                             userName = userName.ifBlank { "Me" },
@@ -2024,8 +2025,10 @@ fun MusicGalleryApp(
                         }
                     },
                     onDownloadUpdate = { url ->
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        if (InputSanitizer.isAllowedUpdateDownloadUrl(url)) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
                         }
                     },
                     onPlayNetworkTracks = ::playList,
@@ -2054,8 +2057,10 @@ fun MusicGalleryApp(
                             if (result != null) {
                                 updateStatusText = "Update available: v${result.latestVersionName}"
                                 UpdateNotificationManager.postIfNew(context, result)
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl)))
+                                if (InputSanitizer.isAllowedUpdateDownloadUrl(result.downloadUrl)) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl)))
+                                    }
                                 }
                             } else {
                                 updateStatusText = "You're up to date (v${AppVersion.NAME})"

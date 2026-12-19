@@ -124,7 +124,7 @@ object LyricsRepository {
         }
         try {
             if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 512 * 1024) }
             } else null
         } finally {
             conn.disconnect()

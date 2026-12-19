@@ -202,17 +202,18 @@ object OpenMusicCatalog {
 
     suspend fun downloadTrackOffline(context: Context, track: Track): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val streamUrl = track.contentUri?.takeIf { it.startsWith("http", ignoreCase = true) }
-                ?: error("Not a remote open-music stream")
+            val streamUrl = track.contentUri?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it, allowHttpStream = false) }
+                ?: error("Not a safe remote open-music stream")
             val safeTitle = track.title.replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().ifBlank { "OpenMusicTrack" }
             val fileName = "${safeTitle.take(64)}.mp3"
 
-            val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = 25_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-            }
+            val conn = InputSanitizer.openSafePublicHttpsConnection(
+                rawUrl = streamUrl,
+                allowHttpStream = false,
+                connectTimeoutMs = TIMEOUT_MS,
+                readTimeoutMs = 25_000,
+                headers = mapOf("User-Agent" to USER_AGENT)
+            )
             try {
                 if (conn.responseCode !in 200..299) {
                     error("HTTP ${conn.responseCode} downloading track")
@@ -231,7 +232,7 @@ object OpenMusicCatalog {
                     val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: error("Unable to create MusicGallery download entry")
                     resolver.openOutputStream(uri)?.use { out ->
-                        conn.inputStream.use { input -> input.copyTo(out) }
+                        conn.inputStream.use { input -> InputSanitizer.copyBounded(input, out, maxBytes = 150L * 1024 * 1024) }
                     } ?: error("Unable to open output stream")
                     values.clear()
                     values.put(MediaStore.Audio.Media.IS_PENDING, 0)
@@ -246,7 +247,7 @@ object OpenMusicCatalog {
                     if (!dir.exists()) dir.mkdirs()
                     val outFile = File(dir, fileName)
                     outFile.outputStream().use { out ->
-                        conn.inputStream.use { input -> input.copyTo(out) }
+                        conn.inputStream.use { input -> InputSanitizer.copyBounded(input, out, maxBytes = 150L * 1024 * 1024) }
                     }
                     "Saved '${outFile.name}' to Music/MusicGallery"
                 }
@@ -388,18 +389,18 @@ object OpenMusicCatalog {
     }
 
     private fun httpGetString(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Accept", "application/json")
-        }
+        val conn = InputSanitizer.openSafePublicHttpsConnection(
+            rawUrl = urlStr,
+            allowHttpStream = false,
+            connectTimeoutMs = TIMEOUT_MS,
+            readTimeoutMs = TIMEOUT_MS,
+            headers = mapOf("User-Agent" to USER_AGENT, "Accept" to "application/json")
+        )
         return try {
             if (conn.responseCode !in 200..299) {
                 error("HTTP ${conn.responseCode}")
             }
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            conn.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = 4 * 1024 * 1024) }
         } finally {
             conn.disconnect()
         }

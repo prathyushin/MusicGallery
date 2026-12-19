@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.JspfPlaylist
 import com.prathyushin.musicgallery.data.JspfPlaylistResolver
 import com.prathyushin.musicgallery.data.JspfResolutionSource
@@ -533,8 +534,10 @@ fun WorldStudioSection(
                         if (res.fallbackOpenUrl.isNotBlank() && res.matchSource == LinkMatchSource.EXTERNAL_ONLY) {
                             OutlinedButton(
                                 onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.fallbackOpenUrl)))
+                                    if (InputSanitizer.isSafePublicHttpsUrl(res.fallbackOpenUrl)) {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.fallbackOpenUrl)))
+                                        }
                                     }
                                 }
                             ) {

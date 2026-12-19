@@ -1,9 +1,12 @@
 package com.prathyushin.musicgallery.data
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -81,7 +84,12 @@ object SecureCredentialCipher {
             val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
             kg.init(spec)
             kg.generateKey()
-        }.getOrElse {
+        }.getOrElse { err ->
+            val fp = runCatching { Build.FINGERPRINT }.getOrNull()
+            val isJvmOrRobolectric = fp.isNullOrBlank() || fp.equals("robolectric", ignoreCase = true)
+            if (!isJvmOrRobolectric) {
+                throw SecurityException("AndroidKeyStore unavailable on device", err)
+            }
             jvmTestKey ?: synchronized(this) {
                 jvmTestKey ?: ByteArray(32).also { SecureRandom().nextBytes(it) }
                     .let { SecretKeySpec(it, "AES") }
@@ -200,6 +208,81 @@ object InputSanitizer {
             host == "youtube.com" ||
             host == "m.youtube.com" ||
             host == "youtu.be"
+    }
+
+    /**
+     * Restricts update download links to official Music Gallery GitHub release URLs over HTTPS.
+     */
+    fun isAllowedUpdateDownloadUrl(rawUrl: String): Boolean {
+        if (!isSafePublicHttpsUrl(rawUrl, allowHttpStream = false)) return false
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase()?.trim().orEmpty()
+        val path = uri.path.orEmpty()
+        return (host == "github.com" && path.startsWith("/prathyushin/MusicGallery/")) ||
+            host == "objects.githubusercontent.com"
+    }
+
+    /**
+     * Copies stream bytes with a strict ceiling to prevent storage exhaustion on untrusted downloads.
+     */
+    fun copyBounded(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        maxBytes: Long
+    ): Long {
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Download exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB)")
+            }
+            output.write(buf, 0, read)
+        }
+        output.flush()
+        return total
+    }
+
+    /**
+     * Opens a public HTTPS connection with SSRF-safe manual redirect validation (max 3 hops).
+     */
+    fun openSafePublicHttpsConnection(
+        rawUrl: String,
+        allowHttpStream: Boolean = false,
+        maxRedirects: Int = 3,
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 15_000,
+        headers: Map<String, String> = emptyMap()
+    ): HttpURLConnection {
+        var currentUrl = rawUrl.trim()
+        var hops = 0
+        while (true) {
+            require(isSafePublicHttpsUrl(currentUrl, allowHttpStream = allowHttpStream)) {
+                "Blocked unsafe URL"
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")?.trim()
+                conn.disconnect()
+                if (location.isNullOrBlank() || hops >= maxRedirects) {
+                    throw IllegalStateException("Too many or invalid redirects")
+                }
+                currentUrl = runCatching { URI(currentUrl).resolve(location).toString() }
+                    .getOrElse { throw IllegalArgumentException("Invalid redirect target") }
+                hops++
+                continue
+            }
+            return conn
+        }
     }
 }
 

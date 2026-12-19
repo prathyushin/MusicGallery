@@ -94,7 +94,7 @@ object UpdateNotificationManager {
         if (!MusicGalleryNotificationCenter.canDeliver(context, NotificationCategory.APP_UPDATES)) return false
         ensureChannel(context)
 
-        val launchIntent = if (prompt.downloadUrl.startsWith("https://")) {
+        val launchIntent = if (InputSanitizer.isAllowedUpdateDownloadUrl(prompt.downloadUrl)) {
             Intent(Intent.ACTION_VIEW, Uri.parse(prompt.downloadUrl)).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }

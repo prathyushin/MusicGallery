@@ -678,7 +678,7 @@ object SelfHostedOfflineCache {
                 if (code !in 200..299) error("HTTP $code while caching audio")
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out ->
-                        input.copyTo(out)
+                        InputSanitizer.copyBounded(input, out, maxBytes = 150L * 1024 * 1024)
                     }
                 }
             } finally {
