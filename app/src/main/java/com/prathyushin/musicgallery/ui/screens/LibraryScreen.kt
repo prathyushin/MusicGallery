@@ -1,5 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,9 +28,9 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.ArtistGroup
 import com.prathyushin.musicgallery.model.FolderGroup
@@ -55,15 +58,16 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
 
 enum class LibraryTab(val label: String) {
-    SONGS("Songs"),
+    PLAYLISTS("Playlists"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     FOLDERS("Folders"),
-    PLAYLISTS("Playlists")
+    SONGS("Songs")
 }
 
 @Composable
@@ -75,6 +79,7 @@ fun LibraryScreen(
     playlists: List<Playlist>,
     favorites: Set<Long>,
     currentTrackId: Long?,
+    accentColor: Color = LiquidColors.Accent,
     selectedTab: LibraryTab,
     onSelectTab: (LibraryTab) -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -119,8 +124,16 @@ fun LibraryScreen(
                 )
             }
             if (selectedTab == LibraryTab.PLAYLISTS) {
-                IconButton(onClick = { showCreateDialog = true }) {
-                    Icon(Icons.Rounded.Add, "Create playlist", tint = LiquidColors.Accent)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.16f))
+                        .border(0.75.dp, accentColor.copy(alpha = 0.42f), CircleShape)
+                        .clickable { showCreateDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Add, "Create playlist", tint = accentColor, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -129,11 +142,35 @@ fun LibraryScreen(
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LibraryTab.entries) { tab ->
-                FilterChip(
-                    selected = selectedTab == tab,
-                    onClick = { onSelectTab(tab) },
-                    label = { Text(tab.label) }
-                )
+                val isSelected = selectedTab == tab
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (isSelected) accentColor.copy(alpha = 0.22f)
+                            else if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f)
+                            else Color.White.copy(alpha = 0.055f)
+                        )
+                        .border(
+                            width = 0.75.dp,
+                            color = if (isSelected) accentColor.copy(alpha = 0.62f) else LiquidColors.GlassBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .padding(horizontal = 15.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.label,
+                        color = if (isSelected) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
@@ -311,6 +348,8 @@ fun LibraryScreen(
             }
 
             LibraryTab.PLAYLISTS -> {
+                val tracksById = remember(tracks) { tracks.associateBy { it.id } }
+                val actionBg = if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.055f)
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
@@ -322,50 +361,51 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (onImportFolderAsPlaylist != null) {
-                                    LiquidGlassContainer(
+                                    Row(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable(onClick = onImportFolderAsPlaylist),
-                                        shape = RoundedCornerShape(20.dp),
-                                        opticalRefraction = true
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(actionBg)
+                                            .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
+                                            .clickable(onClick = onImportFolderAsPlaylist)
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(Icons.Rounded.CreateNewFolder, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Import Folder",
-                                                color = LiquidColors.TextPrimary,
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Icon(Icons.Rounded.CreateNewFolder, null, tint = accentColor, modifier = Modifier.size(17.dp))
+                                        Text(
+                                            text = "Import Folder",
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                                 if (onImportM3u8AsPlaylist != null) {
-                                    LiquidGlassContainer(
+                                    Row(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable(onClick = onImportM3u8AsPlaylist),
-                                        shape = RoundedCornerShape(20.dp)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(actionBg)
+                                            .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
+                                            .clickable(onClick = onImportM3u8AsPlaylist)
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(Icons.Rounded.FileOpen, null, tint = LiquidColors.Accent, modifier = Modifier.size(20.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Import .m3u8",
-                                                color = LiquidColors.TextPrimary,
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Icon(Icons.Rounded.FileOpen, null, tint = accentColor, modifier = Modifier.size(17.dp))
+                                        Text(
+                                            text = "Import .m3u8",
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -376,50 +416,86 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = onOpenFavorites),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(20.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    tint = LiquidColors.CrimsonGlow,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                                Spacer(Modifier.width(14.dp))
-                                Column {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(LiquidColors.CrimsonGlow.copy(alpha = 0.16f))
+                                        .border(0.75.dp, LiquidColors.CrimsonGlow.copy(alpha = 0.34f), RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = null,
+                                        tint = LiquidColors.CrimsonGlow,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(13.dp))
+                                Column(Modifier.weight(1f)) {
                                     Text(
                                         text = "Liked Songs",
                                         color = LiquidColors.TextPrimary,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${favorites.size} songs",
                                         color = LiquidColors.TextSecondary,
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = LiquidColors.TextSecondary.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
 
                     items(playlists, key = { it.id }) { playlist ->
+                        val playlistTracks = remember(playlist.trackIds, tracksById) {
+                            playlist.trackIds.mapNotNull { tracksById[it] }
+                        }
                         LiquidGlassContainer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onOpenPlaylist(playlist) },
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(20.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.QueueMusic, null, tint = LiquidColors.Accent, modifier = Modifier.size(28.dp))
+                                if (playlistTracks.isNotEmpty()) {
+                                    PlaylistCoverArt(
+                                        tracks = playlistTracks,
+                                        size = 48.dp,
+                                        cornerRadius = 14.dp,
+                                        titleSeed = playlist.name
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(accentColor.copy(alpha = 0.14f))
+                                            .border(0.75.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.QueueMusic, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                                    }
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(13.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         text = playlist.name,
@@ -431,11 +507,11 @@ fun LibraryScreen(
                                     Text(
                                         text = "${playlist.trackIds.size} songs",
                                         color = LiquidColors.TextSecondary,
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
                                 IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete playlist", tint = LiquidColors.TextSecondary)
+                                    Icon(Icons.Rounded.DeleteOutline, "Delete playlist", tint = LiquidColors.TextSecondary.copy(alpha = 0.72f))
                                 }
                             }
                         }

@@ -513,7 +513,7 @@ fun MusicGalleryApp(
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
-    var libraryTab by remember { mutableStateOf(LibraryTab.SONGS) }
+    var libraryTab by remember { mutableStateOf(LibraryTab.PLAYLISTS) }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
     var isBottomChromeCollapsed by remember { mutableStateOf(false) }
 
@@ -1494,6 +1494,7 @@ fun MusicGalleryApp(
                                         playlists = playlists,
                                         favorites = favorites,
                                         currentTrackId = currentTrack?.id,
+                                        accentColor = activePalette.accent,
                                         selectedTab = libraryTab,
                                         onSelectTab = { libraryTab = it },
                                         onPlayTracks = ::playList,
