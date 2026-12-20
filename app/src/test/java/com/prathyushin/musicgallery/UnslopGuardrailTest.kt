@@ -98,4 +98,24 @@ class UnslopGuardrailTest {
         }.map { it.name }
         assertTrue("Never hardcode personal Gmail addresses in app source: $hits", hits.isEmpty())
     }
+
+    @Test
+    fun settingsSectionHeadersAreCenteredAndFreeOfAllCapsEyebrows() {
+        val settings = File(
+            resolveProjectRoot(),
+            "app/src/main/java/com/prathyushin/musicgallery/ui/screens/SettingsAndAboutScreen.kt"
+        ).readText()
+        assertTrue(settings.contains("horizontalArrangement = Arrangement.Center"))
+        assertTrue(settings.contains("textAlign = TextAlign.Center"))
+        assertTrue(settings.contains("tactilePress(pressedScale = 0.98f"))
+        val bannedCaps = listOf(
+            "DESIGN & PLAYER",
+            "LIBRARY & ATMOSPHERE",
+            "OPTIONAL NETWORK & SERVERS",
+            "BACKUP, SYSTEM & ABOUT",
+            "Report a bug or send feedback →"
+        )
+        val remaining = bannedCaps.filter { settings.contains(it) }
+        assertTrue("Settings should not contain ALL-CAPS eyebrows or slop arrows: $remaining", remaining.isEmpty())
+    }
 }

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,6 +94,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -117,6 +119,7 @@ import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.ui.typography.TypographyStudioSection
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
@@ -369,8 +372,7 @@ private fun SettingsHomeList(
         }
 
         item {
-            SettingsSectionLabel("DESIGN & PLAYER")
-            Spacer(Modifier.height(6.dp))
+            SettingsSectionLabel("Design & Player")
             SettingsCategoryCard(
                 icon = Icons.Rounded.Palette,
                 title = "Appearance & Player",
@@ -401,9 +403,7 @@ private fun SettingsHomeList(
         }
 
         item {
-            Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("LIBRARY & ATMOSPHERE")
-            Spacer(Modifier.height(6.dp))
+            SettingsSectionLabel("Library & Atmosphere")
             SettingsCategoryCard(
                 icon = Icons.Rounded.LibraryMusic,
                 title = "Library & Scanning",
@@ -444,9 +444,7 @@ private fun SettingsHomeList(
         }
 
         item {
-            Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("OPTIONAL NETWORK & SERVERS")
-            Spacer(Modifier.height(6.dp))
+            SettingsSectionLabel("Optional Network & Servers")
             SettingsCategoryCard(
                 icon = Icons.Rounded.Radio,
                 title = "Network Audio & Radio",
@@ -454,7 +452,9 @@ private fun SettingsHomeList(
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.NETWORK_AUDIO) }
             )
-            Spacer(Modifier.height(8.dp))
+        }
+
+        item {
             SettingsCategoryCard(
                 icon = Icons.Rounded.Hub,
                 title = "Desktop & Web Companion",
@@ -465,9 +465,7 @@ private fun SettingsHomeList(
         }
 
         item {
-            Spacer(Modifier.height(4.dp))
-            SettingsSectionLabel("BACKUP, SYSTEM & ABOUT")
-            Spacer(Modifier.height(6.dp))
+            SettingsSectionLabel("Backup, System & About")
             SettingsCategoryCard(
                 icon = Icons.Rounded.Backup,
                 title = "Backup & Restore",
@@ -499,21 +497,27 @@ private fun SettingsHomeList(
         }
 
         item {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.End
+                    .padding(top = 8.dp, bottom = 12.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Report a bug or send feedback →",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LiquidColors.TextMuted,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onNavigate(SettingsPage.FEEDBACK) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .tactilePress(pressedScale = 0.97f) { onNavigate(SettingsPage.FEEDBACK) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Report a bug or send feedback",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = LiquidColors.TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
@@ -541,7 +545,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("THEME MODE", accentColor) {
+            SettingsGroupCard("Theme Mode", accentColor) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -572,7 +576,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("UI / UX DESIGN STYLE", accentColor) {
+            SettingsGroupCard("UI & Design Style", accentColor) {
                 UiDesignStyle.entries.forEach { design ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         RadioRow(
@@ -592,7 +596,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("GLASS INTENSITY", accentColor) {
+            SettingsGroupCard("Glass Intensity", accentColor) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -626,7 +630,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("ANIMATED LIQUID GLASS SHADER", accentColor) {
+            SettingsGroupCard("Animated Liquid Glass Shader", accentColor) {
                 Text(
                     text = "Live GPU-accelerated AGSL backdrop shaders tuned to your album art & audio.",
                     style = MaterialTheme.typography.bodySmall,
@@ -682,7 +686,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("TYPOGRAPHY STUDIO", accentColor) {
+            SettingsGroupCard("Typography Studio", accentColor) {
                 TypographyStudioSection(
                     config = customization.typographyConfig,
                     accentColor = accentColor,
@@ -692,7 +696,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("NOW PLAYING STYLE", accentColor) {
+            SettingsGroupCard("Now Playing Style", accentColor) {
                 PlayerCoverStyle.entries.forEach { style ->
                     RadioRow(
                         label = style.label,
@@ -704,7 +708,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("ACCENT COLOR", accentColor) {
+            SettingsGroupCard("Accent Color", accentColor) {
                 AccentPreset.entries.forEach { preset ->
                     RadioRow(
                         label = preset.label,
@@ -716,7 +720,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("CARD CORNERS & SCRUBBER", accentColor) {
+            SettingsGroupCard("Card Corners & Scrubber", accentColor) {
                 CornerStyle.entries.forEach { corner ->
                     RadioRow(
                         label = "Corners · ${corner.label}",
@@ -736,7 +740,7 @@ private fun AppearanceSettingsPage(
         }
 
         item {
-            SettingsGroupCard("HOME SCREEN SECTIONS", accentColor) {
+            SettingsGroupCard("Home Screen Sections", accentColor) {
                 ToggleRow("Smart Mixes", customization.showSmartMixes) {
                     onUpdateCustomization(customization.copy(showSmartMixes = it))
                 }
@@ -792,7 +796,7 @@ private fun PlaybackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("EQUALIZER & EFFECTS", accentColor) {
+            SettingsGroupCard("Equalizer & Effects", accentColor) {
                 ToggleRow("Enable Built-in Equalizer", audioEffects.enabled, onToggleEqEnabled)
                 Spacer(Modifier.height(10.dp))
                 SliderRow(
@@ -815,7 +819,7 @@ private fun PlaybackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("TRANSITIONS & COMFORT", accentColor) {
+            SettingsGroupCard("Transitions & Comfort", accentColor) {
                 SliderRow(
                     label = "Audio Crossfade",
                     valueText = if (audioEffects.crossfadeSeconds == 0) "Off" else "${audioEffects.crossfadeSeconds}s",
@@ -896,7 +900,7 @@ private fun LibrarySettingsPage(
         }
 
         item {
-            SettingsGroupCard("OFFLINE LIBRARY OVERVIEW", accentColor) {
+            SettingsGroupCard("Offline Library Overview", accentColor) {
                 AboutMetaRow("Local Songs", "$trackCount tracks")
                 AboutMetaRow("Albums", "$albumCount albums")
                 AboutMetaRow("Artists", "$artistCount artists")
@@ -906,7 +910,7 @@ private fun LibrarySettingsPage(
 
         if (allFolders.isNotEmpty()) {
             item {
-                SettingsGroupCard("INCLUDED FOLDERS (UNCHECK TO HIDE)", accentColor) {
+                SettingsGroupCard("Included Folders (Uncheck to Hide)", accentColor) {
                     allFolders.take(25).forEach { folder ->
                         val shortName = folder.trimEnd('/').substringAfterLast('/').ifBlank { folder }
                         val isIncluded = folder !in excludedFolders
@@ -921,7 +925,7 @@ private fun LibrarySettingsPage(
         }
 
         item {
-            SettingsGroupCard("METADATA HYGIENE", accentColor) {
+            SettingsGroupCard("Metadata Hygiene", accentColor) {
                 AboutMetaRow(
                     "Auto-Fix Unknown Artists",
                     tagCleanupStatus ?: "Parses filenames & searches online by song title"
@@ -949,7 +953,7 @@ private fun LibrarySettingsPage(
         }
 
         item {
-            SettingsGroupCard("DUPLICATE TRACK FINDER", accentColor) {
+            SettingsGroupCard("Duplicate Track Finder", accentColor) {
                 if (duplicateGroups.isEmpty()) {
                     AboutMetaRow("Library Hygiene", "No duplicate tracks detected")
                 } else {
@@ -1035,7 +1039,7 @@ private fun AlgorithmsSettingsPage(
         }
 
         item {
-            SettingsGroupCard("SIMILAR MUSIC & RADIO ENGINE", accentColor) {
+            SettingsGroupCard("Similar Music & Radio Engine", accentColor) {
                 RadioEngineMode.entries.forEach { mode ->
                     Row(
                         modifier = Modifier
@@ -1067,7 +1071,7 @@ private fun AlgorithmsSettingsPage(
         }
 
         item {
-            SettingsGroupCard("DIVERSITY & QUEUE BEHAVIOR", accentColor) {
+            SettingsGroupCard("Diversity & Queue Behavior", accentColor) {
                 SliderRow(
                     label = "Artist Spacing Window",
                     valueText = "${config.artistDiversityWindow} tracks",
@@ -1096,7 +1100,7 @@ private fun AlgorithmsSettingsPage(
         }
 
         item {
-            SettingsGroupCard("ACOUSTIC INDEX & MIXES", accentColor) {
+            SettingsGroupCard("Acoustic Index & Mixes", accentColor) {
                 AboutMetaRow("Fingerprinted Tracks", "$indexedTrackCount / $trackCount")
                 AboutMetaRow("Active Engines", "Sonic Twin · Deep Cuts · Constellation · Energy Arc")
             }
@@ -1156,7 +1160,7 @@ private fun AtmosphereSettingsPage(
         }
 
         item {
-            SettingsGroupCard("LIVE WEATHER SYNC (AUTOMATIC LOCATION)", accentColor) {
+            SettingsGroupCard("Live Weather Sync (Automatic Location)", accentColor) {
                 ToggleRow(
                     label = "Sync Auto Mode with Live Weather",
                     checked = liveWeatherEnabled,
@@ -1215,7 +1219,7 @@ private fun AtmosphereSettingsPage(
         }
 
         item {
-            SettingsGroupCard("CURRENT SEASON & WEATHER EFFECT", accentColor) {
+            SettingsGroupCard("Current Season & Weather Effect", accentColor) {
                 val isEffectOn = seasonPref != SeasonPreference.OFF
                 val currentLabel = activeSeason.badge.ifBlank { "Auto" }
                 ToggleRow(
@@ -1274,7 +1278,7 @@ private fun BackupSettingsPage(
         }
 
         item {
-            SettingsGroupCard("WHAT IS INCLUDED", accentColor) {
+            SettingsGroupCard("What Is Included", accentColor) {
                 AboutMetaRow("Favorites & Playlists", "Included")
                 AboutMetaRow("Listening History & Recap", "Included")
                 AboutMetaRow("Track Tag Overrides", "Included")
@@ -1352,7 +1356,7 @@ private fun UpdatesSettingsPage(
         }
 
         item {
-            SettingsGroupCard("CURRENT BUILD", accentColor) {
+            SettingsGroupCard("Current Build", accentColor) {
                 AboutMetaRow("Version", "v${AppVersion.NAME}")
                 AboutMetaRow("Build Code", "${AppVersion.VERSION_CODE}")
                 AboutMetaRow("Status", updateStatusText ?: "Ready to check")
@@ -1706,37 +1710,89 @@ private fun SettingsPageTopBar(
     subtitle: String,
     onBack: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(top = 2.dp, bottom = 6.dp)
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
         }
-        Spacer(Modifier.width(4.dp))
-        Column {
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 52.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = LiquidColors.TextPrimary
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = LiquidColors.TextSecondary
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun SettingsSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
-        color = LiquidColors.TextSecondary,
-        modifier = Modifier.padding(start = 4.dp)
-    )
+    val railColor = LiquidColors.GlassBorder.copy(alpha = 0.65f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, railColor)
+                    )
+                )
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.15.sp
+            ),
+            color = LiquidColors.TextSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(railColor, Color.Transparent)
+                    )
+                )
+        )
+    }
 }
 
 @Composable
@@ -1750,12 +1806,14 @@ private fun SettingsCategoryCard(
     LiquidGlassContainer(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .semantics(mergeDescendants = true) {}
+            .tactilePress(pressedScale = 0.98f, onClick = onClick),
         shape = RoundedCornerShape(24.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 64.dp)
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1769,7 +1827,7 @@ private fun SettingsCategoryCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = LiquidColors.TextPrimary
                 )
                 Text(
@@ -1803,8 +1861,28 @@ private fun SettingsGroupCard(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
-                color = accentColor
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.1.sp
+                ),
+                color = accentColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 2.dp)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                LiquidColors.GlassBorder.copy(alpha = 0.45f),
+                                Color.Transparent
+                            )
+                        )
+                    )
             )
             content()
         }
@@ -1979,7 +2057,7 @@ private fun FeedbackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("REPORT TYPE", accentColor) {
+            SettingsGroupCard("Report Type", accentColor) {
                 FeedbackCategory.entries.forEach { option ->
                     RadioRow(
                         label = option.label,
@@ -1991,7 +2069,7 @@ private fun FeedbackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("YOUR MESSAGE", accentColor) {
+            SettingsGroupCard("Your Message", accentColor) {
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
@@ -2016,7 +2094,7 @@ private fun FeedbackSettingsPage(
         }
 
         item {
-            SettingsGroupCard("DIAGNOSTICS (OPTIONAL)", accentColor) {
+            SettingsGroupCard("Diagnostics (Optional)", accentColor) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
