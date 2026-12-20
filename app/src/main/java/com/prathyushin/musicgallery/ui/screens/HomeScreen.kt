@@ -159,6 +159,14 @@ fun HomeScreen(
     val featuredTrack = featuredQueue.firstOrNull()
 
     if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
+        val naturalGreeting = remember(currentHour, userName) {
+            val base = formatTimeOfDayGreeting(currentHour)
+            val trimmed = userName.trim()
+            if (trimmed.isNotEmpty()) "$base, $trimmed" else base
+        }
+        val weatherWhisper = remember(liveWeatherCode, liveWeatherTempC, currentHour) {
+            formatWeatherWhisper(liveWeatherCode, liveWeatherTempC, currentHour)
+        }
         GlassPlayerHomeScreen(
             tracks = tracks,
             albums = albums,
@@ -167,7 +175,8 @@ fun HomeScreen(
             currentTrackId = currentTrackId,
             accentColor = accentColor,
             userName = userName,
-            greeting = greeting,
+            greeting = naturalGreeting,
+            weatherSubtext = weatherWhisper,
             onPlayTracks = onPlayTracks,
             onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
             onOpenAlbum = onOpenAlbum,

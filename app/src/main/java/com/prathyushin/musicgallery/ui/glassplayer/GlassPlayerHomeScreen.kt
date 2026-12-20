@@ -79,6 +79,7 @@ fun GlassPlayerHomeScreen(
     accentColor: Color,
     userName: String,
     greeting: String,
+    weatherSubtext: String = "",
     onPlayTracks: (List<Track>, Int) -> Unit,
     onShuffleAll: () -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
@@ -117,10 +118,8 @@ fun GlassPlayerHomeScreen(
 
     LazyColumn(
         state = homeListState,
-        modifier = modifier
-            .fillMaxSize()
-            .background(GlassPlayerTokens.backgroundColor()),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 172.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 172.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // 1. Editorial Header + Shuffle Pill
@@ -129,7 +128,7 @@ fun GlassPlayerHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = GlassPlayerTokens.PageGutter),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -142,11 +141,27 @@ fun GlassPlayerHomeScreen(
                         ),
                         color = primaryText
                     )
-                    if (userName.isNotBlank()) {
+                    if (greeting.isNotBlank()) {
                         Text(
                             text = greeting,
-                            style = typeTokens.artistSubtitle.copy(fontSize = 13.sp),
-                            color = secondaryText,
+                            style = typeTokens.artistSubtitle.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = primaryText.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (weatherSubtext.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = weatherSubtext,
+                            style = typeTokens.artistSubtitle.copy(
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
+                            ),
+                            color = secondaryText.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
