@@ -105,7 +105,6 @@ import com.prathyushin.musicgallery.data.DuplicateGroup
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
 import com.prathyushin.musicgallery.data.ScrubberStyle
 import com.prathyushin.musicgallery.data.UserRegion
-import com.prathyushin.musicgallery.data.WeatherCity
 import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
@@ -159,7 +158,7 @@ fun SettingsScreen(
     tagCleanupStatus: String?,
     accentColor: Color,
     liveWeatherEnabled: Boolean,
-    weatherCity: WeatherCity,
+    hasLocationPermission: Boolean = false,
     weatherStatusText: String?,
     backupStatusText: String?,
     updateStatusText: String?,
@@ -168,7 +167,7 @@ fun SettingsScreen(
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
     onToggleLiveWeather: (Boolean) -> Unit,
-    onSelectWeatherCity: (WeatherCity) -> Unit,
+    onRequestLocationPermission: () -> Unit = {},
     onRefreshLiveWeather: () -> Unit,
     onToggleEqEnabled: (Boolean) -> Unit,
     onBassBoostChange: (Int) -> Unit,
@@ -279,12 +278,12 @@ fun SettingsScreen(
                 activeSeason = activeSeason,
                 userRegion = userRegion,
                 liveWeatherEnabled = liveWeatherEnabled,
-                weatherCity = weatherCity,
+                hasLocationPermission = hasLocationPermission,
                 weatherStatusText = weatherStatusText,
                 accentColor = accentColor,
                 onSelectSeasonPref = onSelectSeasonPref,
                 onToggleLiveWeather = onToggleLiveWeather,
-                onSelectWeatherCity = onSelectWeatherCity,
+                onRequestLocationPermission = onRequestLocationPermission,
                 onRefreshLiveWeather = onRefreshLiveWeather,
                 onOpenProfile = onOpenProfile,
                 onBack = { activePage = SettingsPage.HOME }
@@ -1103,12 +1102,12 @@ private fun AtmosphereSettingsPage(
     activeSeason: ActiveSeason,
     userRegion: UserRegion,
     liveWeatherEnabled: Boolean,
-    weatherCity: WeatherCity,
+    hasLocationPermission: Boolean,
     weatherStatusText: String?,
     accentColor: Color,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
     onToggleLiveWeather: (Boolean) -> Unit,
-    onSelectWeatherCity: (WeatherCity) -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onRefreshLiveWeather: () -> Unit,
     onOpenProfile: () -> Unit,
     onBack: () -> Unit
@@ -1132,7 +1131,7 @@ private fun AtmosphereSettingsPage(
         }
 
         item {
-            SettingsGroupCard("LIVE WEATHER SYNC (OPEN-METEO)", accentColor) {
+            SettingsGroupCard("LIVE WEATHER SYNC (AUTOMATIC LOCATION)", accentColor) {
                 ToggleRow(
                     label = "Sync Auto Mode with Live Weather",
                     checked = liveWeatherEnabled,
@@ -1141,16 +1140,34 @@ private fun AtmosphereSettingsPage(
                 if (liveWeatherEnabled) {
                     Spacer(Modifier.height(6.dp))
                     AboutMetaRow(
-                        label = "Forecast",
-                        value = weatherStatusText ?: "Fetching ${weatherCity.label}…"
+                        label = "Location",
+                        value = if (hasLocationPermission) "Accurate Device Location" else "Automatic (IP Address)"
                     )
-                    Spacer(Modifier.height(6.dp))
-                    WeatherCity.entries.forEach { city ->
-                        RadioRow(
-                            label = city.label,
-                            selected = weatherCity == city,
-                            onClick = { onSelectWeatherCity(city) }
-                        )
+                    Spacer(Modifier.height(4.dp))
+                    AboutMetaRow(
+                        label = "Forecast",
+                        value = weatherStatusText ?: "Detecting your location…"
+                    )
+                    if (!hasLocationPermission) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(LiquidColors.SurfaceElevated)
+                                .border(1.dp, LiquidColors.GlassBorder, CircleShape)
+                                .clickable(onClick = onRequestLocationPermission),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Allow Accurate Location",
+                                color = LiquidColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(

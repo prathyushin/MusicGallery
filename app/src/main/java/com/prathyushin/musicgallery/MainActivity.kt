@@ -125,7 +125,6 @@ import com.prathyushin.musicgallery.data.TasteBlendEngine
 import com.prathyushin.musicgallery.data.TasteCard
 import com.prathyushin.musicgallery.data.LiveWeatherService
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
-import com.prathyushin.musicgallery.data.WeatherCity
 import com.prathyushin.musicgallery.data.UpdatePromptState
 import com.prathyushin.musicgallery.data.CornerStyle
 import com.prathyushin.musicgallery.data.PlayerCoverStyle
@@ -375,7 +374,14 @@ fun MusicGalleryApp(
         )
     }
     var liveWeatherEnabled by remember { mutableStateOf(sessionStore.isLiveWeatherEnabled()) }
-    var weatherCity by remember { mutableStateOf(WeatherCity.fromId(sessionStore.getWeatherCityId())) }
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     var liveWeatherSeason by remember {
         mutableStateOf<ActiveSeason?>(
             sessionStore.getLastWeatherCode()?.let { code ->
@@ -405,13 +411,27 @@ fun MusicGalleryApp(
             liveWeatherSeason = null
             return
         }
-        weatherStatusText = "Fetching ${weatherCity.label}…"
+        hasLocationPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        weatherStatusText = if (hasLocationPermission) {
+            "Syncing accurate local weather…"
+        } else {
+            "Detecting local weather…"
+        }
         appScope.launch {
-            LiveWeatherService.fetchCurrentWeather(weatherCity)
+            LiveWeatherService.fetchCurrentWeatherForLocation(context.applicationContext)
                 .onSuccess { snap ->
                     liveWeatherSeason = snap.mappedSeason
                     liveWeatherTempC = snap.temperatureC
                     liveWeatherCode = snap.weatherCode
+                    snap.detectedRegion?.let { detected ->
+                        if (detected != userRegion) {
+                            userRegion = detected
+                            sessionStore.saveUserProfile(userName, detected)
+                        }
+                    }
                     weatherStatusText = "${snap.formattedSummary} -> ${snap.mappedSeason.badge}"
                     sessionStore.saveLastWeatherSnapshot(snap.formattedSummary, snap.temperatureC, snap.weatherCode)
                 }
@@ -421,6 +441,13 @@ fun MusicGalleryApp(
                         ?: "Offline · using calendar season"
                 }
         }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLocationPermission = granted
+        refreshLiveWeather()
     }
 
     val backupExportLauncher = rememberLauncherForActivityResult(
@@ -468,7 +495,6 @@ fun MusicGalleryApp(
                         .getOrDefault(SeasonPreference.AUTO)
                     customization = sessionStore.loadCustomization()
                     liveWeatherEnabled = sessionStore.isLiveWeatherEnabled()
-                    weatherCity = WeatherCity.fromId(sessionStore.getWeatherCityId())
                     libraryViewModel.scanLibrary()
                     backupStatusText = "Restored ${s.favoriteCount} favorites, ${s.playlistCount} playlists, ${s.playEventCount} plays"
                 }.onFailure { err ->
@@ -809,7 +835,7 @@ fun MusicGalleryApp(
         }
     }
 
-    LaunchedEffect(liveWeatherEnabled, weatherCity) {
+    LaunchedEffect(liveWeatherEnabled, hasLocationPermission) {
         refreshLiveWeather()
     }
 
@@ -1881,7 +1907,7 @@ fun MusicGalleryApp(
                     tagCleanupStatus = tagCleanupStatus,
                     accentColor = activePalette.accent,
                     liveWeatherEnabled = liveWeatherEnabled,
-                    weatherCity = weatherCity,
+                    hasLocationPermission = hasLocationPermission,
                     weatherStatusText = weatherStatusText,
                     backupStatusText = backupStatusText,
                     updateStatusText = updateStatusText,
@@ -1902,9 +1928,8 @@ fun MusicGalleryApp(
                         liveWeatherEnabled = enabled
                         sessionStore.saveLiveWeatherEnabled(enabled)
                     },
-                    onSelectWeatherCity = { city ->
-                        weatherCity = city
-                        sessionStore.saveWeatherCityId(city.id)
+                    onRequestLocationPermission = {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
                     onRefreshLiveWeather = { refreshLiveWeather() },
                     onToggleEqEnabled = controller::setEqEnabled,
@@ -2838,30 +2863,31 @@ fun MusicGalleryApp(
                                 )
                             }
                             if (liveWeatherEnabled) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(WeatherCity.entries) { city ->
-                                        val selected = city == weatherCity
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(if (selected) activePalette.accent.copy(alpha = 0.22f) else LiquidColors.SurfaceElevated)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (selected) activePalette.accent else LiquidColors.GlassBorder,
-                                                    shape = RoundedCornerShape(12.dp)
-                                                )
-                                                .clickable {
-                                                    weatherCity = city
-                                                    sessionStore.saveWeatherCityId(city.id)
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = city.label.substringBefore(","),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-                                                color = if (selected) activePalette.accent else LiquidColors.TextSecondary
-                                            )
-                                        }
+                                Text(
+                                    text = if (hasLocationPermission) {
+                                        "Location: Accurate device location"
+                                    } else {
+                                        "Location: Automatic via IP address"
+                                    },
+                                    color = LiquidColors.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (!hasLocationPermission) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(activePalette.accent.copy(alpha = 0.16f))
+                                            .border(1.dp, activePalette.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "Allow Accurate Location",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = activePalette.accent
+                                        )
                                     }
                                 }
                             }
