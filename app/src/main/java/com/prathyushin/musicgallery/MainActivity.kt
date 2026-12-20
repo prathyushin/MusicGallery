@@ -863,7 +863,7 @@ fun MusicGalleryApp(
         val active = currentTrack ?: return@LaunchedEffect
         if (!algorithmConfig.autoQueueSimilar || queueTracks.isEmpty()) return@LaunchedEffect
 
-        val nearEnd = currentQueueIndex >= (queueTracks.lastIndex - 3).coerceAtLeast(0)
+        val nearEnd = currentQueueIndex >= (queueTracks.lastIndex - 5).coerceAtLeast(0)
         if (!nearEnd) return@LaunchedEffect
 
         val isHybridOnlineQueue = HybridEndlessQueueEngine.isOnlineTrack(active) ||
@@ -873,27 +873,34 @@ fun MusicGalleryApp(
             if (isRefillingOnlineQueue) return@LaunchedEffect
             isRefillingOnlineQueue = true
             try {
-                val existingIds = queueTracks.map { it.id }.toSet()
-                val nextPage = endlessOnlinePage
-                endlessOnlinePage = nextPage + 1
-                val batch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
-                    seed = active,
-                    offlineLibrary = tracks,
-                    excludedIds = existingIds,
-                    topArtistNames = weeklyStats.topArtists.map { it.artist },
-                    favoriteIds = favorites,
-                    config = algorithmConfig,
-                    pageIndex = nextPage,
-                    batchSize = 10
-                )
-                if (batch.isNotEmpty()) {
-                    val onlineEntries = batch
+                val rollingExcludedIds = queueTracks.takeLast(80).map { it.id }.toSet()
+                var addedBatch = emptyList<Track>()
+                for (attempt in 0..1) {
+                    val nextPage = endlessOnlinePage
+                    endlessOnlinePage = nextPage + 1
+                    val candidateBatch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
+                        seed = active,
+                        offlineLibrary = tracks,
+                        excludedIds = rollingExcludedIds,
+                        topArtistNames = weeklyStats.topArtists.map { it.artist },
+                        favoriteIds = favorites,
+                        config = algorithmConfig,
+                        pageIndex = nextPage,
+                        batchSize = 12
+                    )
+                    if (candidateBatch.isNotEmpty()) {
+                        addedBatch = candidateBatch
+                        break
+                    }
+                }
+                if (addedBatch.isNotEmpty()) {
+                    val onlineEntries = addedBatch
                         .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
                         .associateBy { it.id }
                     if (onlineEntries.isNotEmpty()) {
                         streamTracksById = streamTracksById + onlineEntries
                     }
-                    controller.addAllToQueue(batch)
+                    controller.addAllToQueue(addedBatch)
                 }
             } finally {
                 isRefillingOnlineQueue = false

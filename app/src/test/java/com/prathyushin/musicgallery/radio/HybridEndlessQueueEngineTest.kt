@@ -169,4 +169,12 @@ class HybridEndlessQueueEngineTest {
         )
         assertTrue(normalScore > skippedScore)
     }
+
+    @org.junit.Test
+    fun computeRotatedOffset_wrapsCleanlyForInfiniteJourneys() {
+        val offsets = (0..40).map { HybridEndlessQueueEngine.computeRotatedOffset(it) }
+        org.junit.Assert.assertTrue(offsets.all { it in 0 until 240 })
+        org.junit.Assert.assertNotEquals(offsets[15], offsets[20])
+        org.junit.Assert.assertEquals(offsets[0], offsets[16])
+    }
 }

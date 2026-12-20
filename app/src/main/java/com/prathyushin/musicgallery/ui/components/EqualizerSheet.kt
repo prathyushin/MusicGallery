@@ -1,6 +1,15 @@
 package com.prathyushin.musicgallery.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -54,8 +62,10 @@ fun EqualizerSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -82,11 +92,12 @@ fun EqualizerSheetContent(
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(state.presetNames) { idx, name ->
-                FilterChip(
+                GlassChoicePill(
+                    label = name,
                     selected = state.presetIndex == idx,
-                    onClick = { onSelectPreset(idx) },
-                    label = { Text(name) },
-                    enabled = state.enabled
+                    accentColor = accentColor,
+                    enabled = state.enabled,
+                    onClick = { onSelectPreset(idx) }
                 )
             }
         }
@@ -194,14 +205,17 @@ fun EqualizerSheetContent(
                 color = accentColor
             )
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AmbientSoundMode.entries.forEach { mode ->
-                    FilterChip(
+                    GlassChoicePill(
+                        label = mode.label,
                         selected = ambientMode == mode,
-                        onClick = { AmbientSoundscapeEngine.setMode(mode) },
-                        label = { Text(mode.label) }
+                        accentColor = accentColor,
+                        onClick = { AmbientSoundscapeEngine.setMode(mode) }
                     )
                 }
             }
@@ -268,8 +282,10 @@ fun EqualizerSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AutoEqEngine.BUILT_IN_CATALOG.forEach { entry ->
-                    FilterChip(
+                    GlassChoicePill(
+                        label = entry.name,
                         selected = selectedAutoEqId == entry.id,
+                        accentColor = accentColor,
                         enabled = !dacState.bitPerfectEnabled,
                         onClick = {
                             selectedAutoEqId = entry.id
@@ -290,13 +306,54 @@ fun EqualizerSheetContent(
                                     onBandLevelChange(band.index, mbs.getOrElse(idx) { 0 })
                                 }
                             }
-                        },
-                        label = { Text(entry.name) }
+                        }
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun GlassChoicePill(
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        selected -> accentColor.copy(alpha = if (enabled) 0.22f else 0.12f)
+        LiquidColors.isLightMode -> Color.Black.copy(alpha = 0.04f)
+        else -> Color.White.copy(alpha = 0.055f)
+    }
+    val border = if (selected) accentColor.copy(alpha = if (enabled) 0.65f else 0.30f) else LiquidColors.GlassBorder
+    val contentColor = when {
+        !enabled -> LiquidColors.TextSecondary.copy(alpha = 0.45f)
+        selected -> LiquidColors.TextPrimary
+        else -> LiquidColors.TextSecondary
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(0.75.dp, border, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = contentColor,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

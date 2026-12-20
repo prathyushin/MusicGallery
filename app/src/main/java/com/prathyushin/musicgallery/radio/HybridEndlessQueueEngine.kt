@@ -41,8 +41,27 @@ object HybridEndlessQueueEngine {
         "hip hop beats",
         "jazz groove",
         "tamil",
-        "synthwave"
+        "synthwave",
+        "deep house",
+        "chillwave",
+        "dream pop",
+        "soul rnb",
+        "instrumental beats",
+        "indie rock",
+        "melodic techno",
+        "soft piano",
+        "retro funk",
+        "bedroom pop",
+        "ambient downtempo",
+        "cinematic chill",
+        "late night vibes",
+        "acoustic indie"
     )
+
+    internal fun computeRotatedOffset(pageIndex: Int, step: Int = 15, cycleWindow: Int = 240): Int {
+        val safePage = pageIndex.coerceAtLeast(0)
+        return (safePage * step) % cycleWindow
+    }
 
     fun isOnlineTrack(track: Track): Boolean {
         if (track.id < 0L) return true
@@ -319,16 +338,22 @@ object HybridEndlessQueueEngine {
 
         val queries = buildDiscoveryQueries(seed, topArtistNames, config, pageIndex)
         val collectedOnline = LinkedHashMap<Long, Track>()
-        val offset = (pageIndex * 12).coerceAtMost(180)
+        // Rotating offset never freezes at 180, allowing truly infinite multi-hour journeys
+        val offset = computeRotatedOffset(pageIndex)
+        val recencyExcluded = if (excludedIds.size > 80) {
+            excludedIds.toList().takeLast(80).toSet()
+        } else {
+            excludedIds
+        }
 
         for ((idx, query) in queries.withIndex()) {
             if (collectedOnline.size >= batchSize * 2) break
             val fetched = if (idx == 0) {
-                // First pass pulls from the unified multi-catalog mega-aggregator (Audius + ccMixter + Openverse + Musopen)
+                // First pass pulls from the unified multi-catalog mega-aggregator
                 FreeMusicMegaAggregator.fetchUnifiedPage(
                     query = query,
-                    pageIndex = pageIndex + 1,
-                    limitPerSource = 10
+                    pageIndex = (pageIndex % 25) + 1,
+                    limitPerSource = 12
                 ).getOrNull().orEmpty()
             } else {
                 AudiusCatalogClient.searchTracks(
@@ -339,40 +364,74 @@ object HybridEndlessQueueEngine {
             }
             for (catTrack in fetched) {
                 val track = catTrack.toTrack()
-                if (track.id !in excludedIds && track.id != seed.id) {
+                if (track.id !in recencyExcluded && track.id != seed.id) {
                     collectedOnline.putIfAbsent(track.id, track)
                 }
             }
         }
 
-        // Secondary open-source fallback (Internet Archive) if Audius returned too few new tracks
-        if (collectedOnline.size < batchSize / 2) {
+        // Secondary open-source fallback (Internet Archive) if online pool is running thin
+        if (collectedOnline.size < batchSize) {
             val categories = OpenMusicCategory.entries
             val cat = categories[pageIndex % categories.size]
             val archiveItems = OpenMusicCatalog.fetchCatalog(
                 category = cat,
                 userQuery = "",
-                limit = 8,
-                page = (pageIndex / categories.size) + 1
+                limit = 10,
+                page = ((pageIndex / categories.size) % 20) + 1
             ).getOrNull().orEmpty()
-            for (item in archiveItems.take(4)) {
+            for (item in archiveItems.take(6)) {
                 val resolved = OpenMusicCatalog.resolvePlayableTrack(item).getOrNull() ?: continue
-                if (resolved.id !in excludedIds && resolved.id != seed.id) {
+                if (resolved.id !in recencyExcluded && resolved.id != seed.id) {
                     collectedOnline.putIfAbsent(resolved.id, resolved)
                 }
             }
         }
 
-        blendOnlineAndOffline(
+        // Tertiary fresh-seed trending guarantee so pagination never dries up
+        if (collectedOnline.size < batchSize / 2) {
+            val freshSeed = ROTATING_DISCOVERY_SEEDS[(pageIndex + 7) % ROTATING_DISCOVERY_SEEDS.size]
+            val fallbackFetched = AudiusCatalogClient.searchTracks(
+                query = freshSeed,
+                limit = 20,
+                offset = 0
+            ).getOrNull().orEmpty()
+            for (catTrack in fallbackFetched) {
+                val track = catTrack.toTrack()
+                if (track.id != seed.id) {
+                    collectedOnline.putIfAbsent(track.id, track)
+                }
+            }
+        }
+
+        val blended = blendOnlineAndOffline(
             seed = seed,
             onlineCandidates = collectedOnline.values.toList(),
             offlineLibrary = offlineLibrary,
-            excludedIds = excludedIds,
+            excludedIds = recencyExcluded,
             topArtistNames = topArtistNames,
             favoriteIds = favoriteIds,
             skippedArtists = skippedArtists,
             config = config,
             batchSize = batchSize
         )
+
+        if (blended.isNotEmpty()) {
+            blended
+        } else {
+            // Never return an empty dead-end: fall back to relaxed online pool or shuffled offline tracks
+            val relaxedOnline = collectedOnline.values
+                .filter { it.id != seed.id }
+                .shuffled()
+                .take(batchSize)
+            if (relaxedOnline.isNotEmpty()) {
+                relaxedOnline
+            } else {
+                offlineLibrary
+                    .filter { it.id != seed.id && !isOnlineTrack(it) }
+                    .shuffled()
+                    .take(batchSize)
+            }
+        }
     }
 }
