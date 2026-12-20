@@ -485,25 +485,43 @@ class PlaybackController(
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
             _sleepTimerRemainingMs.value = null
+            SleepTimerLiveUpdate.cancel(appContext)
             enqueueOrRun { controller?.volume = 1.0f }
             return
         }
-        val endTime = System.currentTimeMillis() + minutes * 60_000L
+        val totalDurationMs = minutes * 60_000L
+        val endTime = System.currentTimeMillis() + totalDurationMs
         val fadeWindowMs = 15_000L
+        var lastLiveUpdateMs = 0L
+        var enteredFadeNotified = false
         sleepTimerJob = scope.launch {
             while (isActive && !released) {
-                val remaining = endTime - System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                val remaining = endTime - now
                 if (remaining <= 0L) {
                     _sleepTimerRemainingMs.value = null
+                    SleepTimerLiveUpdate.cancel(appContext)
                     enqueueOrRun {
                         controller?.pause()
                         controller?.volume = 1.0f
                     }
                     break
                 }
-                if (remaining <= fadeWindowMs) {
+                val inFade = remaining <= fadeWindowMs
+                if (inFade) {
                     val frac = (remaining.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.05f, 1.0f)
                     enqueueOrRun { controller?.volume = frac }
+                }
+                if (lastLiveUpdateMs == 0L || (now - lastLiveUpdateMs >= 5_000L) || (inFade && !enteredFadeNotified)) {
+                    lastLiveUpdateMs = now
+                    if (inFade) enteredFadeNotified = true
+                    SleepTimerLiveUpdate.postOrUpdate(
+                        context = appContext,
+                        totalDurationMs = totalDurationMs,
+                        remainingMs = remaining,
+                        endTimeMillis = endTime,
+                        trackTitle = controller?.currentMediaItem?.mediaMetadata?.title?.toString()
+                    )
                 }
                 _sleepTimerRemainingMs.value = remaining
                 delay(500L)
@@ -633,6 +651,7 @@ class PlaybackController(
         sleepTimerJob = null
         _sleepTimerRemainingMs.value = null
         _sleepSongsRemaining.value = null
+        SleepTimerLiveUpdate.cancel(appContext)
         enqueueOrRun { controller?.volume = 1.0f }
     }
 

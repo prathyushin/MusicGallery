@@ -4,6 +4,8 @@
 -keep class com.prathyushin.musicgallery.radio.LibraryIndexWorker { *; }
 -keep class com.prathyushin.musicgallery.library.RealLibraryViewModel { *; }
 -keep class com.prathyushin.musicgallery.widget.** { *; }
+-keep class com.prathyushin.musicgallery.aod.** { *; }
+-keep class com.prathyushin.musicgallery.ui.lockscreen.** { *; }
 
 # Keep ViewModel & AndroidViewModel subclasses and constructors (reflection by ViewModelProvider)
 -keep class * extends androidx.lifecycle.ViewModel {

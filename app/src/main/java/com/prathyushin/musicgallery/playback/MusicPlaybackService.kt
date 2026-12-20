@@ -17,6 +17,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaConstants
+import com.prathyushin.musicgallery.widget.WidgetPlaybackSnapshot
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -276,10 +281,14 @@ class MusicPlaybackService : MediaLibraryService() {
                     .add(SessionCommand(CMD_SET_CROSSFADE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_MUSIC_HAPTICS, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_PODCAST_REWIND_15, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_PODCAST_FORWARD_30, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_PODCAST_CYCLE_SPEED, Bundle.EMPTY))
                     .build()
 
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(sessionCommands)
+                    .setMediaButtonPreferences(buildMediaButtonPreferences(session.player))
                     .build()
             }
 
@@ -334,6 +343,27 @@ class MusicPlaybackService : MediaLibraryService() {
                         val enabled = args.getBoolean(ARG_ENABLED, false)
                         val sid = exoPlayer?.audioSessionId ?: 0
                         if (sid != 0) hapticsEngine.attachToAudioSession(sid, enabled) else hapticsEngine.setEnabled(enabled)
+                    }
+                    CMD_PODCAST_REWIND_15 -> {
+                        val p = exoPlayer
+                        if (p != null) p.seekTo((p.currentPosition - 15_000L).coerceAtLeast(0L))
+                    }
+                    CMD_PODCAST_FORWARD_30 -> {
+                        val p = exoPlayer
+                        if (p != null) {
+                            val dur = p.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                            p.seekTo((p.currentPosition + 30_000L).coerceAtMost(dur))
+                        }
+                    }
+                    CMD_PODCAST_CYCLE_SPEED -> {
+                        val p = exoPlayer
+                        if (p != null) {
+                            val speeds = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                            val cur = p.playbackParameters.speed
+                            val next = speeds.firstOrNull { it > cur + 0.05f } ?: speeds.first()
+                            p.setPlaybackSpeed(next)
+                            refreshCustomLayout()
+                        }
                     }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -419,9 +449,67 @@ class MusicPlaybackService : MediaLibraryService() {
                 val resolved = AndroidAutoLibraryBrowser.resolvePlayableItems(mediaItems, tracks).toMutableList()
                 return Futures.immediateFuture(resolved)
             }
+
+            override fun onPlaybackResumption(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val exec = bitmapExecutor
+                    ?: return Futures.immediateFailedFuture(IllegalStateException("Executor unavailable"))
+                return exec.submit<MediaSession.MediaItemsWithStartPosition> {
+                    val restored = sessionStore.loadMusicSession()
+                    val deviceTracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                    val trackById = deviceTracks.associateBy { it.id }
+
+                    val orderedTracks = if (restored != null && restored.queueIds.isNotEmpty()) {
+                        restored.queueIds.mapNotNull { trackById[it] }.ifEmpty { deviceTracks.take(50) }
+                    } else {
+                        deviceTracks.take(50)
+                    }
+
+                    val startIndex = if (restored?.currentTrackId != null) {
+                        orderedTracks.indexOfFirst { it.id == restored.currentTrackId }.coerceAtLeast(0)
+                    } else 0
+                    val startPositionMs = restored?.positionMs?.coerceAtLeast(0L) ?: 0L
+
+                    val mediaItems = orderedTracks.mapIndexed { idx, track ->
+                        val isCurrent = idx == startIndex
+                        val pct = if (isCurrent && track.durationMs > 0L) {
+                            (startPositionMs.toDouble() / track.durationMs.toDouble()).coerceIn(0.0, 1.0)
+                        } else 0.0
+                        val extras = Bundle().apply {
+                            putInt(
+                                MediaConstants.EXTRAS_KEY_COMPLETION_STATUS,
+                                if (isCurrent && startPositionMs > 0L) {
+                                    MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED
+                                } else {
+                                    MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED
+                                }
+                            )
+                            putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, pct)
+                        }
+                        val meta = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .setAlbumTitle(track.album)
+                            .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                            .setIsPlayable(true)
+                            .setIsBrowsable(false)
+                            .setExtras(extras)
+                            .build()
+                        MediaItem.Builder()
+                            .setMediaId(track.id.toString())
+                            .setUri(track.contentUri ?: "")
+                            .setMediaMetadata(meta)
+                            .build()
+                    }
+                    MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs)
+                }
+            }
         }
 
-        mediaSession = MediaLibrarySession.Builder(this, player, callback)
+        val sessionPlayer = DualSpaceForwardingPlayer(player)
+        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, callback)
             .setSessionActivity(sessionActivity)
             .setBitmapLoader(ScopedArtworkBitmapLoader(executor))
             .build()
@@ -454,26 +542,66 @@ class MusicPlaybackService : MediaLibraryService() {
         audioDeviceCallback = deviceCb
         runCatching { am?.registerAudioDeviceCallback(deviceCb, mainHandler) }
         registerLockScreenReceiver()
+        mainHandler.post { WidgetUpdater.publishGeneratedPreviews(applicationContext) }
+    }
+
+    private fun isPodcastMediaItem(item: MediaItem?): Boolean {
+        val id = item?.mediaId.orEmpty()
+        return id.startsWith("podcast:") || id.startsWith("episode:")
+    }
+
+    private fun buildMediaButtonPreferences(player: Player): ImmutableList<CommandButton> {
+        val item = player.currentMediaItem
+        if (isPodcastMediaItem(item)) {
+            val speedLabel = String.format(java.util.Locale.US, "%.2gx", player.playbackParameters.speed)
+            val rewind15 = CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
+                .setDisplayName("Rewind 15s")
+                .setSlots(CommandButton.SLOT_BACK)
+                .setSessionCommand(SessionCommand(CMD_PODCAST_REWIND_15, Bundle.EMPTY))
+                .build()
+            val forward30 = CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
+                .setDisplayName("Forward 30s")
+                .setSlots(CommandButton.SLOT_FORWARD)
+                .setSessionCommand(SessionCommand(CMD_PODCAST_FORWARD_30, Bundle.EMPTY))
+                .build()
+            val speedBtn = CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED)
+                .setDisplayName("Speed $speedLabel")
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .setSessionCommand(SessionCommand(CMD_PODCAST_CYCLE_SPEED, Bundle.EMPTY))
+                .build()
+            return ImmutableList.of(rewind15, forward30, speedBtn)
+        }
+
+        val currentId = item?.mediaId?.toLongOrNull()
+        val isFavorite = currentId != null && currentId in database.getFavoriteIds()
+        val favButton = CommandButton.Builder(
+            if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        )
+            .setDisplayName(if (isFavorite) "Remove favorite" else "Add to favorites")
+            .setCustomIconResId(if (isFavorite) R.drawable.ic_notif_fav_on else R.drawable.ic_notif_fav_off)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setSessionCommand(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+            .build()
+
+        val repeatIcon = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+            else -> CommandButton.ICON_REPEAT_OFF
+        }
+        val repeatButton = CommandButton.Builder(repeatIcon)
+            .setDisplayName("Repeat")
+            .setCustomIconResId(R.drawable.ic_notif_repeat)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+            .build()
+
+        return ImmutableList.of(favButton, repeatButton)
     }
 
     private fun refreshCustomLayout() {
         val session = mediaSession ?: return
-        val currentId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
-        val isFavorite = currentId != null && currentId in database.getFavoriteIds()
-
-        val favButton = CommandButton.Builder()
-            .setDisplayName(if (isFavorite) "Remove favorite" else "Add to favorites")
-            .setIconResId(if (isFavorite) R.drawable.ic_notif_fav_on else R.drawable.ic_notif_fav_off)
-            .setSessionCommand(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
-            .build()
-
-        val repeatButton = CommandButton.Builder()
-            .setDisplayName("Repeat")
-            .setIconResId(R.drawable.ic_notif_repeat)
-            .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
-            .build()
-
-        session.setCustomLayout(ImmutableList.of(favButton, repeatButton))
+        val buttons = buildMediaButtonPreferences(session.player)
+        session.setMediaButtonPreferences(buttons)
     }
 
     private fun computeNormalizedVolume(trackId: Long?): Float {
@@ -558,17 +686,59 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             WidgetUpdater.ACTION_NEXT -> player?.seekToNextMediaItem()
             WidgetUpdater.ACTION_PREV -> player?.seekToPreviousMediaItem()
+            WidgetUpdater.ACTION_TOGGLE_FAVORITE -> {
+                val trackId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+                if (trackId != null) {
+                    database.toggleFavorite(trackId)
+                    refreshCustomLayout()
+                    updateHomeWidgets()
+                }
+            }
+            WidgetUpdater.ACTION_CYCLE_REPEAT -> if (player != null) {
+                player.repeatMode = when (player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                refreshCustomLayout()
+                updateHomeWidgets()
+            }
+            WidgetUpdater.ACTION_AMBIENT_RAIN -> toggleAmbientFromWidget(AmbientSoundMode.MONSOON_RAIN)
+            WidgetUpdater.ACTION_AMBIENT_OCEAN -> toggleAmbientFromWidget(AmbientSoundMode.OCEAN_WAVES)
+            WidgetUpdater.ACTION_AMBIENT_FIRE -> toggleAmbientFromWidget(AmbientSoundMode.FIREPLACE)
+            WidgetUpdater.ACTION_AMBIENT_FOCUS -> toggleAmbientFromWidget(AmbientSoundMode.BROWN_NOISE)
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun toggleAmbientFromWidget(mode: AmbientSoundMode) {
+        val next = if (AmbientSoundscapeEngine.mode.value == mode) AmbientSoundMode.OFF else mode
+        AmbientSoundscapeEngine.setMode(next)
+        updateHomeWidgets()
     }
 
     private fun updateHomeWidgets() {
         val player = exoPlayer ?: return
         val item = player.currentMediaItem
         val meta = item?.mediaMetadata
-        val title = meta?.title?.toString()
-        val artist = meta?.artist?.toString()
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Music Gallery"
+        val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Tap to play offline library"
         val isPlaying = player.isPlaying
+        val positionMs = player.currentPosition.coerceAtLeast(0L)
+        val durationMs = player.duration.coerceAtLeast(0L)
+        val currentId = item?.mediaId?.toLongOrNull()
+        val isFav = currentId != null && currentId in database.getFavoriteIds()
+        val upNext = buildList {
+            val curIdx = player.currentMediaItemIndex
+            val count = player.mediaItemCount
+            for (offset in 1..3) {
+                val idx = curIdx + offset
+                if (idx in 0 until count) {
+                    val t = player.getMediaItemAt(idx).mediaMetadata.title?.toString()
+                    if (!t.isNullOrBlank()) add(t)
+                }
+            }
+        }
         val artUri = meta?.artworkUri
 
         if (artUri != null) {
@@ -580,12 +750,43 @@ class MusicPlaybackService : MediaLibraryService() {
                         contentResolver.openInputStream(artUri)?.use { BitmapFactory.decodeStream(it) }
                     }
                 }.getOrNull()
+                val accent = if (bmp != null) {
+                    runCatching {
+                        val p = androidx.palette.graphics.Palette.from(bmp).generate()
+                        p.getVibrantColor(p.getLightVibrantColor(android.graphics.Color.rgb(55, 129, 252)))
+                    }.getOrDefault(android.graphics.Color.rgb(55, 129, 252))
+                } else android.graphics.Color.rgb(55, 129, 252)
                 mainHandler.post {
-                    WidgetUpdater.updateAll(applicationContext, title, artist, isPlaying, bmp)
+                    WidgetUpdater.publishSnapshot(
+                        context = applicationContext,
+                        newSnapshot = WidgetPlaybackSnapshot(
+                            title = title,
+                            artist = artist,
+                            isPlaying = isPlaying,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            isFavorite = isFav,
+                            upNextTitles = upNext,
+                            artwork = bmp,
+                            accentColor = accent
+                        )
+                    )
                 }
             }
         } else {
-            WidgetUpdater.updateAll(applicationContext, title, artist, isPlaying, null)
+            WidgetUpdater.publishSnapshot(
+                context = applicationContext,
+                newSnapshot = WidgetPlaybackSnapshot(
+                    title = title,
+                    artist = artist,
+                    isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isFavorite = isFav,
+                    upNextTitles = upNext,
+                    artwork = null
+                )
+            )
         }
     }
 
@@ -683,7 +884,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         val player = exoPlayer ?: return
-                        if (player.isPlaying && sessionStore.isLockScreenPlayerEnabled()) {
+                        // Tier-2 BAL-compliant auto-launch: strictly opt-in and gated on SYSTEM_ALERT_WINDOW
+                        val canOverlay = Settings.canDrawOverlays(this@MusicPlaybackService)
+                        if (player.isPlaying && sessionStore.isLockScreenAutoLaunchEnabled() && canOverlay) {
                             runCatching {
                                 val lockIntent = Intent(this@MusicPlaybackService, LockScreenPlayerActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -710,6 +913,30 @@ class MusicPlaybackService : MediaLibraryService() {
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
+
+    /**
+     * Wraps ExoPlayer with ForwardingSimpleBasePlayer so podcast episodes cleanly filter
+     * COMMAND_SEEK_TO_PREVIOUS / COMMAND_SEEK_TO_NEXT out of available commands and
+     * onAvailableCommandsChanged, allowing SLOT_BACK (Rewind 15s) & SLOT_FORWARD (Forward 30s)
+     * to render reliably across Pixel, Samsung One UI, and OxygenOS 15/16.
+     */
+    private inner class DualSpaceForwardingPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
+        override fun getState(): State {
+            val base = super.getState()
+            val isPodcast = isPodcastMediaItem(player.currentMediaItem)
+            if (!isPodcast) return base
+            val filtered = base.availableCommands.buildUpon()
+                .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .remove(Player.COMMAND_SEEK_TO_NEXT)
+                .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .build()
+            return base.buildUpon()
+                .setAvailableCommands(filtered)
+                .build()
+        }
+    }
+
     companion object {
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"
@@ -725,6 +952,9 @@ class MusicPlaybackService : MediaLibraryService() {
         const val CMD_SET_CROSSFADE = "com.prathyushin.musicgallery.CMD_SET_CROSSFADE"
         const val CMD_SET_SKIP_SILENCE = "com.prathyushin.musicgallery.CMD_SET_SKIP_SILENCE"
         const val CMD_SET_MUSIC_HAPTICS = "com.prathyushin.musicgallery.CMD_SET_MUSIC_HAPTICS"
+        const val CMD_PODCAST_REWIND_15 = "com.prathyushin.musicgallery.CMD_PODCAST_REWIND_15"
+        const val CMD_PODCAST_FORWARD_30 = "com.prathyushin.musicgallery.CMD_PODCAST_FORWARD_30"
+        const val CMD_PODCAST_CYCLE_SPEED = "com.prathyushin.musicgallery.CMD_PODCAST_CYCLE_SPEED"
 
         const val ARG_ENABLED = "enabled"
         const val ARG_BAND_INDEX = "band_index"

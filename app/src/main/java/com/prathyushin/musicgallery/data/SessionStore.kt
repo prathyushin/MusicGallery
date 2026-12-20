@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
+import com.prathyushin.musicgallery.widget.WidgetCornerProfile
+import com.prathyushin.musicgallery.widget.WidgetSurfaceTheme
+import com.prathyushin.musicgallery.widget.WidgetVisualConfig
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.ui.components.AppDestination
@@ -264,6 +267,75 @@ class SessionStore(context: Context) {
 
     fun isLockScreenPlayerEnabled(): Boolean = prefs.getBoolean(KEY_LOCK_SCREEN_PLAYER, true)
 
+    /** Tier-2 Power-User Auto-Launch Lock Screen (OFF by default, gated on SYSTEM_ALERT_WINDOW). */
+    fun setLockScreenAutoLaunchEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCK_SCREEN_AUTO_LAUNCH, enabled).apply()
+    }
+
+    fun isLockScreenAutoLaunchEnabled(): Boolean = prefs.getBoolean(KEY_LOCK_SCREEN_AUTO_LAUNCH, false)
+
+    fun setLockScreenGlassTint(tint: Float) {
+        prefs.edit().putFloat(KEY_LOCK_SCREEN_GLASS_TINT, tint.coerceIn(0.15f, 0.92f)).apply()
+    }
+
+    fun getLockScreenGlassTint(): Float = prefs.getFloat(KEY_LOCK_SCREEN_GLASS_TINT, 0.52f).coerceIn(0.15f, 0.92f)
+
+    fun setAodGhostArtEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AOD_GHOST_ART, enabled).apply()
+    }
+
+    fun isAodGhostArtEnabled(): Boolean = prefs.getBoolean(KEY_AOD_GHOST_ART, false)
+
+    fun setAodBatteryFloorPercent(percent: Int) {
+        prefs.edit().putInt(KEY_AOD_BATTERY_FLOOR, percent.coerceIn(5, 40)).apply()
+    }
+
+    fun getAodBatteryFloorPercent(): Int = prefs.getInt(KEY_AOD_BATTERY_FLOOR, 15).coerceIn(5, 40)
+
+    fun setStandByKeepBrightEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STANDBY_KEEP_BRIGHT, enabled).apply()
+    }
+
+    fun isStandByKeepBrightEnabled(): Boolean = prefs.getBoolean(KEY_STANDBY_KEEP_BRIGHT, false)
+
+    fun setStandByRedNightstandEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STANDBY_RED_NIGHTSTAND, enabled).apply()
+    }
+
+    fun isStandByRedNightstandEnabled(): Boolean = prefs.getBoolean(KEY_STANDBY_RED_NIGHTSTAND, true)
+
+    fun saveWidgetConfig(appWidgetId: Int, config: WidgetVisualConfig) {
+        prefs.edit()
+            .putString("widget_theme_$appWidgetId", config.theme.name)
+            .putFloat("widget_opacity_$appWidgetId", config.glassOpacity.coerceIn(0.45f, 1.0f))
+            .putString("widget_corner_$appWidgetId", config.cornerProfile.name)
+            .putBoolean("widget_badge_$appWidgetId", config.showAudioBadge)
+            .putBoolean("widget_wave_$appWidgetId", config.showWaveform)
+            .putBoolean("widget_chrono_$appWidgetId", config.showChronometer)
+            .apply()
+    }
+
+    fun loadWidgetConfig(appWidgetId: Int): WidgetVisualConfig {
+        val theme = runCatching {
+            WidgetSurfaceTheme.valueOf(
+                prefs.getString("widget_theme_$appWidgetId", WidgetSurfaceTheme.LIQUID_GLASS_DYNAMIC.name)!!
+            )
+        }.getOrDefault(WidgetSurfaceTheme.LIQUID_GLASS_DYNAMIC)
+        val corner = runCatching {
+            WidgetCornerProfile.valueOf(
+                prefs.getString("widget_corner_$appWidgetId", WidgetCornerProfile.BALANCED.name)!!
+            )
+        }.getOrDefault(WidgetCornerProfile.BALANCED)
+        return WidgetVisualConfig(
+            theme = theme,
+            glassOpacity = prefs.getFloat("widget_opacity_$appWidgetId", 0.78f).coerceIn(0.45f, 1.0f),
+            cornerProfile = corner,
+            showAudioBadge = prefs.getBoolean("widget_badge_$appWidgetId", true),
+            showWaveform = prefs.getBoolean("widget_wave_$appWidgetId", true),
+            showChronometer = prefs.getBoolean("widget_chrono_$appWidgetId", true)
+        )
+    }
+
     fun setMusicHapticsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MUSIC_HAPTICS, enabled).apply()
     }
@@ -480,6 +552,12 @@ class SessionStore(context: Context) {
         private const val KEY_SKIP_SILENCE = "audio_skip_silence"
         private const val KEY_SHAKE_SKIP = "gesture_shake_skip"
         private const val KEY_LOCK_SCREEN_PLAYER = "lock_screen_player_enabled"
+        private const val KEY_LOCK_SCREEN_AUTO_LAUNCH = "lock_screen_auto_launch_enabled"
+        private const val KEY_LOCK_SCREEN_GLASS_TINT = "lock_screen_glass_tint"
+        private const val KEY_AOD_GHOST_ART = "aod_ghost_art_enabled"
+        private const val KEY_AOD_BATTERY_FLOOR = "aod_battery_floor_percent"
+        private const val KEY_STANDBY_KEEP_BRIGHT = "standby_keep_bright"
+        private const val KEY_STANDBY_RED_NIGHTSTAND = "standby_red_nightstand"
         private const val KEY_MUSIC_HAPTICS = "audio_music_haptics"
         private const val KEY_EXCLUDED_TASTE = "algo_excluded_taste_titles"
         private const val KEY_LAST_COLLECTION_TITLE = "last_collection_title"

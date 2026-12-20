@@ -4,12 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_glass_bg"
-    android:padding="10dp">
+    android:clipToOutline="true">
 
     <ImageView
         android:id="@+id/widget_art"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:contentDescription="Vinyl Turntable"
         android:scaleType="centerCrop"
         android:src="@drawable/ic_music_notification" />
 
@@ -17,10 +18,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#B309090B"
+        android:background="#B3070A10"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="8dp">
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="7dp">
 
         <TextView
             android:id="@+id/widget_title"
@@ -36,12 +38,12 @@
 
         <ImageButton
             android:id="@+id/widget_play_pause"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/widget_accent_circle"
             android:contentDescription="Play or pause"
-            android:padding="6dp"
+            android:padding="7dp"
             android:src="@drawable/ic_widget_play" />
     </LinearLayout>
 </FrameLayout>

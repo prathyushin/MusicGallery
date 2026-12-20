@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -136,6 +138,28 @@
             android:showWhenLocked="true"
             android:turnScreenOn="false"
             android:theme="@style/Theme.MusicGallery" />
+        <activity
+            android:name=".aod.AodPlayerActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="false"
+            android:theme="@style/Theme.MusicGallery" />
+        <activity
+            android:name=".aod.DreamSettingsActivity"
+            android:exported="true"
+            android:label="StandBy Console Settings"
+            android:theme="@style/Theme.MusicGallery" />
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="Customize Music Gallery Widget"
+            android:theme="@style/Theme.MusicGallery">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".playback.MusicPlaybackService"
             android:exported="true"
@@ -146,10 +170,30 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".aod.MusicStandByDreamService"
+            android:exported="true"
+            android:label="Music Gallery StandBy"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/music_standby_dream" />
+        </service>
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".widget.MusicWidgetCompactProvider"
             android:exported="false"
-            android:label="Music Gallery Pill (4x1)">
+            android:label="Liquid Glass Capsule (4x1)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -160,7 +204,7 @@
         <receiver
             android:name=".widget.MusicWidgetCardProvider"
             android:exported="false"
-            android:label="Music Gallery Card (4x2)">
+            android:label="Liquid Glass Hero (4x2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -171,13 +215,57 @@
         <receiver
             android:name=".widget.MusicWidgetMinimalProvider"
             android:exported="false"
-            android:label="Music Gallery Tile (2x2)">
+            android:label="Tactile Vinyl Turntable (2x2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_minimal_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MusicWidgetCassetteProvider"
+            android:exported="false"
+            android:label="Retro Hi-Fi Cassette (4x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cassette_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MusicWidgetLyricsProvider"
+            android:exported="false"
+            android:label="Live Synced Lyrics (4x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyrics_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MusicWidgetAmbientProvider"
+            android:exported="false"
+            android:label="Ambient &amp; Moods (2x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ambient_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MusicWidgetStudioProvider"
+            android:exported="false"
+            android:label="Studio Dashboard (4x4)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_studio_info" />
         </receiver>
         <receiver
             android:name=".data.ListeningReminderReceiver"

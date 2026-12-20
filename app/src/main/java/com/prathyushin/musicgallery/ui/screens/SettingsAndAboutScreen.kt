@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import android.content.Intent
+import java.util.Locale
+import com.prathyushin.musicgallery.data.SessionStore
+import android.os.Build
 import android.widget.Toast
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
@@ -46,6 +49,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import android.provider.Settings
+import com.prathyushin.musicgallery.aod.AodPlayerActivity
+import com.prathyushin.musicgallery.playback.SleepTimerLiveUpdate
 import androidx.compose.material.icons.rounded.Backup
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -843,6 +848,7 @@ private fun PlaybackSettingsPage(
                     checked = lockScreenPlayerEnabled,
                     onCheckedChange = onToggleLockScreenPlayer
                 )
+                LockScreenAndAodWizardSection()
                 ToggleRow(
                     label = "Music Haptics (Tactile Audio)",
                     checked = musicHapticsEnabled && musicHapticsSupported,
@@ -2036,6 +2042,121 @@ private fun FeedbackSettingsPage(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun LockScreenAndAodWizardSection() {
+    val context = LocalContext.current
+    val store = remember(context) { SessionStore(context.applicationContext) }
+    var autoLaunchEnabled by remember { mutableStateOf(store.isLockScreenAutoLaunchEnabled()) }
+    var ghostArtEnabled by remember { mutableStateOf(store.isAodGhostArtEnabled()) }
+    val hasOverlayPerm = remember(autoLaunchEnabled) { Settings.canDrawOverlays(context) }
+    val manufacturer = remember { Build.MANUFACTURER.orEmpty().lowercase(Locale.US) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ToggleRow(
+            label = "Auto-Launch Lock Screen on Wake (Opt-In)",
+            checked = autoLaunchEnabled,
+            onCheckedChange = { enabled ->
+                autoLaunchEnabled = enabled
+                store.setLockScreenAutoLaunchEnabled(enabled)
+            }
+        )
+        if (autoLaunchEnabled && !hasOverlayPerm) {
+            val oemHint = when {
+                manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") ->
+                    "Xiaomi HyperOS/MIUI: Enable 'Display over other apps' AND 'Display pop-up windows while running in background' under App Info -> Other permissions."
+                manufacturer.contains("samsung") ->
+                    "Samsung One UI: Grant 'Appear on top' and set Battery -> Unrestricted so Now Bar & lock controls stay pinned."
+                else ->
+                    "Android 15-17 sideloaded APKs: Open App Info -> 3-dot menu -> Allow restricted settings, then enable 'Display over other apps'."
+            }
+            Text(
+                text = oemHint,
+                color = Color(0xFFFFB74D),
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Grant Overlay",
+                    color = Color(0xFF64DBE8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            val i = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(i) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+                Text(
+                    text = "Open App Info",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            val i = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(i) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        ToggleRow(
+            label = "OLED Ambient Ghost Art (72dp @ 30% Glow)",
+            checked = ghostArtEnabled,
+            onCheckedChange = {
+                ghostArtEnabled = it
+                store.setAodGhostArtEnabled(it)
+            }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "StandBy Screen Saver",
+                color = Color(0xFF64DBE8),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+            Text(
+                text = "Live Updates Settings",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable { SleepTimerLiveUpdate.openPromotionSettings(context) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
         }
     }
 }
