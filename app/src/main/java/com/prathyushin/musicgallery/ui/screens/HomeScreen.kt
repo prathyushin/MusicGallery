@@ -70,7 +70,6 @@ import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
-import com.prathyushin.musicgallery.ui.components.SonicRadarCard
 import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
@@ -680,26 +679,6 @@ fun HomeScreen(
                 }
             }
 
-            if (tracks.size >= 3) {
-                item {
-                    val recentIdSet = remember(recentlyPlayed) { recentlyPlayed.map { it.id }.toSet() }
-                    SonicRadarCard(
-                        tracks = tracks,
-                        favorites = favorites,
-                        recentIds = recentIdSet,
-                        accentColor = accentColor,
-                        onPlayTrack = { track, queue ->
-                            val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                            onPlayTracks(queue, idx)
-                        },
-                        onToggleFavorite = onToggleFavorite,
-                        onStartRadarMix = { queue ->
-                            if (queue.isNotEmpty()) onPlayTracks(queue, 0)
-                        }
-                    )
-                }
-            }
-
             if (lastCollection != null && onResumeLastCollection != null) {
                 item {
                     LiquidGlassContainer(
@@ -1232,26 +1211,6 @@ fun HomeScreen(
                 }
             }
 
-            item {
-                SectionHeader("All Music", "${tracks.size} songs available offline")
-            }
-            items(tracks, key = { "all-${it.id}" }) { track ->
-                TrackRow(
-                    track = track,
-                    isPlayingCurrent = track.id == currentTrackId,
-                    isFavorite = track.id in favorites,
-                    onClick = {
-                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        onPlayTracks(tracks, idx)
-                    },
-                    onToggleFavorite = { onToggleFavorite(track.id) },
-                    onStartRadio = { onStartRadio(track) },
-                    onPlayNext = { onPlayNext(track) },
-                    onAddToQueue = { onAddToQueue(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onInspectTrack = { onInspectTrack(track) }
-                )
-            }
         }
     }
 }
