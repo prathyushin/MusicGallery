@@ -47,6 +47,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import android.provider.Settings
 import com.prathyushin.musicgallery.aod.AodPlayerActivity
@@ -958,10 +960,27 @@ private fun LibrarySettingsPage(
                     )
                     Spacer(Modifier.height(6.dp))
                     duplicateGroups.take(5).forEach { grp ->
-                        AboutMetaRow(
-                            "${grp.title} (${grp.tracks.size} copies)",
-                            grp.artist
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = grp.title,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${grp.artist} · ${grp.tracks.size} copies",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1218,7 +1237,7 @@ private fun AtmosphereSettingsPage(
         item {
             SettingsCategoryCard(
                 icon = Icons.Rounded.Person,
-                title = "Change Region (Global / India Kerala)",
+                title = "Change Region (Global / India)",
                 subtitle = "Current: ${userRegion.label}",
                 accentColor = accentColor,
                 onClick = onOpenProfile
@@ -1474,7 +1493,8 @@ fun AboutScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 26.dp),
+                        .fillMaxWidth()
+                        .padding(top = 26.dp, start = 24.dp, end = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -1483,13 +1503,17 @@ fun AboutScreen(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp
                         ),
-                        color = Color.White
+                        color = Color.White,
+                        textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "v${AppVersion.NAME} · ${AppVersion.RELEASE_TITLE}",
+                        text = "v${AppVersion.NAME} · Liquid Glass",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.80f)
+                        color = Color.White.copy(alpha = 0.80f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1498,7 +1522,7 @@ fun AboutScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -1507,7 +1531,7 @@ fun AboutScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(accentColor.copy(alpha = 0.28f))
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
@@ -1520,32 +1544,34 @@ fun AboutScreen(
                             )
                         }
                         Spacer(Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Built by Prathyush & Pranav",
+                                text = "Prathyush & Pranav",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Offline-first · Crafted with care",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f)
+                                color = Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-
-                    Spacer(Modifier.width(8.dp))
 
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(Color.White)
                             .clickable { showMoreInfo = !showMoreInfo }
-                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = if (showMoreInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = null,
                             tint = Color.Black,
                             modifier = Modifier.size(16.dp)
@@ -1554,7 +1580,9 @@ fun AboutScreen(
                         Text(
                             text = if (showMoreInfo) "Less Info" else "More Info",
                             color = Color.Black,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1801,11 +1829,20 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            color = LiquidColors.TextPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
@@ -1820,9 +1857,29 @@ private fun SliderRow(
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
-            Text(valueText, color = accentColor, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = LiquidColors.TextPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = valueText,
+                color = accentColor,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
         }
         Slider(
             value = value,
@@ -1839,12 +1896,57 @@ private fun SliderRow(
 
 @Composable
 private fun AboutMetaRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
-        Text(value, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = LiquidColors.TextPrimary)
+    val stacked = value.length > 24 || (label.length + value.length) > 36
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = LiquidColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = LiquidColors.TextPrimary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

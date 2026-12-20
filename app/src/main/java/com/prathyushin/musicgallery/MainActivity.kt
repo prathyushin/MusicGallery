@@ -435,7 +435,7 @@ fun MusicGalleryApp(
                             sessionStore.saveUserProfile(userName, detected)
                         }
                     }
-                    weatherStatusText = "${snap.formattedSummary} -> ${snap.mappedSeason.badge}"
+                    weatherStatusText = "${snap.formattedSummary} · ${snap.mappedSeason.badge}"
                     sessionStore.saveLastWeatherSnapshot(snap.formattedSummary, snap.temperatureC, snap.weatherCode)
                 }
                 .onFailure {
@@ -2340,22 +2340,40 @@ fun MusicGalleryApp(
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
-                            UserRegion.entries.forEach { regionOption ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { draftRegion = regionOption }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = draftRegion == regionOption,
-                                        onClick = { draftRegion = regionOption },
-                                        colors = dialogRadioColors
-                                    )
-                                    Column {
-                                        Text(regionOption.label, color = LiquidColors.TextPrimary)
-                                        Text(regionOption.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                UserRegion.entries.forEach { regionOption ->
+                                    val selected = draftRegion == regionOption
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (selected) activePalette.accent.copy(alpha = 0.18f) else LiquidColors.SurfaceElevated)
+                                            .border(
+                                                1.dp,
+                                                if (selected) activePalette.accent else Color(0x287394AC),
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { draftRegion = regionOption }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = regionOption.label,
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = regionOption.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiquidColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -2377,7 +2395,7 @@ fun MusicGalleryApp(
                                             RoundedCornerShape(14.dp)
                                         )
                                         .clickable { applyExperienceMode(modeOpt) }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     RadioButton(
@@ -2385,9 +2403,21 @@ fun MusicGalleryApp(
                                         onClick = { applyExperienceMode(modeOpt) },
                                         colors = dialogRadioColors
                                     )
-                                    Column {
-                                        Text(modeOpt.label, color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                                        Text(modeOpt.subtitle, style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = modeOpt.label,
+                                            color = LiquidColors.TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = modeOpt.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiquidColors.TextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -2400,7 +2430,7 @@ fun MusicGalleryApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf(false to "Dark Mode", true to "White Mode").forEach { (lightOpt, label) ->
+                                listOf(false to "Dark", true to "Light").forEach { (lightOpt, label) ->
                                     val selected = customization.isLightMode == lightOpt
                                     Row(
                                         modifier = Modifier
