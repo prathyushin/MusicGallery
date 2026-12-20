@@ -88,6 +88,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -188,6 +189,7 @@ import com.prathyushin.musicgallery.data.DesignerPlaygroundEngine
 import com.prathyushin.musicgallery.data.GlassLabConfig
 import com.prathyushin.musicgallery.ui.components.LivingAtmosphereConfig
 import com.prathyushin.musicgallery.ui.components.LivingAtmosphereOverlay
+import com.prathyushin.musicgallery.ui.components.OpeningLaunchOverlay
 import com.prathyushin.musicgallery.ui.screens.DesignLabScreen
 import com.prathyushin.musicgallery.ui.screens.StudioHubScreen
 import com.prathyushin.musicgallery.ui.screens.StudioModeToggle
@@ -327,6 +329,7 @@ fun MusicGalleryApp(
     var showCrateRush by remember { mutableStateOf(false) }
     var blendSummaryText by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showOpeningAnimation by rememberSaveable { mutableStateOf(true) }
     var showAbout by remember { mutableStateOf(false) }
     var showStudioHub by remember { mutableStateOf(false) }
     var showDesignLab by remember { mutableStateOf(false) }
@@ -2958,6 +2961,13 @@ fun MusicGalleryApp(
                             Text("Close", color = activePalette.accent, fontWeight = FontWeight.Bold)
                         }
                     }
+                )
+            }
+
+            if (showOpeningAnimation) {
+                OpeningLaunchOverlay(
+                    reducedMotion = rememberReducedMotion(),
+                    onFinished = { showOpeningAnimation = false }
                 )
             }
         }
