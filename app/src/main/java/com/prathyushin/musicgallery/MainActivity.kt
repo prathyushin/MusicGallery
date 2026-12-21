@@ -175,6 +175,7 @@ import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
 import com.prathyushin.musicgallery.ui.screens.AboutScreen
+import com.prathyushin.musicgallery.ui.screens.ProfileScreen
 import com.prathyushin.musicgallery.ui.screens.SettingsScreen
 import com.prathyushin.musicgallery.ui.screens.YearlyWrapScreen
 import com.prathyushin.musicgallery.ecosystem.LanSyncAndMeshEngine
@@ -369,6 +370,7 @@ fun MusicGalleryApp(
     var userName by remember { mutableStateOf(sessionStore.getUserName()) }
     var userRegion by remember { mutableStateOf(sessionStore.getUserRegion()) }
     var showOnboardingDialog by remember { mutableStateOf(!sessionStore.isOnboardingCompleted()) }
+    var showProfile by remember { mutableStateOf(false) }
     var customization by remember { mutableStateOf(sessionStore.loadCustomization()) }
     var seasonPref by remember {
         mutableStateOf(
@@ -1036,8 +1038,9 @@ fun MusicGalleryApp(
         }
     }
 
-    BackHandler(enabled = showDesignLab || showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
+    BackHandler(enabled = showProfile || showDesignLab || showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
         when {
+            showProfile -> showProfile = false
             showDesignLab -> showDesignLab = false
             showStudioHub -> showStudioHub = false
             showAbout -> showAbout = false
@@ -1998,7 +2001,7 @@ fun MusicGalleryApp(
                     onImportBackup = {
                         backupImportLauncher.launch(arrayOf("application/json", "*/*"))
                     },
-                    onOpenProfile = { showOnboardingDialog = true },
+                    onOpenProfile = { showProfile = true },
                     onCheckUpdates = {
                         updateStatusText = "Checking for updates…"
                         appScope.launch {
@@ -2025,6 +2028,45 @@ fun MusicGalleryApp(
                         showStudioHub = true
                     },
                     onOpenAbout = { showAbout = true }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showProfile,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                ProfileScreen(
+                    userName = userName,
+                    userRegion = userRegion,
+                    customization = customization,
+                    listeningFocus = listeningFocus,
+                    trackCount = tracks.size,
+                    albumCount = albums.size,
+                    favoriteCount = favorites.size,
+                    accentColor = activePalette.accent,
+                    onSaveProfile = { nextName, nextRegion ->
+                        userName = nextName
+                        userRegion = nextRegion
+                        sessionStore.saveUserProfile(nextName, nextRegion)
+                    },
+                    onSelectExperienceMode = { modeOpt -> applyExperienceMode(modeOpt) },
+                    onToggleLightMode = { lightOpt ->
+                        if (customization.isLightMode != lightOpt) {
+                            customization = customization.copy(isLightMode = lightOpt)
+                            sessionStore.saveCustomization(customization)
+                            themeSpreadNonce++
+                        }
+                    },
+                    onSelectListeningFocus = { focusOpt ->
+                        listeningFocus = focusOpt
+                        sessionStore.saveListeningFocus(focusOpt)
+                    },
+                    onSelectAccentPreset = { preset ->
+                        customization = customization.copy(accentPreset = preset)
+                        sessionStore.saveCustomization(customization)
+                    },
+                    onBack = { showProfile = false }
                 )
             }
 
