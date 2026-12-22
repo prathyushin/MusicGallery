@@ -42,6 +42,17 @@ object LyricsRepository {
                 return@withContext LyricsLookupResult(emptyList(), "None")
             }
 
+            // Optional source-provider lyrics lookup prior to LRCLIB fallback
+            val providerRaw = com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
+                .fetchProviderLyrics(context, track)
+            if (!providerRaw.isNullOrBlank()) {
+                val parsed = parseLrcOrPlain(providerRaw, track.durationMs)
+                if (parsed.isNotEmpty()) {
+                    runCatching { cachedFile.writeText(providerRaw) }
+                    return@withContext LyricsLookupResult(parsed, "Source provider (cached offline)")
+                }
+            }
+
             val fetchedRaw = fetchFromLrcLib(track)
             if (!fetchedRaw.isNullOrBlank()) {
                 val parsed = parseLrcOrPlain(fetchedRaw, track.durationMs)

@@ -47,7 +47,9 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
                 track_id INTEGER NOT NULL,
                 artist TEXT NOT NULL,
                 duration_ms INTEGER NOT NULL,
-                played_at INTEGER NOT NULL
+                played_at INTEGER NOT NULL,
+                source_type TEXT NOT NULL DEFAULT 'LOCAL',
+                stable_track_key TEXT
             )
             """.trimIndent()
         )
@@ -55,6 +57,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         createOverridesTable(db)
         createSongNotesTable(db)
         createStreamHistoryTable(db)
+        createHybridLinkingAndOutboxTables(db)
     }
 
     private fun createOverridesTable(db: SQLiteDatabase) {
@@ -96,6 +99,41 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         if (oldVersion < 4) {
             createStreamHistoryTable(db)
         }
+        if (oldVersion < 5) {
+            runCatching { db.execSQL("ALTER TABLE play_events ADD COLUMN source_type TEXT NOT NULL DEFAULT 'LOCAL'") }
+            runCatching { db.execSQL("ALTER TABLE play_events ADD COLUMN stable_track_key TEXT") }
+            createHybridLinkingAndOutboxTables(db)
+        }
+    }
+
+    private fun createHybridLinkingAndOutboxTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS normalized_track_links (
+                norm_key TEXT PRIMARY KEY,
+                stable_track_key TEXT NOT NULL,
+                track_id INTEGER NOT NULL,
+                source_type TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS scrobble_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider TEXT NOT NULL,
+                remote_item_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                played_at_epoch_sec INTEGER NOT NULL,
+                synced INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_scrobble_outbox_pending ON scrobble_outbox(synced, played_at_epoch_sec)")
     }
 
     private fun createStreamHistoryTable(db: SQLiteDatabase) {
@@ -342,13 +380,18 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
             return
         }
         val nowMs = System.currentTimeMillis()
+        val resolvedSource = track.resolvedSource()
+        val stableKey = track.resolvedStableKey()
         val values = ContentValues().apply {
             put("track_id", track.id)
             put("artist", track.artist)
             put("duration_ms", safeListenedMs)
             put("played_at", nowMs)
+            put("source_type", resolvedSource.sourceType)
+            put("stable_track_key", stableKey)
         }
         writableDatabase.insert("play_events", null, values)
+        upsertNormalizedTrackLink(track, nowMs)
         if (LibraryAudioFilter.isStreamTrack(track.id, track.contentUri)) {
             val streamCv = ContentValues().apply {
                 put("track_id", track.id)
@@ -559,9 +602,123 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         }
     }
 
+    data class ScrobbleOutboxItem(
+        val id: Long,
+        val provider: String,
+        val remoteItemId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val playedAtEpochSec: Long
+    )
+
+    fun upsertNormalizedTrackLink(track: Track, nowMs: Long = System.currentTimeMillis()) {
+        val normKey = track.normalizedMatchKey()
+        if (normKey.isBlank() || normKey.startsWith("|")) return
+        val cv = ContentValues().apply {
+            put("norm_key", normKey)
+            put("stable_track_key", track.resolvedStableKey())
+            put("track_id", track.id)
+            put("source_type", track.resolvedSource().sourceType)
+            put("updated_at", nowMs)
+        }
+        writableDatabase.insertWithOnConflict("normalized_track_links", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun findLinkedTrackId(track: Track): Long? {
+        val normKey = track.normalizedMatchKey()
+        if (normKey.isBlank() || normKey.startsWith("|")) return null
+        readableDatabase.rawQuery(
+            "SELECT track_id FROM normalized_track_links WHERE norm_key = ? LIMIT 1",
+            arrayOf(normKey)
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else null
+        }
+    }
+
+    fun enqueueScrobbleOutbox(
+        provider: String,
+        remoteItemId: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationMs: Long,
+        playedAtEpochSec: Long = System.currentTimeMillis() / 1000L
+    ): Long {
+        val cv = ContentValues().apply {
+            put("provider", provider.trim().lowercase())
+            put("remote_item_id", remoteItemId.trim())
+            put("title", title)
+            put("artist", artist)
+            put("album", album)
+            put("duration_ms", durationMs.coerceAtLeast(0L))
+            put("played_at_epoch_sec", playedAtEpochSec)
+            put("synced", 0)
+        }
+        return writableDatabase.insert("scrobble_outbox", null, cv)
+    }
+
+    fun getPendingScrobbleOutbox(provider: String? = null, limit: Int = 50): List<ScrobbleOutboxItem> {
+        val out = mutableListOf<ScrobbleOutboxItem>()
+        val sql = if (provider.isNullOrBlank()) {
+            "SELECT id, provider, remote_item_id, title, artist, album, duration_ms, played_at_epoch_sec FROM scrobble_outbox WHERE synced = 0 ORDER BY played_at_epoch_sec ASC LIMIT ?"
+        } else {
+            "SELECT id, provider, remote_item_id, title, artist, album, duration_ms, played_at_epoch_sec FROM scrobble_outbox WHERE synced = 0 AND provider = ? ORDER BY played_at_epoch_sec ASC LIMIT ?"
+        }
+        val args = if (provider.isNullOrBlank()) {
+            arrayOf(limit.toString())
+        } else {
+            arrayOf(provider.trim().lowercase(), limit.toString())
+        }
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                out += ScrobbleOutboxItem(
+                    id = c.getLong(0),
+                    provider = c.getString(1),
+                    remoteItemId = c.getString(2),
+                    title = c.getString(3),
+                    artist = c.getString(4),
+                    album = c.getString(5),
+                    durationMs = c.getLong(6),
+                    playedAtEpochSec = c.getLong(7)
+                )
+            }
+        }
+        return out
+    }
+
+    fun markScrobbleOutboxSynced(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply { put("synced", 1) }
+            ids.forEach { id ->
+                db.update("scrobble_outbox", cv, "id = ?", arrayOf(id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun countPlayEventsBySourceType(): Map<String, Int> {
+        val out = linkedMapOf<String, Int>()
+        readableDatabase.rawQuery(
+            "SELECT source_type, COUNT(*) FROM play_events GROUP BY source_type",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out[c.getString(0) ?: "LOCAL"] = c.getInt(1)
+            }
+        }
+        return out
+    }
+
     companion object {
         private const val DB_NAME = "musicgallery.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }

@@ -117,6 +117,22 @@ class LegalCatalogCredStore(context: Context) {
     fun getListenBrainzToken(): String =
         SecureCredentialCipher.decrypt(prefs.getString(KEY_LB_TOKEN, "").orEmpty())
 
+    fun saveSoundCloudToken(token: String) {
+        prefs.edit().putString(KEY_SC_TOKEN, SecureCredentialCipher.encrypt(token.trim())).apply()
+    }
+
+    fun getSoundCloudToken(): String =
+        SecureCredentialCipher.decrypt(prefs.getString(KEY_SC_TOKEN, "").orEmpty())
+
+    fun saveJamendoFormat(format: String) {
+        val allowed = setOf("mp31", "mp32", "ogg", "flac")
+        val clean = format.trim().lowercase().takeIf { it in allowed } ?: "mp32"
+        prefs.edit().putString(KEY_JAMENDO_FORMAT, clean).apply()
+    }
+
+    fun getJamendoFormat(): String =
+        prefs.getString(KEY_JAMENDO_FORMAT, "mp32") ?: "mp32"
+
     fun saveTtlCache(cacheKey: String, payload: String, ttlMs: Long = 48L * 3600L * 1000L) {
         val expiresAt = System.currentTimeMillis() + ttlMs.coerceIn(3600_000L, 72L * 3600L * 1000L)
         prefs.edit()
@@ -136,6 +152,8 @@ class LegalCatalogCredStore(context: Context) {
         private const val KEY_PI_KEY = "podcast_index_key"
         private const val KEY_PI_SECRET = "podcast_index_secret"
         private const val KEY_LB_TOKEN = "listenbrainz_token"
+        private const val KEY_SC_TOKEN = "soundcloud_oauth_token"
+        private const val KEY_JAMENDO_FORMAT = "jamendo_audio_format"
     }
 }
 
@@ -600,12 +618,13 @@ object JamendoCatalogClient {
             require(clientId.isNotBlank()) { "Add your Jamendo client_id in Optional Catalog Settings" }
             val clean = InputSanitizer.sanitizeSearchQuery(query)
             val safeOffset = offset.coerceAtLeast(0)
-            val cacheKey = "jamendo_${clean.lowercase()}_${limit}_$safeOffset"
+            val audioFmt = credStore.getJamendoFormat()
+            val cacheKey = "jamendo_${audioFmt}_${clean.lowercase()}_${limit}_$safeOffset"
             val cached = credStore.getTtlCache(cacheKey)
             val raw = if (cached != null) {
                 cached
             } else {
-                val url = "$ENDPOINT?client_id=${urlEnc(clientId)}&format=json" +
+                val url = "$ENDPOINT?client_id=${urlEnc(clientId)}&format=json&audioformat=${urlEnc(audioFmt)}" +
                     "&type=single+albumtrack&limit=${limit.coerceIn(10, 200)}&offset=$safeOffset&include=licenses" +
                     if (clean.isNotBlank()) "&search=${urlEnc(clean)}" else "&order=popularity_total"
                 httpGet(url).also { credStore.saveTtlCache(cacheKey, it) }

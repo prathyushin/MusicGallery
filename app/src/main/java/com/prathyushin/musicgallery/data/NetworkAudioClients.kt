@@ -9,7 +9,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.OutputStreamWriter
+import com.prathyushin.musicgallery.data.sources.ResolvedStream
+import com.prathyushin.musicgallery.model.TrackSource
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -57,6 +62,18 @@ data class SelfHostedServerConfig(
         get() = serverUrl.isNotBlank() && username.isNotBlank() &&
             (password.isNotBlank() || jellyfinAccessToken.isNotBlank())
 }
+
+data class DiscoveredJellyfinServer(
+    val id: String,
+    val name: String,
+    val address: String
+)
+
+data class QuickConnectSession(
+    val secret: String,
+    val code: String,
+    val authenticated: Boolean = false
+)
 
 /**
  * Persists optional self-hosted server credentials and starred Internet Radio stations locally.
@@ -457,7 +474,12 @@ object SelfHostedMusicClient {
                         dateAdded = System.currentTimeMillis() / 1000L,
                         folderPath = "Self-Hosted · Subsonic",
                         folderName = "Self-Hosted",
-                        filePath = streamUrl
+                        filePath = streamUrl,
+                        source = TrackSource.SelfHosted(baseUrl, "OPENSUBSONIC", id),
+                        stableTrackKey = "selfhosted:opensubsonic:$id",
+                        serverLoudnessDb = s.optJSONObject("replayGain")?.let { rg ->
+                            if (rg.has("trackGain")) rg.optDouble("trackGain").toFloat() else null
+                        }
                     )
                 )
             }
@@ -502,10 +524,255 @@ object SelfHostedMusicClient {
                         dateAdded = System.currentTimeMillis() / 1000L,
                         folderPath = "Self-Hosted · Jellyfin",
                         folderName = "Jellyfin",
-                        filePath = streamUrl
+                        filePath = streamUrl,
+                        source = TrackSource.SelfHosted(baseUrl, "JELLYFIN", id),
+                        stableTrackKey = "selfhosted:jellyfin:$id",
+                        serverLoudnessDb = if (o.has("NormalizationGain")) o.optDouble("NormalizationGain").toFloat() else null
                     )
                 )
             }
+        }
+    }
+
+    /**
+     * OpenSubsonic capability probe (`getOpenSubsonicExtensions`).
+     * Returns supported extension names (e.g., `transcodeOffset`, `songLyrics`, `apiKeyAuthentication`).
+     */
+    suspend fun probeOpenSubsonicExtensions(config: SelfHostedServerConfig): Set<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = normalizeServerUrl(config.serverUrl)
+                if (baseUrl.isEmpty() || config.protocol != ServerProtocol.SUBSONIC) return@runCatching emptySet()
+                val auth = subsonicAuthParams(config.username, config.password, generateSalt())
+                val body = httpGet("$baseUrl/rest/getOpenSubsonicExtensions.view?$auth")
+                parseOpenSubsonicExtensionsJson(body)
+            }.getOrDefault(emptySet())
+        }
+
+    internal fun parseOpenSubsonicExtensionsJson(json: String): Set<String> {
+        val resp = JSONObject(json).optJSONObject("subsonic-response") ?: return emptySet()
+        val arr = resp.optJSONArray("openSubsonicExtensions") ?: return emptySet()
+        return buildSet {
+            for (i in 0 until arr.length()) {
+                val name = arr.optJSONObject(i)?.optString("name")?.trim().orEmpty()
+                if (name.isNotEmpty()) add(name)
+            }
+        }
+    }
+
+    /**
+     * Negotiates an OpenSubsonic transcode stream (`POST getTranscodeDecision` -> `getTranscodeStream`,
+     * 48h TTL). Falls back cleanly to `null` when a server does not advertise transcode negotiation,
+     * allowing callers to use direct `/rest/stream.view`.
+     */
+    suspend fun negotiateTranscodeStream(
+        config: SelfHostedServerConfig,
+        itemId: String,
+        offsetSec: Int = 0
+    ): ResolvedStream? = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = normalizeServerUrl(config.serverUrl)
+            if (baseUrl.isEmpty() || itemId.isBlank() || config.protocol != ServerProtocol.SUBSONIC) {
+                return@runCatching null
+            }
+            val auth = subsonicAuthParams(config.username, config.password, generateSalt())
+            val decisionBody = JSONObject().apply {
+                put("mediaId", itemId)
+                put("mediaType", "song")
+                put("clientProfile", JSONObject().apply {
+                    put("name", SUBSONIC_CLIENT_NAME)
+                    put("directPlayProfiles", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("containers", JSONArray(listOf("flac", "ogg", "opus", "mp3", "m4a", "aac", "wav")))
+                        })
+                    })
+                })
+            }.toString()
+            val respBody = httpPostJson("$baseUrl/rest/getTranscodeDecision?$auth", decisionBody)
+            val resp = JSONObject(respBody).optJSONObject("subsonic-response") ?: return@runCatching null
+            if (resp.optString("status") != "ok") return@runCatching null
+            val decision = resp.optJSONObject("transcodeDecision") ?: return@runCatching null
+            val transcodeParams = decision.optString("transcodeParams").trim()
+            if (transcodeParams.isEmpty()) return@runCatching null
+            val encodedParams = URLEncoder.encode(transcodeParams, "UTF-8")
+            val encodedId = URLEncoder.encode(itemId, "UTF-8")
+            val offsetParam = if (offsetSec > 0) "&offset=$offsetSec" else ""
+            val url = "$baseUrl/rest/getTranscodeStream?mediaId=$encodedId&mediaType=song&transcodeParams=$encodedParams$offsetParam&$auth"
+            ResolvedStream(
+                uri = url,
+                expiresAtEpochMs = System.currentTimeMillis() + ResolvedStream.OPENSUBSONIC_TRANSCODE_TTL_MS,
+                customCacheKey = "opensubsonic:$itemId:transcode"
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * OpenSubsonic offline-safe live Now Playing signal (`reportPlayback?ignoreScrobble=true`),
+     * falling back to standard `scrobble.view?submission=false` so plays are never double-counted.
+     */
+    suspend fun reportOpenSubsonicNowPlaying(config: SelfHostedServerConfig, itemId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = normalizeServerUrl(config.serverUrl)
+                if (baseUrl.isEmpty() || itemId.isBlank() || config.protocol != ServerProtocol.SUBSONIC) return@runCatching false
+                val auth = subsonicAuthParams(config.username, config.password, generateSalt())
+                val encodedId = URLEncoder.encode(itemId, "UTF-8")
+                val reported = runCatching {
+                    httpGet("$baseUrl/rest/reportPlayback.view?id=$encodedId&ignoreScrobble=true&$auth")
+                    true
+                }.getOrDefault(false)
+                if (reported) return@runCatching true
+                httpGet("$baseUrl/rest/scrobble.view?id=$encodedId&submission=false&$auth")
+                true
+            }.getOrDefault(false)
+        }
+
+    /**
+     * Submits a timestamped completed play to OpenSubsonic/Navidrome (`scrobble.view?submission=true&time=<ms>`).
+     */
+    suspend fun submitOpenSubsonicScrobble(
+        config: SelfHostedServerConfig,
+        itemId: String,
+        playedAtEpochSec: Long
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = normalizeServerUrl(config.serverUrl)
+            if (baseUrl.isEmpty() || itemId.isBlank() || config.protocol != ServerProtocol.SUBSONIC) return@runCatching false
+            val auth = subsonicAuthParams(config.username, config.password, generateSalt())
+            val encodedId = URLEncoder.encode(itemId, "UTF-8")
+            val epochMs = playedAtEpochSec * 1000L
+            val body = httpGet("$baseUrl/rest/scrobble.view?id=$encodedId&submission=true&time=$epochMs&$auth")
+            JSONObject(body).optJSONObject("subsonic-response")?.optString("status") == "ok"
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Flushes pending SQLite `scrobble_outbox` items to the configured OpenSubsonic/Navidrome server.
+     */
+    suspend fun syncOpenSubsonicOutbox(context: Context, config: SelfHostedServerConfig): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(config.isConfigured && config.protocol == ServerProtocol.SUBSONIC) {
+                    "Configure an OpenSubsonic / Navidrome server first"
+                }
+                val db = MusicGalleryDatabase(context)
+                val pending = db.getPendingScrobbleOutbox(provider = "opensubsonic", limit = 50)
+                if (pending.isEmpty()) return@runCatching 0
+                val syncedIds = mutableListOf<Long>()
+                for (item in pending) {
+                    if (submitOpenSubsonicScrobble(config, item.remoteItemId, item.playedAtEpochSec)) {
+                        syncedIds += item.id
+                    }
+                }
+                db.markScrobbleOutboxSynced(syncedIds)
+                syncedIds.size
+            }
+        }
+
+    /**
+     * Jellyfin LAN auto-discovery via UDP port 7359 broadcast (`"Who is JellyfinServer?"`).
+     * Works for both Jellyfin servers and Navidrome instances running in `[Jellyfin]` API mode.
+     */
+    suspend fun discoverLanServers(timeoutMs: Int = 2_000): List<DiscoveredJellyfinServer> =
+        withContext(Dispatchers.IO) {
+            val found = linkedMapOf<String, DiscoveredJellyfinServer>()
+            runCatching {
+                DatagramSocket().use { socket ->
+                    socket.broadcast = true
+                    socket.soTimeout = timeoutMs.coerceIn(500, 4_000)
+                    val probe = "Who is JellyfinServer?".toByteArray(Charsets.UTF_8)
+                    val packet = DatagramPacket(
+                        probe,
+                        probe.size,
+                        InetAddress.getByName("255.255.255.255"),
+                        7359
+                    )
+                    socket.send(packet)
+
+                    val deadline = System.currentTimeMillis() + socket.soTimeout
+                    val buf = ByteArray(2048)
+                    while (System.currentTimeMillis() < deadline) {
+                        val reply = DatagramPacket(buf, buf.size)
+                        runCatching { socket.receive(reply) }.getOrNull() ?: break
+                        val payload = String(reply.data, 0, reply.length, Charsets.UTF_8)
+                        parseJellyfinDiscoveryJson(payload)?.let { server ->
+                            found[server.address] = server
+                        }
+                    }
+                }
+            }
+            found.values.toList()
+        }
+
+    internal fun parseJellyfinDiscoveryJson(json: String): DiscoveredJellyfinServer? = runCatching {
+        val o = JSONObject(json)
+        val addr = o.optString("Address").trim()
+        val name = o.optString("Name").trim().ifBlank { "Jellyfin Server" }
+        val id = o.optString("Id").trim().ifBlank { addr.hashCode().toString() }
+        if (addr.isBlank()) null else DiscoveredJellyfinServer(id = id, name = name, address = addr)
+    }.getOrNull()
+
+    /**
+     * Initiates Jellyfin 6-digit Quick Connect (`POST /QuickConnect/Initiate`).
+     */
+    suspend fun initiateQuickConnect(serverUrl: String): Result<QuickConnectSession> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = normalizeServerUrl(serverUrl)
+                require(baseUrl.isNotEmpty()) { "Enter your Jellyfin server URL first" }
+                val authHeader =
+                    "MediaBrowser Client=\"MusicGallery\", Device=\"Android\", DeviceId=\"mg-android\", Version=\"6.2.0\""
+                val body = httpPostJson(
+                    url = "$baseUrl/QuickConnect/Initiate",
+                    jsonBody = "{}",
+                    extraHeaders = mapOf("X-Emby-Authorization" to authHeader)
+                )
+                val o = JSONObject(body)
+                val secret = o.optString("Secret").trim()
+                val code = o.optString("Code").trim()
+                require(secret.isNotBlank() && code.isNotBlank()) { "Quick Connect is disabled on this server" }
+                QuickConnectSession(secret = secret, code = code, authenticated = o.optBoolean("Authenticated", false))
+            }
+        }
+
+    /**
+     * Polls Jellyfin Quick Connect status and exchanges an approved secret for an authenticated session.
+     */
+    suspend fun pollQuickConnect(
+        serverUrl: String,
+        secret: String
+    ): Result<SelfHostedServerConfig?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = normalizeServerUrl(serverUrl)
+            require(baseUrl.isNotEmpty() && secret.isNotBlank()) { "Missing Quick Connect secret" }
+            val authHeader =
+                "MediaBrowser Client=\"MusicGallery\", Device=\"Android\", DeviceId=\"mg-android\", Version=\"6.2.0\""
+            val statusBody = httpGet(
+                url = "$baseUrl/QuickConnect/Connect?secret=${URLEncoder.encode(secret, "UTF-8")}",
+                extraHeaders = mapOf("X-Emby-Authorization" to authHeader)
+            )
+            val statusObj = JSONObject(statusBody)
+            if (!statusObj.optBoolean("Authenticated", false)) {
+                return@runCatching null
+            }
+            val authBody = httpPostJson(
+                url = "$baseUrl/Users/AuthenticateWithQuickConnect",
+                jsonBody = JSONObject().put("Secret", secret).toString(),
+                extraHeaders = mapOf("X-Emby-Authorization" to authHeader)
+            )
+            val root = JSONObject(authBody)
+            val token = root.optString("AccessToken").trim()
+            val userObj = root.optJSONObject("User")
+            val userId = userObj?.optString("Id").orEmpty()
+            val userName = userObj?.optString("Name").orEmpty().ifBlank { "Jellyfin User" }
+            require(token.isNotBlank() && userId.isNotBlank()) { "Quick Connect auth returned empty token" }
+            SelfHostedServerConfig(
+                protocol = ServerProtocol.JELLYFIN,
+                serverUrl = baseUrl,
+                username = userName,
+                jellyfinUserId = userId,
+                jellyfinAccessToken = token
+            )
         }
     }
 

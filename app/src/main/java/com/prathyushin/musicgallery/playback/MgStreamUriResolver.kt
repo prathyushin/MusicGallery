@@ -14,91 +14,200 @@ import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.SelfHostedMusicClient
 import com.prathyushin.musicgallery.data.ServerProtocol
+import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
+import com.prathyushin.musicgallery.data.sources.ResolvedStream
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Virtual `mg://<provider>/<id>` URI resolver for Media3 `ResolvingDataSource`.
- * Defers ephemeral stream URL resolution until playback actually starts, enforcing
- * `InputSanitizer` SSRF checks, `NetworkRateLimiter` pacing, and Radio Browser
- * `/json/url/<stationuuid>` click-count attribution pings.
+ * Virtual `mg-stream://<provider>/<id>?q=<tier>` (and legacy `mg://<provider>/<id>`) URI resolver
+ * for Media3 `ResolvingDataSource`.
+ *
+ * Features:
+ * - In-memory TTL cache honoring provider expiry (e.g., OpenSubsonic 48h transcode window,
+ *   signed CDN TTLs) with a 60s pre-expiry safety buffer and explicit invalidation on HTTP 410.
+ * - Per-request HTTP header injection (`Authorization`, `X-Emby-Token`, custom plugin headers).
+ * - Stable `customCacheKey` preservation across rotating CDN URLs.
+ * - Strict SSRF & public HTTPS validation via `InputSanitizer`.
  */
 @OptIn(UnstableApi::class)
 class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Resolver {
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
-        if (!uri.scheme.equals(MG_SCHEME, ignoreCase = true)) {
+        if (!isVirtualStreamScheme(uri.scheme)) {
             return dataSpec
         }
 
-        val parsed = parseMgUri(uri)
-            ?: throw IOException("Malformed mg:// stream URI: $uri")
+        val parsed = parseStreamUri(uri)
+            ?: throw IOException("Malformed virtual stream URI: $uri")
 
-        val resolvedUrl = resolveProviderUrl(parsed.first, parsed.second)
-            ?: throw IOException("Unable to resolve stream for mg://${parsed.first}/${parsed.second}")
+        val resolved = resolveWithTtlCache(parsed.provider, parsed.itemId, parsed.qualityTier)
+            ?: throw IOException("Unable to resolve stream for ${parsed.provider}/${parsed.itemId}")
 
-        val allowHttp = parsed.first in setOf("radiobrowser", "subsonic", "jellyfin", "funkwhale")
-        if (!allowHttp && !InputSanitizer.isSafePublicHttpsUrl(resolvedUrl)) {
-            throw IOException("Blocked unsafe resolved stream URL for provider ${parsed.first}")
+        val allowHttp = parsed.provider in LOCAL_OR_RADIO_HTTP_PROVIDERS
+        if (!allowHttp && !InputSanitizer.isSafePublicHttpsUrl(resolved.uri)) {
+            throw IOException("Blocked unsafe resolved stream URL for provider ${parsed.provider}")
         }
         if (allowHttp) {
-            val validated = InputSanitizer.validateServerUrl(resolvedUrl)
+            val validated = InputSanitizer.validateServerUrl(resolved.uri)
             if (validated.isFailure) {
-                throw IOException("Blocked invalid stream URL for provider ${parsed.first}")
+                throw IOException("Blocked invalid stream URL for provider ${parsed.provider}")
             }
         }
 
-        return dataSpec.buildUpon()
-            .setUri(Uri.parse(resolvedUrl))
-            .build()
+        val builder = dataSpec.buildUpon()
+            .setUri(Uri.parse(resolved.uri))
+
+        if (resolved.headers.isNotEmpty()) {
+            val merged = LinkedHashMap<String, String>(dataSpec.httpRequestHeaders)
+            merged.putAll(resolved.headers)
+            builder.setHttpRequestHeaders(merged)
+        }
+        if (dataSpec.key.isNullOrBlank()) {
+            val cacheKey = resolved.customCacheKey
+                ?: "${parsed.provider}:${parsed.itemId}:${parsed.qualityTier}"
+            builder.setKey(cacheKey)
+        }
+        return builder.build()
     }
 
-    internal fun resolveProviderUrl(provider: String, itemId: String): String? {
-        return when (provider.lowercase()) {
+    internal fun resolveWithTtlCache(
+        provider: String,
+        itemId: String,
+        qualityTier: String = "high"
+    ): ResolvedStream? {
+        val cacheKey = "$provider:$itemId:$qualityTier"
+        ttlCache[cacheKey]?.let { cached ->
+            if (!cached.isExpired()) return cached
+            ttlCache.remove(cacheKey)
+        }
+        val fresh = resolveProviderStream(provider, itemId, qualityTier) ?: return null
+        ttlCache[cacheKey] = fresh
+        return fresh
+    }
+
+    internal fun resolveProviderStream(
+        provider: String,
+        itemId: String,
+        qualityTier: String = "high"
+    ): ResolvedStream? {
+        val normProvider = provider.lowercase()
+        // Ensure installed JS plugins are registered if a plugin stream is requested
+        if (normProvider.startsWith("plugin:") && MusicSourceRegistry.get(normProvider) == null) {
+            runCatching { PluginStore(context).syncEnabledPluginsToRegistry() }
+        }
+
+        return when (normProvider) {
             "radiobrowser" -> {
-                if (!NetworkRateLimiter.allowRequest("mg_rb_$itemId", 1_000L)) {
-                    return RadioBrowserClient.peekCachedStreamUrl(itemId)
-                }
-                runBlocking { RadioBrowserClient.resolveStationClickUrl(itemId) }
+                val url = if (!NetworkRateLimiter.allowRequest("mg_rb_$itemId", 1_000L)) {
+                    RadioBrowserClient.peekCachedStreamUrl(itemId)
+                } else {
+                    runBlocking { RadioBrowserClient.resolveStationClickUrl(itemId) }
+                } ?: return null
+                ResolvedStream(
+                    uri = url,
+                    expiresAtEpochMs = System.currentTimeMillis() + 30L * 60L * 1000L,
+                    customCacheKey = "radiobrowser:$itemId:live"
+                )
             }
             "audius" -> {
-                if (!NetworkRateLimiter.allowRequest("mg_audius_$itemId", 400L)) null
-                else runBlocking { AudiusCatalogClient.resolveStreamUrl(itemId) }
+                if (!NetworkRateLimiter.allowRequest("mg_audius_$itemId", 400L)) return null
+                val url = runBlocking { AudiusCatalogClient.resolveStreamUrl(itemId) } ?: return null
+                ResolvedStream(uri = url, customCacheKey = "audius:$itemId:$qualityTier")
             }
             "archive" -> {
-                if (!NetworkRateLimiter.allowRequest("mg_archive_$itemId", 400L)) null
-                else runBlocking { OpenMusicCatalog.resolveFirstPlayableUrl(itemId) }
+                if (!NetworkRateLimiter.allowRequest("mg_archive_$itemId", 400L)) return null
+                val url = runBlocking { OpenMusicCatalog.resolveFirstPlayableUrl(itemId) } ?: return null
+                ResolvedStream(uri = url, customCacheKey = "archive:$itemId:$qualityTier")
             }
-            "subsonic" -> {
+            "subsonic", "opensubsonic" -> {
                 val cfg = NetworkAudioStore(context).loadServerConfig()
-                if (!cfg.isConfigured || cfg.protocol != ServerProtocol.SUBSONIC) null
-                else SelfHostedMusicClient.buildSubsonicStreamUrl(cfg, itemId)
+                if (!cfg.isConfigured || cfg.protocol != ServerProtocol.SUBSONIC) return null
+                val negotiated = runBlocking { SelfHostedMusicClient.negotiateTranscodeStream(cfg, itemId) }
+                if (negotiated != null) return negotiated
+                val direct = SelfHostedMusicClient.buildSubsonicStreamUrl(cfg, itemId) ?: return null
+                ResolvedStream(
+                    uri = direct,
+                    expiresAtEpochMs = System.currentTimeMillis() + ResolvedStream.OPENSUBSONIC_TRANSCODE_TTL_MS,
+                    customCacheKey = "opensubsonic:$itemId:$qualityTier"
+                )
             }
             "jellyfin" -> {
                 val cfg = NetworkAudioStore(context).loadServerConfig()
-                if (!cfg.isConfigured || cfg.protocol != ServerProtocol.JELLYFIN) null
-                else SelfHostedMusicClient.buildJellyfinStreamUrl(cfg, itemId)
+                if (!cfg.isConfigured || cfg.protocol != ServerProtocol.JELLYFIN) return null
+                val url = SelfHostedMusicClient.buildJellyfinStreamUrl(cfg, itemId) ?: return null
+                val headers = if (cfg.jellyfinAccessToken.isNotBlank()) {
+                    mapOf("X-Emby-Token" to cfg.jellyfinAccessToken)
+                } else emptyMap()
+                ResolvedStream(uri = url, headers = headers, customCacheKey = "jellyfin:$itemId:$qualityTier")
             }
-            else -> null
+            else -> {
+                val registered = MusicSourceRegistry.get(normProvider) ?: return null
+                runBlocking { registered.resolveStream(context, itemId, qualityTier).getOrNull() }
+            }
         }
     }
 
+    internal fun resolveProviderUrl(provider: String, itemId: String): String? =
+        resolveProviderStream(provider, itemId)?.uri
+
+    data class ParsedVirtualStream(
+        val provider: String,
+        val itemId: String,
+        val qualityTier: String = "high"
+    )
+
     companion object {
         const val MG_SCHEME = "mg"
+        const val MG_STREAM_SCHEME = "mg-stream"
+
+        private val LOCAL_OR_RADIO_HTTP_PROVIDERS = setOf(
+            "radiobrowser", "subsonic", "opensubsonic", "jellyfin", "funkwhale"
+        )
+
+        private val ttlCache = ConcurrentHashMap<String, ResolvedStream>()
+
+        fun isVirtualStreamScheme(scheme: String?): Boolean {
+            return scheme.equals(MG_SCHEME, ignoreCase = true) ||
+                scheme.equals(MG_STREAM_SCHEME, ignoreCase = true)
+        }
+
+        fun invalidate(provider: String, itemId: String, qualityTier: String = "high") {
+            ttlCache.remove("${provider.lowercase()}:$itemId:$qualityTier")
+        }
+
+        fun clearTtlCache() {
+            ttlCache.clear()
+        }
+
+        fun buildMgStreamUri(provider: String, id: String, qualityTier: String = "high"): String {
+            val cleanProvider = provider.trim().lowercase().replace(Regex("[^a-z0-9_:-]"), "")
+            val cleanId = Uri.encode(id.trim())
+            val cleanQ = qualityTier.trim().lowercase().ifBlank { "high" }
+            return "$MG_STREAM_SCHEME://$cleanProvider/$cleanId?q=$cleanQ"
+        }
 
         fun buildMgUri(provider: String, id: String): String {
-            val cleanProvider = provider.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "")
+            val cleanProvider = provider.trim().lowercase().replace(Regex("[^a-z0-9_:-]"), "")
             val cleanId = Uri.encode(id.trim())
             return "$MG_SCHEME://$cleanProvider/$cleanId"
         }
 
-        fun parseMgUri(uri: Uri): Pair<String, String>? {
-            if (!uri.scheme.equals(MG_SCHEME, ignoreCase = true)) return null
-            val provider = uri.host?.trim()?.lowercase().orEmpty()
+        fun parseStreamUri(uri: Uri): ParsedVirtualStream? {
+            if (!isVirtualStreamScheme(uri.scheme)) return null
+            val provider = (uri.authority ?: uri.host)?.trim()?.lowercase().orEmpty()
             val id = uri.path?.trimStart('/')?.let { Uri.decode(it) }.orEmpty()
             if (provider.isEmpty() || id.isEmpty()) return null
-            return provider to id
+            val quality = uri.getQueryParameter("q")?.trim()?.lowercase().orEmpty().ifBlank { "high" }
+            return ParsedVirtualStream(provider = provider, itemId = id, qualityTier = quality)
+        }
+
+        fun parseMgUri(uri: Uri): Pair<String, String>? {
+            val parsed = parseStreamUri(uri) ?: return null
+            return parsed.provider to parsed.itemId
         }
     }
 }

@@ -37,6 +37,15 @@ class LibraryIndexWorker(
 
         for (track in pending) {
             if (isStopped) break
+            // Tier 2 hybrid rule: exclude unplayed remote/streamed tracks from eager background sweeps
+            if (track.mediaStoreId <= 0L ||
+                track.contentKey.startsWith("open:") ||
+                track.contentKey.startsWith("selfhosted:") ||
+                track.contentKey.startsWith("plugin:") ||
+                track.contentKey.startsWith("remote:")
+            ) {
+                continue
+            }
             if (!RecommendationPolicy.isDurationEligible(track.durationMs, durationIsVerified = true)) {
                 db.updateAcousticFeatures(track.id, -60f, 0f)
                 continue

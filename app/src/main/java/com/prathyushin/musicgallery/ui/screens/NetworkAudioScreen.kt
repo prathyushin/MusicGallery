@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -70,7 +72,11 @@ import com.prathyushin.musicgallery.data.RadioStation
 import com.prathyushin.musicgallery.data.SelfHostedMusicClient
 import com.prathyushin.musicgallery.data.SelfHostedOfflineCache
 import com.prathyushin.musicgallery.data.SelfHostedServerConfig
+import com.prathyushin.musicgallery.data.DiscoveredJellyfinServer
+import com.prathyushin.musicgallery.data.QuickConnectSession
 import com.prathyushin.musicgallery.data.ServerProtocol
+import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.data.plugins.SandboxedJsPluginRuntime
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
@@ -81,7 +87,8 @@ import java.util.Locale
 private enum class NetworkAudioTab(val label: String) {
     INTERNET_RADIO("Radio"),
     SELF_HOSTED("Servers"),
-    PODS_AND_KEYS("Pods & Keys")
+    PODS_AND_KEYS("Keys"),
+    PLUGINS("Plugins")
 }
 
 @Composable
@@ -109,6 +116,16 @@ fun NetworkAudioSettingsPage(
     var piKey by rememberSaveable { mutableStateOf(credStore.getPodcastIndexKey()) }
     var piSecret by rememberSaveable { mutableStateOf(credStore.getPodcastIndexSecret()) }
     var lbToken by rememberSaveable { mutableStateOf(credStore.getListenBrainzToken()) }
+    var scToken by rememberSaveable { mutableStateOf(credStore.getSoundCloudToken()) }
+    var jamendoFormat by rememberSaveable { mutableStateOf(credStore.getJamendoFormat()) }
+    var discoveredLanServers by remember { mutableStateOf<List<DiscoveredJellyfinServer>>(emptyList()) }
+    var quickConnectSession by remember { mutableStateOf<QuickConnectSession?>(null) }
+    var openSubsonicExts by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val pluginStore = remember(context) { PluginStore(context) }
+    var installedPlugins by remember { mutableStateOf(pluginStore.listPlugins()) }
+    var pluginJsonInput by rememberSaveable { mutableStateOf("") }
+    var pluginStatus by remember { mutableStateOf<String?>(null) }
+    val jsSandboxAvailable = remember(context) { SandboxedJsPluginRuntime.isSandboxSupported(context) }
     var podUrl by rememberSaveable { mutableStateOf("") }
     var podStatus by remember { mutableStateOf<String?>(null) }
     var podTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -236,6 +253,7 @@ fun NetworkAudioSettingsPage(
                                 NetworkAudioTab.INTERNET_RADIO -> Icons.Rounded.Radio
                                 NetworkAudioTab.SELF_HOSTED -> Icons.Rounded.Dns
                                 NetworkAudioTab.PODS_AND_KEYS -> Icons.Rounded.Hub
+                                NetworkAudioTab.PLUGINS -> Icons.Rounded.Extension
                             },
                             contentDescription = null,
                             tint = if (selected) onAccentColor else LiquidColors.TextSecondary,
@@ -298,6 +316,44 @@ fun NetworkAudioSettingsPage(
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
+                        OutlinedTextField(
+                            value = scToken,
+                            onValueChange = { scToken = it },
+                            label = { Text("SoundCloud OAuth Token (HLS)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Jamendo Stream Format",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("flac" to "FLAC", "mp32" to "MP3 VBR", "ogg" to "OGG", "mp31" to "96k").forEach { (fmt, label) ->
+                                val sel = jamendoFormat == fmt
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(if (sel) accentColor else LiquidColors.GlassDarkFill)
+                                        .border(1.dp, if (sel) accentColor else LiquidColors.GlassBorder, CircleShape)
+                                        .clickable {
+                                            jamendoFormat = fmt
+                                            credStore.saveJamendoFormat(fmt)
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (sel) onAccentColor else LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(
                                 modifier = Modifier
@@ -307,7 +363,9 @@ fun NetworkAudioSettingsPage(
                                         credStore.saveJamendoClientId(jamendoClientId)
                                         credStore.savePodcastIndexKeys(piKey, piSecret)
                                         credStore.saveListenBrainzToken(lbToken)
-                                        keysStatus = "Saved encrypted catalog keys"
+                                        credStore.saveSoundCloudToken(scToken)
+                                        credStore.saveJamendoFormat(jamendoFormat)
+                                        keysStatus = "Saved encrypted catalog keys & stream format"
                                     }
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
                             ) {
@@ -400,6 +458,130 @@ fun NetworkAudioSettingsPage(
                             Text(track.artist, color = LiquidColors.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = accentColor)
+                    }
+                }
+            }
+        } else if (selectedTab == NetworkAudioTab.PLUGINS) {
+            item {
+                CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = labelAccent, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "Sandboxed JavaScript Source Plugins",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        Text(
+                            text = if (jsSandboxAvailable) {
+                                "JavaScriptSandbox active · Isolated OS process · Manifest domain allowlist enforced · Zero bundled third-party repositories."
+                            } else {
+                                "Android WebView JavaScriptSandbox is unavailable on this device. Update Android System WebView to enable sandboxed JS plugins."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = pluginJsonInput,
+                            onValueChange = { pluginJsonInput = it },
+                            label = { Text("Paste signed MusicGallerySourcePlugin v1 JSON") },
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor)
+                                    .clickable {
+                                        pluginStore.installPlugin(pluginJsonInput)
+                                            .onSuccess { manifest ->
+                                                installedPlugins = pluginStore.listPlugins()
+                                                pluginJsonInput = ""
+                                                pluginStatus = "Verified & installed '${manifest.name}' (${manifest.allowedDomains.joinToString()})"
+                                            }
+                                            .onFailure { err ->
+                                                pluginStatus = "Rejected: ${err.message ?: "Invalid plugin manifest"}"
+                                            }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Text("Verify & Install", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        pluginStatus?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = labelAccent
+                            )
+                        }
+                    }
+                }
+            }
+            if (installedPlugins.isEmpty()) {
+                item {
+                    CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                        Text(
+                            text = "No external source plugins installed. Music Gallery ships with zero built-in third-party repositories.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(installedPlugins, key = { "plugin-${it.id}" }) { plugin ->
+                    CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${plugin.name} · v${plugin.version}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Domains: ${plugin.allowedDomains.joinToString(", ").ifBlank { "none" }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (plugin.enabled) "Enabled" else "Paused",
+                                color = if (plugin.enabled) labelAccent else LiquidColors.TextSecondary,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier
+                                    .clickable {
+                                        pluginStore.setPluginEnabled(plugin.id, !plugin.enabled)
+                                        installedPlugins = pluginStore.listPlugins()
+                                    }
+                                    .padding(6.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    pluginStore.removePlugin(plugin.id)
+                                    installedPlugins = pluginStore.listPlugins()
+                                    pluginStatus = "Removed plugin '${plugin.name}'"
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove plugin",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -648,6 +830,173 @@ fun NetworkAudioSettingsPage(
                                         )
                                     }
                                 }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(LiquidColors.GlassDarkFill)
+                                        .border(1.dp, LiquidColors.GlassBorder, CircleShape)
+                                        .clickable {
+                                            scope.launch {
+                                                serverStatus = "Scanning LAN (UDP 7359)..."
+                                                val found = SelfHostedMusicClient.discoverLanServers()
+                                                discoveredLanServers = found
+                                                serverStatus = if (found.isEmpty()) {
+                                                    "No Jellyfin / Navidrome LAN servers replied on UDP 7359"
+                                                } else {
+                                                    "Found ${found.size} LAN server(s) — tap to autofill"
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Discover LAN",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1
+                                    )
+                                }
+                                if (serverProtocol == ServerProtocol.JELLYFIN) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(CircleShape)
+                                            .background(LiquidColors.GlassDarkFill)
+                                            .border(1.dp, accentColor.copy(alpha = 0.5f), CircleShape)
+                                            .clickable {
+                                                scope.launch {
+                                                    SelfHostedMusicClient.initiateQuickConnect(serverUrlInput)
+                                                        .onSuccess { qc ->
+                                                            quickConnectSession = qc
+                                                            serverStatus = "Approve code ${qc.code} in your Jellyfin dashboard, then tap Verify"
+                                                        }
+                                                        .onFailure { err ->
+                                                            serverStatus = err.message ?: "Quick Connect unavailable"
+                                                        }
+                                                }
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Quick Connect",
+                                            color = labelAccent,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(CircleShape)
+                                            .background(LiquidColors.GlassDarkFill)
+                                            .border(1.dp, LiquidColors.GlassBorder, CircleShape)
+                                            .clickable {
+                                                scope.launch {
+                                                    val cfg = SelfHostedServerConfig(
+                                                        protocol = ServerProtocol.SUBSONIC,
+                                                        serverUrl = serverUrlInput,
+                                                        username = serverUserInput,
+                                                        password = serverPassInput
+                                                    )
+                                                    val exts = SelfHostedMusicClient.probeOpenSubsonicExtensions(cfg)
+                                                    openSubsonicExts = exts
+                                                    val synced = SelfHostedMusicClient.syncOpenSubsonicOutbox(context, cfg).getOrDefault(0)
+                                                    serverStatus = "OpenSubsonic extensions: ${exts.size} · Synced $synced scrobble(s)"
+                                                }
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Probe & Sync",
+                                            color = labelAccent,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (discoveredLanServers.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    discoveredLanServers.forEach { srv ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(LiquidColors.SurfaceElevated)
+                                                .clickable {
+                                                    serverUrlInput = srv.address
+                                                    serverProtocol = ServerProtocol.JELLYFIN
+                                                    serverStatus = "Selected ${srv.name} (${srv.address})"
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(srv.name, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                            Text(srv.address, color = labelAccent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            quickConnectSession?.let { qc ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(accentColor.copy(alpha = 0.14f))
+                                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Code: ${qc.code}",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = "Verify Approval",
+                                        color = labelAccent,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.clickable {
+                                            scope.launch {
+                                                SelfHostedMusicClient.pollQuickConnect(serverUrlInput, qc.secret)
+                                                    .onSuccess { authed ->
+                                                        if (authed != null) {
+                                                            store.saveServerConfig(authed)
+                                                            serverConfig = authed
+                                                            quickConnectSession = null
+                                                            showServerForm = false
+                                                            serverStatus = "Quick Connect signed in as ${authed.username}"
+                                                            loadServerTracks(authed, "")
+                                                        } else {
+                                                            serverStatus = "Waiting for approval of code ${qc.code}..."
+                                                        }
+                                                    }
+                                                    .onFailure { err ->
+                                                        serverStatus = err.message ?: "Quick Connect check failed"
+                                                    }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            if (openSubsonicExts.isNotEmpty()) {
+                                Text(
+                                    text = "OpenSubsonic: ${openSubsonicExts.take(5).joinToString(" · ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = labelAccent,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             OutlinedTextField(

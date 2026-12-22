@@ -9,19 +9,26 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
  * Dual-Pool Media3 SimpleCache architecture:
- * - Pool A (Ephemeral Streaming Buffer): 150 MB LRU cache for transient HTTP/HLS streaming buffers.
+ * - Pool A (Ephemeral Streaming Buffer): 150 MB LRU cache inside dedicated `cacheDir/stream_cache`
+ *   (warmed asynchronously on `Dispatchers.IO` to avoid blocking main-thread service creation).
  * - Pool B (Persistent Licensed Offline Downloads): NoOpCacheEvictor pool paired with a read-only
  *   CacheDataSource (`setCacheWriteDataSinkFactory(null)`) for license-verified CC0/CC-BY/PD/self-hosted tracks.
  */
 @OptIn(UnstableApi::class)
 object DualAudioCacheManager {
     private const val EPHEMERAL_CACHE_BYTES = 150L * 1024L * 1024L
-    private const val EPHEMERAL_DIR = "mg_ephemeral_stream_cache"
+    private const val EPHEMERAL_DIR = "stream_cache"
     private const val PERSISTENT_DIR = "mg_persistent_offline_cache"
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var ephemeralCache: SimpleCache? = null
@@ -31,6 +38,20 @@ object DualAudioCacheManager {
 
     @Volatile
     private var dbProvider: StandaloneDatabaseProvider? = null
+
+    /**
+     * Pre-warms singleton [SimpleCache] instances on a background IO thread so directory
+     * scanning never blocks `MusicPlaybackService.onCreate()` on the main thread.
+     */
+    fun warmUpAsync(context: Context) {
+        val appCtx = context.applicationContext
+        ioScope.launch {
+            runCatching {
+                getEphemeralCache(appCtx)
+                getPersistentCache(appCtx)
+            }
+        }
+    }
 
     private fun ensureDbProvider(context: Context): StandaloneDatabaseProvider {
         return dbProvider ?: synchronized(this) {
@@ -60,22 +81,29 @@ object DualAudioCacheManager {
 
     /**
      * Playback DataSource factory: checks persistent licensed offline cache first (read-only),
-     * then falls back to the 150 MB LRU ephemeral streaming buffer.
+     * then falls back to the 150 MB LRU ephemeral streaming buffer (`FLAG_IGNORE_CACHE_ON_ERROR`).
+     * Defers `SimpleCache` initialization lazily to ExoPlayer's background loader thread when
+     * `warmUpAsync` has not yet finished.
      */
     fun buildPlaybackCacheDataSourceFactory(
         context: Context,
         upstreamFactory: DataSource.Factory
     ): DataSource.Factory {
-        val ephemeralFactory = CacheDataSource.Factory()
-            .setCache(getEphemeralCache(context))
-            .setUpstreamDataSourceFactory(upstreamFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val appCtx = context.applicationContext
+        warmUpAsync(appCtx)
+        return DataSource.Factory {
+            val ephemeralFactory = CacheDataSource.Factory()
+                .setCache(getEphemeralCache(appCtx))
+                .setUpstreamDataSourceFactory(upstreamFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-        return CacheDataSource.Factory()
-            .setCache(getPersistentCache(context))
-            .setUpstreamDataSourceFactory(ephemeralFactory)
-            .setCacheWriteDataSinkFactory(null) // Read-only during playback; persistent writes are license-gated
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            CacheDataSource.Factory()
+                .setCache(getPersistentCache(appCtx))
+                .setUpstreamDataSourceFactory(ephemeralFactory)
+                .setCacheWriteDataSinkFactory(null) // Read-only during playback; persistent writes are license-gated
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+        }
     }
 
     /**
@@ -92,9 +120,9 @@ object DualAudioCacheManager {
         if (normalized == "radiobrowser" || normalized == "spotify" || normalized == "youtube") {
             return false
         }
-        if (normalized == "subsonic" || normalized == "jellyfin" || normalized == "funkwhale" ||
-            normalized == "archive" || normalized == "fma" || normalized == "librivox" ||
-            normalized == "musopen" || normalized == "ccmixter"
+        if (normalized == "subsonic" || normalized == "opensubsonic" || normalized == "jellyfin" ||
+            normalized == "funkwhale" || normalized == "archive" || normalized == "fma" ||
+            normalized == "librivox" || normalized == "musopen" || normalized == "ccmixter"
         ) {
             return true
         }
