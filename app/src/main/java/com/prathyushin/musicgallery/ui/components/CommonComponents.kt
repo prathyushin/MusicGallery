@@ -229,7 +229,7 @@ fun TrackRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
         TrackArtwork(track = track, size = 54.dp, cornerRadius = 14.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 text = track.title,
                 maxLines = 1,

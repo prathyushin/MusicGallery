@@ -157,7 +157,7 @@ fun LibraryScreen(
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectTab(tab) }
-                        .padding(horizontal = 15.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

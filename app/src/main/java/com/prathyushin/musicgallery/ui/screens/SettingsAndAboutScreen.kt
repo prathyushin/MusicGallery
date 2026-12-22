@@ -450,7 +450,7 @@ private fun SettingsHomeList(
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
                         icon = Icons.Rounded.LibraryMusic,
-                        badgeColor = Color(0xFF4F46E5),
+                        badgeColor = Color(0xFF2563EB),
                         title = "Library & Scanning",
                         subtitle = "$trackCount local tracks · Smart-Queue indexing",
                         onClick = { onNavigate(SettingsPage.LIBRARY) }
@@ -1734,7 +1734,7 @@ fun AboutScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "ABOUT THIS APP",
+                                text = "About Music Gallery",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     letterSpacing = 0.2.sp,
                                     fontWeight = FontWeight.Bold

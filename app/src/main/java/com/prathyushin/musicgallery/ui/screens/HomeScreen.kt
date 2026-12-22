@@ -704,7 +704,7 @@ fun HomeScreen(
                         ) {
                             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "CONTINUE LISTENING",
+                                    text = "Continue Listening",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.2.sp
@@ -1281,7 +1281,7 @@ private fun SoundtrackHeroCard(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxWidth(0.68f)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column {

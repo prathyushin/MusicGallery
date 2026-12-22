@@ -225,7 +225,7 @@ fun StatsScreen(
 
         item {
             Text(
-                text = "LAST WEEK",
+                text = "Last Week",
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
                 color = LiquidColors.TextSecondary
             )

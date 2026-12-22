@@ -257,7 +257,7 @@ fun SearchScreen(
                     if (lyricHits.isNotEmpty()) {
                         item {
                             Text(
-                                text = "MATCHED IN LYRICS",
+                                text = "Matched in Lyrics",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.Accent,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
@@ -346,7 +346,7 @@ fun SearchScreen(
                     if (onlineRadioHits.isNotEmpty()) {
                         item {
                             Text(
-                                text = "LIVE RADIO",
+                                text = "Live Radio",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = SearchFlushOrange,
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)

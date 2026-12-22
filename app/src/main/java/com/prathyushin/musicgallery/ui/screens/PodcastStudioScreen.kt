@@ -135,7 +135,7 @@ private fun glassCardColor(): Color =
 
 @Composable
 private fun glassDockColor(): Color =
-    if (LiquidColors.isLightMode) Color(0xB8FFFFFF) else Color(0x99081421)
+    if (LiquidColors.isLightMode) Color(0xB8FFFFFF) else LiquidColors.SurfaceElevated.copy(alpha = 0.78f)
 
 @Composable
 private fun glassBorderColor(): Color =
@@ -269,7 +269,7 @@ fun PodcastStudioScreen(
         colors = if (LiquidColors.isLightMode) {
             listOf(Color(0xFFF2F6FC), Color(0xFFEAF0FA), Color(0xFFF6F8FC))
         } else {
-            listOf(Color(0xFF04141E), Color(0xFF081B2C), Color(0xFF04101A))
+            listOf(LiquidColors.Background, LiquidColors.Surface, LiquidColors.Background)
         }
     )
 
@@ -365,7 +365,7 @@ fun PodcastStudioScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(top = 116.dp, bottom = bottomContentPad)
             ) {
@@ -652,9 +652,9 @@ fun PodcastStudioScreen(
                                         Box(
                                             modifier = Modifier
                                                 .width(142.dp)
-                                                .clip(RoundedCornerShape(22.dp))
+                                                .clip(RoundedCornerShape(24.dp))
                                                 .background(glassCardColor())
-                                                .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+                                                .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
                                                 .clickable { selectedFeed = feed }
                                                 .padding(10.dp)
                                         ) {
@@ -885,7 +885,7 @@ fun PodcastStudioScreen(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
                                     .clickable { activeTab = tab }
                                     .padding(horizontal = 8.dp, vertical = 9.dp),
@@ -1000,8 +1000,8 @@ private fun FeaturedPodcastHeroBanner(
     val bannerBrush = Brush.linearGradient(
         colors = listOf(
             accent.copy(alpha = 0.88f),
-            Color(0xFF4F46E5).copy(alpha = 0.86f),
-            Color(0xFF0E7490).copy(alpha = 0.82f)
+            accent.copy(alpha = 0.62f),
+            LiquidColors.SurfaceElevated.copy(alpha = 0.92f)
         )
     )
     Box(
@@ -1095,10 +1095,10 @@ private fun ContinueListeningGlassCard(
     Box(
         modifier = Modifier
             .width(278.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(glassCardColor())
             .background(glassSpecularHighlight())
-            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {
@@ -1174,10 +1174,10 @@ private fun DirectoryShowGlassCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(glassCardColor())
             .background(glassSpecularHighlight())
-            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen)
             .padding(12.dp)
     ) {
@@ -1294,7 +1294,7 @@ fun StudioModeToggle(
     accentColor: Color = LiquidColors.Accent
 ) {
     val isLight = LiquidColors.isLightMode
-    val containerBg = if (isLight) Color(0xC8FFFFFF) else Color(0x990A1624)
+    val containerBg = if (isLight) Color(0xC8FFFFFF) else LiquidColors.SurfaceElevated.copy(alpha = 0.82f)
     val borderCol = if (isLight) Color(0x280F172A) else Color(0x2EFFFFFF)
     val onAccent = LiquidColors.contentOnAccent(accentColor)
 
@@ -1355,7 +1355,7 @@ private fun PodcastShowDetail(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 112.dp, bottom = 120.dp)
         ) {
@@ -1472,10 +1472,10 @@ private fun EpisodeCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(glassCardColor())
             .background(glassSpecularHighlight())
-            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(22.dp))
+            .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {
@@ -1580,7 +1580,7 @@ private fun PodcastEditorialPlayer(
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 20.dp)
                 .padding(top = 64.dp, bottom = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -1589,8 +1589,8 @@ private fun PodcastEditorialPlayer(
                 modifier = Modifier
                     .fillMaxWidth(0.86f)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(30.dp))
-                    .border(1.dp, glassBorderColor(), RoundedCornerShape(30.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .border(1.dp, glassBorderColor(), RoundedCornerShape(28.dp))
             ) {
                 PodcastArtwork(episode.artworkUrl, 320.dp, 30.dp, fillMax = true)
             }

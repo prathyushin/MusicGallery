@@ -150,7 +150,7 @@ fun DesignLabScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "DESIGNER PLAYGROUND",
+                    text = "Designer Playground",
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                     color = accentColor
                 )

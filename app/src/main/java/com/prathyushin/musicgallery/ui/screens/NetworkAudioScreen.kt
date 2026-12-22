@@ -408,7 +408,7 @@ fun NetworkAudioSettingsPage(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "SAVED STATIONS",
+                            text = "Saved Stations",
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                             color = labelAccent
                         )
