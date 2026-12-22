@@ -20,6 +20,11 @@ enum class OpenMusicCategory(
     val queryTerm: String,
     val subtitle: String
 ) {
+    HI_RES_FLAC(
+        label = "Lossless FLAC",
+        queryTerm = """(format:Flac OR format:"24bit Flac")""",
+        subtitle = "High-resolution 16-bit & 24-bit lossless FLAC streams"
+    ),
     MALAYALAM(
         label = "Malayalam",
         queryTerm = "(malayalam OR kerala OR mappila OR carnatic)",
@@ -247,7 +252,7 @@ object OpenMusicCatalog {
                 val resultMessage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                        put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                        put(MediaStore.Audio.Media.MIME_TYPE, mimeTypeForFilename(fileName))
                         put(MediaStore.Audio.Media.TITLE, track.title)
                         put(MediaStore.Audio.Media.ARTIST, track.artist)
                         put(MediaStore.Audio.Media.ALBUM, track.album)
@@ -316,7 +321,38 @@ object OpenMusicCatalog {
         return items
     }
 
-    fun selectBestAudioFile(identifier: String, metadataFilesJson: String): ResolvedAudioFile? {
+    private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
+        ".flac", ".wav", ".alac", ".aiff", ".aif",
+        ".opus", ".m4a", ".mp4", ".aac", ".ogg",
+        ".mp3", ".webm", ".wma"
+    )
+
+    fun isSupportedAudioFilename(fileName: String): Boolean {
+        val lower = fileName.lowercase()
+        return SUPPORTED_AUDIO_EXTENSIONS.any { lower.endsWith(it) }
+    }
+
+    fun mimeTypeForFilename(fileName: String): String {
+        val lower = fileName.lowercase()
+        return when {
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".m4a") || lower.endsWith(".alac") || lower.endsWith(".mp4") -> "audio/mp4"
+            lower.endsWith(".aac") -> "audio/aac"
+            lower.endsWith(".opus") -> "audio/opus"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            lower.endsWith(".aiff") || lower.endsWith(".aif") -> "audio/aiff"
+            lower.endsWith(".webm") -> "audio/webm"
+            lower.endsWith(".wma") -> "audio/x-ms-wma"
+            else -> "audio/mpeg"
+        }
+    }
+
+    fun selectBestAudioFile(
+        identifier: String,
+        metadataFilesJson: String,
+        preferLossless: Boolean = true
+    ): ResolvedAudioFile? {
         val root = runCatching { JSONObject(metadataFilesJson) }.getOrNull() ?: return null
         val files = root.optJSONArray("result") ?: return null
         var fallback: ResolvedAudioFile? = null
@@ -328,7 +364,7 @@ object OpenMusicCatalog {
             val name = f.optString("name").trim()
             if (name.isBlank()) continue
             val lower = name.lowercase()
-            if (!lower.endsWith(".mp3") && !lower.endsWith(".ogg") && !lower.endsWith(".m4a")) continue
+            if (!isSupportedAudioFilename(lower)) continue
             if (lower.contains("_vbr") && lower.endsWith(".m3u")) continue
 
             val durationSec = parseDurationSeconds(f.optString("length"))
@@ -339,11 +375,25 @@ object OpenMusicCatalog {
             if (fallback == null) fallback = candidate
 
             var score = 0
-            if (lower.endsWith(".mp3")) score += 40
-            if (durationSec in 20.0..360.0) score += 35 // Prefer short & standard music tracks (20s–6m)
-            else if (durationSec in 10.0..600.0) score += 15
-            if (f.optString("source").equals("original", ignoreCase = true)) score += 10
-            if (lower.contains("64kb")) score -= 10
+            if (preferLossless) {
+                score += when {
+                    lower.endsWith(".flac") -> 90
+                    lower.endsWith(".alac") -> 80
+                    lower.endsWith(".wav") || lower.endsWith(".aiff") || lower.endsWith(".aif") -> 70
+                    lower.endsWith(".opus") || lower.endsWith(".m4a") -> 50
+                    lower.endsWith(".mp3") -> 40
+                    else -> 25
+                }
+            } else {
+                if (lower.endsWith(".mp3")) score += 40
+                else if (lower.endsWith(".m4a") || lower.endsWith(".opus")) score += 38
+                else if (lower.endsWith(".flac")) score += 30
+            }
+            if (durationSec in 20.0..480.0) score += 35 // Prefer standard music tracks (20s–8m)
+            else if (durationSec in 10.0..900.0) score += 15
+            if (f.optString("source").equals("original", ignoreCase = true)) score += 12
+            if (lower.contains("24bit") || lower.contains("hi-res") || lower.contains("96khz")) score += 10
+            if (lower.contains("64kb")) score -= 15
 
             if (score > bestScore) {
                 bestScore = score

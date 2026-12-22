@@ -163,7 +163,7 @@ object PlaylistFolderImporter {
 
     private fun isAudioExtension(name: String): Boolean {
         val ext = name.substringAfterLast('.', "").lowercase()
-        return ext in setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "alac", "wma")
+        return ext in setOf("mp3", "flac", "m4a", "mp4", "aac", "ogg", "opus", "wav", "alac", "aiff", "aif", "webm", "wma")
     }
 
     /**

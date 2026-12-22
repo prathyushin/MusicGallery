@@ -144,8 +144,10 @@ class LocalAndStreamDataSourceFactory(
             // Streaming endpoints without a static file extension (other than Audius/archive) are typically live radio
             val path = lower.substringBefore('?')
             val hasStaticAudioExt = path.endsWith(".mp3") || path.endsWith(".m4a") ||
-                path.endsWith(".ogg") || path.endsWith(".flac") || path.endsWith(".wav") ||
-                path.endsWith(".opus") || path.contains("/v1/tracks/")
+                path.endsWith(".mp4") || path.endsWith(".aac") || path.endsWith(".alac") ||
+                path.endsWith(".aiff") || path.endsWith(".aif") || path.endsWith(".webm") ||
+                path.endsWith(".wma") || path.endsWith(".ogg") || path.endsWith(".flac") ||
+                path.endsWith(".wav") || path.endsWith(".opus") || path.contains("/v1/tracks/")
             return !hasStaticAudioExt && (lower.startsWith("https://") || lower.startsWith("http://"))
         }
     }
