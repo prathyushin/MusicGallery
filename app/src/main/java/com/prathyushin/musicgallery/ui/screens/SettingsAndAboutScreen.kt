@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,15 +59,19 @@ import android.provider.Settings
 import com.prathyushin.musicgallery.aod.AodPlayerActivity
 import com.prathyushin.musicgallery.playback.SleepTimerLiveUpdate
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.CameraAlt
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
@@ -84,6 +89,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +103,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -360,169 +367,290 @@ private fun SettingsHomeList(
     onOpenProfile: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
-    LazyColumn(
+    val listState = rememberLazyListState()
+    val headerFade by remember {
+        derivedStateOf {
+            when {
+                listState.firstVisibleItemIndex > 0 -> 1f
+                else -> (listState.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val isLight = LiquidColors.isLightMode
+    val chromeFill = if (isLight) {
+        LiquidColors.SurfaceElevated.copy(alpha = 0.90f)
+    } else {
+        Color(0xFF1A1D24).copy(alpha = 0.86f)
+    }
+    val chromeBorder = if (isLight) {
+        LiquidColors.GlassBorder
+    } else {
+        Color.White.copy(alpha = 0.14f)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LiquidColors.Background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
     ) {
-        item {
-            SettingsPageTopBar(
-                title = "Settings",
-                subtitle = "",
-                onBack = onBack
-            )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 62.dp, bottom = 36.dp)
+        ) {
+            item {
+                SettingsProfileHeroHeader(
+                    userName = userName,
+                    userRegion = userRegion,
+                    trackCount = trackCount,
+                    accentColor = accentColor,
+                    onOpenProfile = onOpenProfile
+                )
+            }
+
+            // Card 1: Core Account, Design, Audio & Library (Telegram-style grouped card)
+            item {
+                TelegramSettingsGroupCard {
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Person,
+                        badgeColor = Color(0xFF2AABEE),
+                        title = "Profile & Bio",
+                        subtitle = if (userName.isNotBlank()) "$userName · ${userRegion.label}" else "Photo, Name, Bio, Region",
+                        onClick = onOpenProfile
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Palette,
+                        badgeColor = Color(0xFFF59E0B),
+                        title = "Appearance & Player",
+                        subtitle = "${customization.accentPreset.label} · ${customization.playerCoverStyle.label}",
+                        onClick = { onNavigate(SettingsPage.APPEARANCE) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        badgeColor = Color(0xFF22C55E),
+                        title = "Audio & Playback",
+                        subtitle = "EQ ${if (audioEffects.enabled) "On" else "Off"} · Crossfade ${audioEffects.crossfadeSeconds}s",
+                        onClick = { onNavigate(SettingsPage.PLAYBACK) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.SpatialAudio,
+                        badgeColor = Color(0xFFEF4444),
+                        title = "Liquid Studio",
+                        subtitle = "4-Stem remix, Auracast, Spatial Audio & LAN sync",
+                        onClick = onOpenStudioHub
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.LibraryMusic,
+                        badgeColor = Color(0xFF4F46E5),
+                        title = "Library & Scanning",
+                        subtitle = "$trackCount local tracks · Smart-Queue indexing",
+                        onClick = { onNavigate(SettingsPage.LIBRARY) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Hub,
+                        badgeColor = Color(0xFF0EA5E9),
+                        title = "Smart Algorithms & Radio",
+                        subtitle = "${algorithmConfig.radioMode.label} · ${if (algorithmConfig.autoQueueSimilar) "Auto-queue on" else "Manual queue"}",
+                        onClick = { onNavigate(SettingsPage.ALGORITHMS) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = MusicGalleryIcons.ThemePalette,
+                        badgeColor = Color(0xFF06B6D4),
+                        title = "Seasonal & Weather",
+                        subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge} (${userRegion.label})" else "Ambient effects off",
+                        onClick = { onNavigate(SettingsPage.ATMOSPHERE) }
+                    )
+                }
+            }
+
+            // Card 2: Network, Companion & Backup
+            item {
+                TelegramSettingsGroupCard {
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Radio,
+                        badgeColor = Color(0xFF8B5CF6),
+                        title = "Network Audio & Radio",
+                        subtitle = "Navidrome, Jellyfin, Subsonic & Live Radio",
+                        onClick = { onNavigate(SettingsPage.NETWORK_AUDIO) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Devices,
+                        badgeColor = Color(0xFFF97316),
+                        title = "Desktop & Web Companion",
+                        subtitle = "LAN Desktop Remote & Foreground Web Video",
+                        onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Backup,
+                        badgeColor = Color(0xFF10B981),
+                        title = "Backup & Restore",
+                        subtitle = "Export or import favorites, playlists & stats",
+                        onClick = { onNavigate(SettingsPage.BACKUP) }
+                    )
+                }
+            }
+
+            // Card 3: System & Help (Telegram-style accented inner group title)
+            item {
+                TelegramSettingsGroupCard(
+                    headerTitle = "System & Help",
+                    headerColor = accentColor
+                ) {
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.SystemUpdate,
+                        badgeColor = Color(0xFF3B82F6),
+                        title = "Updates",
+                        subtitle = updateStatusText ?: "v${AppVersion.NAME} · Check for new releases",
+                        onClick = { onNavigate(SettingsPage.UPDATES) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        badgeColor = Color(0xFFF59E0B),
+                        title = "Report a Bug or Send Feedback",
+                        subtitle = "Share issues or ideas",
+                        onClick = { onNavigate(SettingsPage.FEEDBACK) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Info,
+                        badgeColor = Color(0xFFA855F7),
+                        title = "About Music Gallery",
+                        subtitle = "Built by Prathyush & Pranav",
+                        onClick = onOpenAbout
+                    )
+                }
+            }
+
+            // Centered Telegram-style Version Footer
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Music Gallery for Android v${AppVersion.NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Offline-first · Liquid Glass",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LiquidColors.TextMuted.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
 
-        item {
-            SettingsProfileHeroHeader(
-                userName = userName,
-                userRegion = userRegion,
-                trackCount = trackCount,
-                accentColor = accentColor,
-                onOpenProfile = onOpenProfile
-            )
-        }
-
-        item {
-            SettingsSectionLabel("Design & Player")
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Palette,
-                title = "Appearance & Player",
-                subtitle = "${customization.accentPreset.label} · ${customization.playerCoverStyle.label}",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.APPEARANCE) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.GraphicEq,
-                title = "Audio & Playback",
-                subtitle = "EQ ${if (audioEffects.enabled) "On" else "Off"} · Crossfade ${audioEffects.crossfadeSeconds}s",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.PLAYBACK) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.SpatialAudio,
-                title = "Liquid Studio",
-                subtitle = "4-Stem remix, Auracast, Spatial Audio & LAN sync",
-                accentColor = accentColor,
-                onClick = onOpenStudioHub
-            )
-        }
-
-        item {
-            SettingsSectionLabel("Library & Atmosphere")
-            SettingsCategoryCard(
-                icon = Icons.Rounded.LibraryMusic,
-                title = "Library & Scanning",
-                subtitle = "$trackCount local tracks · Smart-Queue audio indexing",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.LIBRARY) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Hub,
-                title = "Smart Algorithms & Radio",
-                subtitle = "${algorithmConfig.radioMode.label} · ${if (algorithmConfig.autoQueueSimilar) "Auto-queue on" else "Manual queue"}",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.ALGORITHMS) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = MusicGalleryIcons.ThemePalette,
-                title = "Seasonal & Weather Atmosphere",
-                subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge} (${userRegion.label})" else "Ambient effects off",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.ATMOSPHERE) }
-            )
-        }
-
-        item {
-            SettingsSectionLabel("Optional Network & Servers")
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Radio,
-                title = "Network Audio & Radio",
-                subtitle = "Optional · Navidrome, Jellyfin, Subsonic & Live Radio",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.NETWORK_AUDIO) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Hub,
-                title = "Desktop & Web Companion",
-                subtitle = "Optional · LAN Desktop Remote & Foreground Web Video",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
-            )
-        }
-
-        item {
-            SettingsSectionLabel("Backup, System & About")
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Backup,
-                title = "Backup & Restore",
-                subtitle = "Export or import favorites, playlists & stats",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.BACKUP) }
-            )
-        }
-
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.SystemUpdate,
-                title = "Updates",
-                subtitle = updateStatusText ?: "v${AppVersion.NAME} · Check for new releases",
-                accentColor = accentColor,
-                onClick = { onNavigate(SettingsPage.UPDATES) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Info,
-                title = "About Music Gallery",
-                subtitle = "Built by Prathyush & Pranav · v${AppVersion.NAME}",
-                accentColor = accentColor,
-                onClick = onOpenAbout
-            )
-        }
-
-        item {
+        // Smooth top fade scrim when scrolling so cards never clash with the floating top controls
+        if (headerFade > 0.01f) {
             Box(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .statusBarsPadding()
+                    .height(74.dp)
+                    .graphicsLayer { alpha = headerFade }
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to LiquidColors.Background.copy(alpha = 0.96f),
+                            0.7f to LiquidColors.Background.copy(alpha = 0.84f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+            )
+        }
+
+        // Floating Telegram-style top bar: Back circle + scrolling "Settings" title + right action pill
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .heightIn(min = 48.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(chromeFill)
+                    .border(0.85.dp, chromeBorder, CircleShape)
+                    .tactilePress(pressedScale = 0.92f, onClick = onBack),
                 contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = LiquidColors.TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer { alpha = headerFade }
+            )
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(chromeFill)
+                    .border(0.85.dp, chromeBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .tactilePress(pressedScale = 0.97f) { onNavigate(SettingsPage.FEEDBACK) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .tactilePress(pressedScale = 0.90f, onClick = onOpenProfile),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Report a bug or send feedback",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = LiquidColors.TextMuted,
-                        textAlign = TextAlign.Center
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit profile",
+                        tint = LiquidColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .tactilePress(pressedScale = 0.90f, onClick = onOpenAbout),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "About",
+                        tint = LiquidColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1744,48 +1872,36 @@ private fun SettingsProfileHeroHeader(
         onDispose { runCatching { observer.stopWatching() } }
     }
 
-    val displayName = userName.trim().ifBlank { "Set up your profile" }
+    val displayName = userName.trim().ifBlank { "Music Gallery" }
     val initialChar = userName.trim().firstOrNull()?.uppercaseChar()?.toString()
-    val hasProfileDetails = avatarBitmap != null || userName.isNotBlank()
 
-    LiquidGlassContainer(
+    // Open Telegram-style centered profile directly on the canvas (no outer card box, no Dynamic Island melt)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
-            .tactilePress(pressedScale = 0.985f) {
-                onOpenProfile()
-                refreshTick++
-            },
-        shape = RoundedCornerShape(28.dp)
+            .padding(top = 4.dp, bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .size(108.dp)
+                .tactilePress(pressedScale = 0.96f) {
+                    onOpenProfile()
+                    refreshTick++
+                },
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(102.dp)
                     .clip(CircleShape)
                     .background(
-                        Brush.radialGradient(
+                        Brush.verticalGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.28f),
-                                accentColor.copy(alpha = 0.08f)
+                                Color(0xFFF3B267),
+                                Color(0xFFE08C45)
                             )
                         )
-                    )
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.80f),
-                                Color.White.copy(alpha = 0.45f),
-                                accentColor.copy(alpha = 0.35f)
-                            )
-                        ),
-                        shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -1802,83 +1918,179 @@ private fun SettingsProfileHeroHeader(
                 } else if (initialChar != null) {
                     Text(
                         text = initialChar,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor,
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
                         textAlign = TextAlign.Center
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Person,
                         contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(40.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(46.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                text = displayName,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = LiquidColors.TextPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (userBio.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = userBio,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                text = "${userRegion.label} · $trackCount local tracks",
-                style = MaterialTheme.typography.labelMedium,
-                color = LiquidColors.TextMuted,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
+            // Crisp Telegram-style circular camera badge at bottom-right with canvas cutout ring
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accentColor.copy(alpha = 0.14f))
-                    .border(
-                        width = 1.dp,
-                        color = accentColor.copy(alpha = 0.34f),
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .align(Alignment.BottomEnd)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(LiquidColors.Background)
+                    .padding(3.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF4C8BF5)),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(15.dp)
+                    imageVector = Icons.Rounded.CameraAlt,
+                    contentDescription = "Change profile photo",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
                 )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = LiquidColors.TextPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable {
+                    onOpenProfile()
+                    refreshTick++
+                }
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+        )
+
+        val subtitleLine = if (userBio.isNotBlank()) {
+            userBio
+        } else {
+            "${userRegion.label} · $trackCount local tracks"
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitleLine,
+            style = MaterialTheme.typography.bodySmall,
+            color = LiquidColors.TextSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+    }
+}
+
+@Composable
+private fun TelegramSettingsGroupCard(
+    headerTitle: String? = null,
+    headerColor: Color = LiquidColors.TextSecondary,
+    content: @Composable () -> Unit
+) {
+    val cardFill = if (LiquidColors.isLightMode) {
+        LiquidColors.SurfaceElevated
+    } else {
+        Color(0xFF15181F)
+    }
+    val cardBorder = if (LiquidColors.isLightMode) {
+        LiquidColors.GlassBorder.copy(alpha = 0.65f)
+    } else {
+        Color.White.copy(alpha = 0.06f)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(cardFill)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(24.dp))
+            .padding(vertical = 6.dp)
+    ) {
+        if (!headerTitle.isNullOrBlank()) {
+            Text(
+                text = headerTitle,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = headerColor,
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 6.dp)
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+private fun TelegramSettingsRow(
+    icon: ImageVector,
+    badgeColor: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .semantics(mergeDescendants = true) {}
+            .tactilePress(pressedScale = 0.985f, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(badgeColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.5.sp
+                ),
+                color = LiquidColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(1.dp))
                 Text(
-                    text = if (hasProfileDetails) "Edit Profile" else "Add Photo & Profile",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = accentColor
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
+}
+
+@Composable
+private fun TelegramSettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 68.dp, end = 16.dp)
+            .height(0.5.dp)
+            .background(LiquidColors.GlassBorder.copy(alpha = 0.22f))
+    )
 }
 
 @Composable

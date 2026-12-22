@@ -85,7 +85,6 @@ import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidEclipseThemeToggle
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
-import com.prathyushin.musicgallery.ui.components.LiquidMetaballProfileHeader
 import com.prathyushin.musicgallery.ui.components.MetaballMeltMath
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.launch
@@ -838,20 +837,19 @@ fun ProfileScreen(
             )
         }
 
-        // Compact AGSL Liquid Glass Metaball Top Pill (melts in smoothly, aligned with × and •••)
-        if (meltProgress > 0.005f) {
-            LiquidMetaballProfileHeader(
-                progress = meltProgress,
-                avatarBitmap = avatarBitmap,
-                displayName = draftName,
-                accentColor = accentColor,
-                topInsetPadding = topInset,
-                onPillClick = {
-                    scope.launch {
-                        listState.animateScrollToItem(0)
-                    }
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
+        // Clean Telegram-style centered title that fades in gently on scroll (no Dynamic Island melt pill)
+        if (headerScrimAlpha > 0.05f) {
+            Text(
+                text = draftName.trim().ifBlank { "Profile" },
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isLight) LiquidColors.TextPrimary else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset + 16.dp, start = 72.dp, end = 72.dp)
+                    .graphicsLayer { alpha = headerScrimAlpha }
             )
         }
 
