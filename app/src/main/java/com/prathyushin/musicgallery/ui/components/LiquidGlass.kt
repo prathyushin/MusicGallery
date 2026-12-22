@@ -355,3 +355,29 @@ fun ThemeSpreadTransitionOverlay(
         )
     }
 }
+
+/**
+ * Calm, high-legibility solid elevated surface for inner reading, form, and settings pages.
+ * Reserves refractive [LiquidGlassContainer] strictly for floating chrome and hero surfaces.
+ */
+@Composable
+fun CalmSurfaceCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(24.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isLight = LiquidColors.isLightMode
+    val surfaceFill = if (isLight) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+    val hairlineBorder = if (isLight) {
+        LiquidColors.GlassBorder.copy(alpha = 0.65f)
+    } else {
+        Color.White.copy(alpha = 0.07f)
+    }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(surfaceFill)
+            .border(0.75.dp, hairlineBorder, shape),
+        content = content
+    )
+}

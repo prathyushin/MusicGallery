@@ -78,7 +78,7 @@ import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.motion.MotionCraft
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -607,7 +607,7 @@ fun OpenMusicScreen(
             }
         } else if (errorText != null) {
             item {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp)
                 ) {
@@ -643,7 +643,7 @@ fun OpenMusicScreen(
                     else -> "Live Stream"
                 }
 
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
@@ -652,7 +652,6 @@ fun OpenMusicScreen(
                         )
                         .tactilePress(pressedScale = 0.975f) { onPlayStreamTrack(trackObj) },
                     shape = RoundedCornerShape(22.dp),
-                    tint = if (isPlayingThis) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
                 ) {
                     Row(
                         modifier = Modifier
@@ -762,7 +761,7 @@ fun OpenMusicScreen(
                 val isResolving = resolvingId == item.identifier
                 val isDownloading = downloadingId == item.identifier
 
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
@@ -779,7 +778,6 @@ fun OpenMusicScreen(
                             }
                         },
                     shape = RoundedCornerShape(22.dp),
-                    tint = if (isPlayingThis) accentColor.copy(alpha = 0.16f) else LiquidColors.GlassDarkFill
                 ) {
                     Row(
                         modifier = Modifier

@@ -84,7 +84,7 @@ import com.prathyushin.musicgallery.data.ProfileAvatarStore
 import com.prathyushin.musicgallery.data.UserRegion
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.LiquidEclipseThemeToggle
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.MetaballMeltMath
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.launch
@@ -491,7 +491,7 @@ fun ProfileScreen(
                         .padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    LiquidGlassContainer(
+                    CalmSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp)
                     ) {
@@ -538,7 +538,7 @@ fun ProfileScreen(
 
             // 3. IDENTITY, BIO & PRIVATE PHOTO
             item(key = "profile_identity_bio") {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -677,7 +677,7 @@ fun ProfileScreen(
 
             // 4. REGION & LISTENING FOCUS
             item(key = "profile_region_focus") {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -774,7 +774,7 @@ fun ProfileScreen(
 
             // 5. ACCENT COLOR SWATCHES
             item(key = "profile_accent") {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)

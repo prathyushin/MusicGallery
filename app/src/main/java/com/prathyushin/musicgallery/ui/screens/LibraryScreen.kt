@@ -57,7 +57,7 @@ import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
@@ -298,7 +298,7 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
                         items(folders, key = { it.path }) { folder ->
-                            LiquidGlassContainer(
+                            CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenFolder(folder) },
@@ -412,7 +412,7 @@ fun LibraryScreen(
                         }
                     }
                     item {
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = onOpenFavorites),
@@ -466,7 +466,7 @@ fun LibraryScreen(
                         val playlistTracks = remember(playlist.trackIds, tracksById) {
                             playlist.trackIds.mapNotNull { tracksById[it] }
                         }
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onOpenPlaylist(playlist) },

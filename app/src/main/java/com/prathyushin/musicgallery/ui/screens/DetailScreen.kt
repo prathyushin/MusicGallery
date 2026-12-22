@@ -41,7 +41,7 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerCollectionDetailScreen
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
@@ -214,7 +214,7 @@ fun CollectionDetailScreen(
                             Text("Play All", color = LiquidColors.Background, fontWeight = FontWeight.Bold)
                         }
 
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)

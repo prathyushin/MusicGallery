@@ -63,7 +63,7 @@ import com.prathyushin.musicgallery.data.CommercialRemotesStore
 import com.prathyushin.musicgallery.data.DesktopLanRemoteClient
 import com.prathyushin.musicgallery.data.WebVideoCompanionHelper
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import kotlinx.coroutines.launch
 
 private enum class CommercialRemoteTab(val label: String) {
@@ -181,7 +181,7 @@ fun CommercialRemotesSettingsPage(
 
         if (selectedTab == CommercialRemoteTab.SOLOIST_LAN) {
             item {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp)
                 ) {
@@ -278,7 +278,7 @@ fun CommercialRemotesSettingsPage(
             }
         } else {
             item {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp)
                 ) {

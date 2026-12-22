@@ -53,7 +53,7 @@ import com.prathyushin.musicgallery.model.ListeningStats
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -133,13 +133,11 @@ fun StatsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (onOpenCrateRush != null) {
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = onOpenCrateRush),
                             shape = RoundedCornerShape(22.dp),
-                            tint = accentColor.copy(alpha = 0.14f),
-                            opticalRefraction = true
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -177,7 +175,7 @@ fun StatsScreen(
                     }
 
                     if (onExportTasteCard != null && onImportFriendTasteCard != null) {
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(22.dp)
                         ) {
@@ -327,7 +325,7 @@ private fun StatMetricCard(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    LiquidGlassContainer(
+    CalmSurfaceCard(
         modifier = modifier.height(92.dp),
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -631,7 +629,7 @@ private fun MonthlyRecapSection(
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextPrimary
                 )
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp)
                 ) {

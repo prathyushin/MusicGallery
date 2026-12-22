@@ -56,7 +56,7 @@ import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.RadioStation
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.delay
@@ -264,7 +264,7 @@ fun SearchScreen(
                             )
                         }
                         itemsIndexed(lyricHits, key = { idx, h -> "lyric_${h.track.id}_$idx" }) { _, hit ->
-                            LiquidGlassContainer(
+                            CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
@@ -354,7 +354,7 @@ fun SearchScreen(
                         }
                         items(onlineRadioHits, key = { "radio_${it.stationUuid}" }) { station ->
                             val radioTrack = remember(station) { RadioBrowserClient.toTrack(station) }
-                            LiquidGlassContainer(
+                            CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
@@ -403,7 +403,7 @@ fun SearchScreen(
                         }
                         items(onlineOpenHits, key = { "open_${it.provider}_${it.id}" }) { catTrack ->
                             val trackObj = remember(catTrack) { catTrack.toTrack() }
-                            LiquidGlassContainer(
+                            CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))

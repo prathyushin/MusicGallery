@@ -73,7 +73,7 @@ import com.prathyushin.musicgallery.data.SelfHostedServerConfig
 import com.prathyushin.musicgallery.data.ServerProtocol
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -256,7 +256,7 @@ fun NetworkAudioSettingsPage(
 
         if (selectedTab == NetworkAudioTab.PODS_AND_KEYS) {
             item {
-                LiquidGlassContainer(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Optional BYOK Catalog Keys & ListenBrainz",
@@ -339,7 +339,7 @@ fun NetworkAudioSettingsPage(
                 }
             }
             item {
-                LiquidGlassContainer(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Federated Pods (Funkwhale / PeerTube Audio)",
@@ -388,7 +388,7 @@ fun NetworkAudioSettingsPage(
                 }
             }
             items(podTracks, key = { "pod_${it.id}" }) { track ->
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onPlayTracks(podTracks, podTracks.indexOf(track).coerceAtLeast(0)) },
@@ -414,7 +414,7 @@ fun NetworkAudioSettingsPage(
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(favoriteStations, key = { "fav-radio-${it.stationUuid}" }) { st ->
-                                LiquidGlassContainer(
+                                CalmSurfaceCard(
                                     modifier = Modifier.clickable {
                                         val queue = favoriteStations.map(RadioBrowserClient::toTrack)
                                         val idx = favoriteStations.indexOfFirst { it.stationUuid == st.stationUuid }.coerceAtLeast(0)
@@ -509,7 +509,7 @@ fun NetworkAudioSettingsPage(
                 }
             } else if (radioError != null) {
                 item {
-                    LiquidGlassContainer(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                    CalmSurfaceCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                         Text(
                             text = radioError!!,
                             color = LiquidColors.TextSecondary,
@@ -521,7 +521,7 @@ fun NetworkAudioSettingsPage(
             } else {
                 items(radioStations, key = { it.stationUuid }) { station ->
                     val isFav = favoriteStations.any { it.stationUuid == station.stationUuid }
-                    LiquidGlassContainer(
+                    CalmSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -595,7 +595,7 @@ fun NetworkAudioSettingsPage(
         } else {
             // Self-Hosted Server tab (Navidrome / Subsonic / Jellyfin + Offline Cache)
             item {
-                LiquidGlassContainer(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                CalmSurfaceCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -787,7 +787,7 @@ fun NetworkAudioSettingsPage(
                     }
                 }
                 items(cachedTracks, key = { "cached-${it.id}" }) { track ->
-                    LiquidGlassContainer(
+                    CalmSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -880,7 +880,7 @@ fun NetworkAudioSettingsPage(
                     items(serverTracks, key = { "srv-${it.id}" }) { track ->
                         val isCached = cachedTracks.any { it.id == track.id }
                         val isCaching = track.id in cachingTrackIds
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

@@ -136,7 +136,7 @@ import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
-import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.LiquidEclipseThemeToggle
 import com.prathyushin.musicgallery.ui.components.SeasonPreference
 import kotlin.math.cos
@@ -1056,7 +1056,7 @@ private fun LibrarySettingsPage(
                     tagCleanupStatus ?: "Parses filenames & searches online by song title"
                 )
                 Spacer(Modifier.height(8.dp))
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1432,7 +1432,7 @@ private fun BackupSettingsPage(
         }
 
         item {
-            LiquidGlassContainer(
+            CalmSurfaceCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -1507,7 +1507,7 @@ private fun UpdatesSettingsPage(
 
         if (availableUpdate != null) {
             item {
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1725,7 +1725,7 @@ fun AboutScreen(
                 exit = fadeOut() + shrinkVertically()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LiquidGlassContainer(
+                    CalmSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(26.dp)
                     ) {
@@ -1749,7 +1749,7 @@ fun AboutScreen(
                         }
                     }
 
-                    LiquidGlassContainer(
+                    CalmSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp)
                     ) {
@@ -1768,7 +1768,7 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        LiquidGlassContainer(
+                        CalmSurfaceCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -2192,7 +2192,7 @@ private fun SettingsCategoryCard(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    LiquidGlassContainer(
+    CalmSurfaceCard(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {}
@@ -2240,7 +2240,7 @@ private fun SettingsGroupCard(
     accentColor: Color,
     content: @Composable () -> Unit
 ) {
-    LiquidGlassContainer(
+    CalmSurfaceCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp)
     ) {
@@ -2555,7 +2555,7 @@ private fun FeedbackSettingsPage(
                     )
                 }
 
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
@@ -2582,7 +2582,7 @@ private fun FeedbackSettingsPage(
                     }
                 }
 
-                LiquidGlassContainer(
+                CalmSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
