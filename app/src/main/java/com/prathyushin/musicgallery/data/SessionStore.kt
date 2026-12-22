@@ -38,6 +38,12 @@ class SessionStore(context: Context) {
 
     fun getUserName(): String = prefs.getString(KEY_USER_NAME, "").orEmpty()
 
+    fun saveUserBio(bio: String) {
+        prefs.edit().putString(KEY_USER_BIO, bio.trim().take(160)).apply()
+    }
+
+    fun getUserBio(): String = prefs.getString(KEY_USER_BIO, "").orEmpty()
+
     fun getUserRegion(): UserRegion {
         val raw = prefs.getString(KEY_USER_REGION, UserRegion.GLOBAL.name)
         return runCatching { UserRegion.valueOf(raw ?: UserRegion.GLOBAL.name) }
@@ -562,5 +568,6 @@ class SessionStore(context: Context) {
         private const val KEY_EXCLUDED_TASTE = "algo_excluded_taste_titles"
         private const val KEY_LAST_COLLECTION_TITLE = "last_collection_title"
         private const val KEY_LAST_COLLECTION_SUBTITLE = "last_collection_subtitle"
+        private const val KEY_USER_BIO = "profile_user_bio"
     }
 }

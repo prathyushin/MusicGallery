@@ -10,13 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.min
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
- * 100% private, on-device-only storage for the user's optional Profile photo.
+ * 100% private, on-device-only storage for the user's optional Profile poster photo.
  *
  * Privacy guarantees:
  * - Uses Android's Photo Picker (one-time URI grant, zero storage permissions).
+ * - Preserves portrait/landscape aspect ratio up to 1200px for crisp full-bleed hero display.
  * - Copies & re-encodes into app-private internal storage (`filesDir`), stripping
  *   all EXIF metadata (GPS coordinates, camera model, timestamps) automatically.
  * - Never uploaded, never synced to cloud, removable in a single tap.
@@ -24,7 +26,7 @@ import kotlin.math.min
 object ProfileAvatarStore {
 
     private const val FILE_NAME = "private_profile_avatar.jpg"
-    private const val TARGET_SIZE_PX = 512
+    private const val MAX_LONG_EDGE_PX = 1200
 
     private fun avatarFile(context: Context): File = File(context.filesDir, FILE_NAME)
 
@@ -46,8 +48,8 @@ object ProfileAvatarStore {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
 
             var sampleSize = 1
-            val minDim = min(bounds.outWidth, bounds.outHeight)
-            while (minDim / (sampleSize * 2) >= TARGET_SIZE_PX) {
+            val longDim = max(bounds.outWidth, bounds.outHeight)
+            while (longDim / (sampleSize * 2) >= MAX_LONG_EDGE_PX) {
                 sampleSize *= 2
             }
 
@@ -84,19 +86,17 @@ object ProfileAvatarStore {
                 raw
             }
 
-            // 4. Center-crop to square and scale cleanly to 512x512
-            val side = min(oriented.width, oriented.height)
-            val cropX = (oriented.width - side) / 2
-            val cropY = (oriented.height - side) / 2
-            val square = Bitmap.createBitmap(oriented, cropX, cropY, side, side).also {
-                if (it !== oriented) oriented.recycle()
-            }
-            val finalBmp = if (side != TARGET_SIZE_PX) {
-                Bitmap.createScaledBitmap(square, TARGET_SIZE_PX, TARGET_SIZE_PX, true).also {
-                    if (it !== square) square.recycle()
+            // 4. Preserve original aspect ratio, cap long edge at 1200px for crisp full-bleed poster
+            val curLong = max(oriented.width, oriented.height)
+            val finalBmp = if (curLong > MAX_LONG_EDGE_PX) {
+                val scale = MAX_LONG_EDGE_PX.toFloat() / curLong.toFloat()
+                val targetW = (oriented.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (oriented.height * scale).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(oriented, targetW, targetH, true).also {
+                    if (it !== oriented) oriented.recycle()
                 }
             } else {
-                square
+                oriented
             }
 
             // 5. Write atomically into app-private internal storage (EXIF-free JPEG)

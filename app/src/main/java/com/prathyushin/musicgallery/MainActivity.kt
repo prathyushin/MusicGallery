@@ -368,6 +368,7 @@ fun MusicGalleryApp(
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
     var userName by remember { mutableStateOf(sessionStore.getUserName()) }
+    var userBio by remember { mutableStateOf(sessionStore.getUserBio()) }
     var userRegion by remember { mutableStateOf(sessionStore.getUserRegion()) }
     var showOnboardingDialog by remember { mutableStateOf(!sessionStore.isOnboardingCompleted()) }
     var showProfile by remember { mutableStateOf(false) }
@@ -2038,6 +2039,7 @@ fun MusicGalleryApp(
             ) {
                 ProfileScreen(
                     userName = userName,
+                    userBio = userBio,
                     userRegion = userRegion,
                     customization = customization,
                     listeningFocus = listeningFocus,
@@ -2049,6 +2051,10 @@ fun MusicGalleryApp(
                         userName = nextName
                         userRegion = nextRegion
                         sessionStore.saveUserProfile(nextName, nextRegion)
+                    },
+                    onSaveBio = { nextBio ->
+                        userBio = nextBio
+                        sessionStore.saveUserBio(nextBio)
                     },
                     onSelectExperienceMode = { modeOpt -> applyExperienceMode(modeOpt) },
                     onToggleLightMode = { lightOpt ->
