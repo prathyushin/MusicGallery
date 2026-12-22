@@ -117,5 +117,9 @@ class UnslopGuardrailTest {
         )
         val remaining = bannedCaps.filter { settings.contains(it) }
         assertTrue("Settings should not contain ALL-CAPS eyebrows or slop arrows: $remaining", remaining.isEmpty())
+        val heroIdx = settings.indexOf("SettingsProfileHeroHeader(")
+        val firstSectionIdx = settings.indexOf("SettingsSectionLabel(\"Design & Player\")")
+        assertTrue("Telegram-style Profile hero must appear above Design & Player", heroIdx in 1 until firstSectionIdx)
+        assertTrue("Profile hero must load real avatar via ProfileAvatarStore", settings.contains("ProfileAvatarStore.loadAvatarBitmap"))
     }
 }

@@ -1,9 +1,12 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
 import java.util.Locale
 import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.ProfileAvatarStore
 import android.os.Build
+import android.os.FileObserver
 import android.widget.Toast
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -80,8 +84,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +96,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -365,8 +373,18 @@ private fun SettingsHomeList(
         item {
             SettingsPageTopBar(
                 title = "Settings",
-                subtitle = "Crafted for speed, sound & Liquid Glass",
+                subtitle = "",
                 onBack = onBack
+            )
+        }
+
+        item {
+            SettingsProfileHeroHeader(
+                userName = userName,
+                userRegion = userRegion,
+                trackCount = trackCount,
+                accentColor = accentColor,
+                onOpenProfile = onOpenProfile
             )
         }
 
@@ -429,16 +447,6 @@ private fun SettingsHomeList(
                 subtitle = if (activeSeason != ActiveSeason.NONE) "Active: ${activeSeason.badge} (${userRegion.label})" else "Ambient effects off",
                 accentColor = accentColor,
                 onClick = { onNavigate(SettingsPage.ATMOSPHERE) }
-            )
-        }
-
-        item {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Person,
-                title = if (userName.isNotBlank()) "Profile · $userName" else "Profile & Region",
-                subtitle = userRegion.label,
-                accentColor = accentColor,
-                onClick = onOpenProfile
             )
         }
 
@@ -1688,6 +1696,186 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsProfileHeroHeader(
+    userName: String,
+    userRegion: UserRegion,
+    trackCount: Int,
+    accentColor: Color,
+    onOpenProfile: () -> Unit
+) {
+    val context = LocalContext.current
+    var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var userBio by remember { mutableStateOf(SessionStore(context).getUserBio()) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(refreshTick, userName, userRegion) {
+        avatarBitmap = ProfileAvatarStore.loadAvatarBitmap(context)
+        userBio = SessionStore(context).getUserBio()
+    }
+
+    DisposableEffect(context) {
+        val dir = context.filesDir
+        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.DELETE
+        @Suppress("DEPRECATION")
+        val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            object : FileObserver(dir, mask) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == null || path.contains("private_profile_avatar")) {
+                        refreshTick++
+                    }
+                }
+            }
+        } else {
+            object : FileObserver(dir.absolutePath, mask) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == null || path.contains("private_profile_avatar")) {
+                        refreshTick++
+                    }
+                }
+            }
+        }
+        runCatching { observer.startWatching() }
+        onDispose { runCatching { observer.stopWatching() } }
+    }
+
+    val displayName = userName.trim().ifBlank { "Set up your profile" }
+    val initialChar = userName.trim().firstOrNull()?.uppercaseChar()?.toString()
+    val hasProfileDetails = avatarBitmap != null || userName.isNotBlank()
+
+    LiquidGlassContainer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+            .tactilePress(pressedScale = 0.985f) {
+                onOpenProfile()
+                refreshTick++
+            },
+        shape = RoundedCornerShape(28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.28f),
+                                accentColor.copy(alpha = 0.08f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.80f),
+                                Color.White.copy(alpha = 0.45f),
+                                accentColor.copy(alpha = 0.35f)
+                            )
+                        ),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = avatarBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else if (initialChar != null) {
+                    Text(
+                        text = initialChar,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (userBio.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = userBio,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                text = "${userRegion.label} · $trackCount local tracks",
+                style = MaterialTheme.typography.labelMedium,
+                color = LiquidColors.TextMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accentColor.copy(alpha = 0.14f))
+                    .border(
+                        width = 1.dp,
+                        color = accentColor.copy(alpha = 0.34f),
+                        shape = RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = if (hasProfileDetails) "Edit Profile" else "Add Photo & Profile",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = accentColor
+                )
             }
         }
     }
