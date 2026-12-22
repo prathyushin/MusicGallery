@@ -4,9 +4,6 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,11 +33,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
@@ -69,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -96,12 +94,13 @@ import kotlinx.coroutines.launch
  * Editorial full-bleed Profile screen:
  * - First screen viewport: full-bleed private profile photo poster with smooth vignette,
  *   centered editorial display name & library metadata, frosted 3-mode selector pill
- *   (Pure Player | Audiophile | Full Studio), frosted listener bio glass card, and a
+ *   (Pure | Audiophile | Studio), frosted listener bio glass card, and a tappable
  *   "Scroll down to customize" cue.
- * - Floating top chrome: frosted close button, translucent accent-tinted AGSL Liquid Glass
- *   metaball pill that absorbs your avatar as you scroll down, and a `•••` photo menu.
+ * - Floating top chrome: frosted `×` close button, smooth status-bar header backdrop scrim
+ *   that fades in on scroll, translucent accent-tinted AGSL Liquid Glass metaball pill
+ *   perfectly aligned between `×` and `•••`, and a `•••` photo menu.
  * - Below the fold: Theme switcher (`LiquidEclipseThemeToggle`), Display Name & Bio,
- *   Region, Listening Focus, Accent Color swatches, and 100% private photo controls.
+ *   100% private photo controls, Region, Listening Focus, and Accent Color swatches.
  */
 @Composable
 fun ProfileScreen(
@@ -157,8 +156,11 @@ fun ProfileScreen(
     }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topChromeClearanceDp = topInset + 64.dp
+    val topChromeClearancePx = with(density) { topChromeClearanceDp.roundToPx() }
     val readableAccent = LiquidColors.readableAccent(accentColor)
     val onAccent = LiquidColors.contentOnAccent(accentColor)
+    val isLight = LiquidColors.isLightMode
 
     BoxWithConstraints(
         modifier = Modifier
@@ -166,8 +168,7 @@ fun ProfileScreen(
             .background(LiquidColors.Background)
     ) {
         val heroHeightDp = maxHeight
-        val heroHeightPx = with(density) { heroHeightDp.toPx() }
-        val meltRangePx = (heroHeightPx * 0.55f).coerceAtLeast(1f)
+        val heroHeightPx = with(density) { heroHeightDp.toPx().coerceAtLeast(1f) }
 
         val scrollPx by remember(heroHeightPx) {
             derivedStateOf {
@@ -179,15 +180,27 @@ fun ProfileScreen(
             }
         }
 
-        // 0f while viewing the full-bleed hero poster -> 1f once scrolled into settings below
-        val meltProgress by remember(meltRangePx) {
+        // 0f at top of hero poster -> 1f when scrolled past the hero into settings
+        val heroScrollFraction by remember(heroHeightPx) {
+            derivedStateOf { (scrollPx / heroHeightPx).coerceIn(0f, 1f) }
+        }
+
+        // Smooth top header backdrop scrim prevents scrolled cards from bleeding into the status bar
+        val headerScrimAlpha by remember {
             derivedStateOf {
-                MetaballMeltMath.collapseProgress(scrollPx - heroHeightPx * 0.25f, meltRangePx)
+                val t = ((heroScrollFraction - 0.48f) / 0.34f).coerceIn(0f, 1f)
+                t * t * (3f - 2f * t)
             }
         }
 
-        val showTopMetaball by remember {
-            derivedStateOf { meltProgress > 0.04f }
+        // Compact AGSL metaball droplet emerges only after the hero camera circle & title clear
+        val meltProgress by remember(heroHeightPx) {
+            derivedStateOf {
+                MetaballMeltMath.collapseProgress(
+                    scrollPx = scrollPx - heroHeightPx * 0.54f,
+                    maxCollapsePx = heroHeightPx * 0.34f
+                )
+            }
         }
 
         LazyColumn(
@@ -215,7 +228,7 @@ fun ProfileScreen(
                                 .graphicsLayer {
                                     val parallax = (scrollPx * 0.22f).coerceIn(0f, heroHeightPx * 0.28f)
                                     translationY = parallax
-                                    val zoom = 1f + (scrollPx / heroHeightPx).coerceIn(0f, 1f) * 0.08f
+                                    val zoom = 1f + heroScrollFraction * 0.07f
                                     scaleX = zoom
                                     scaleY = zoom
                                 }
@@ -235,8 +248,17 @@ fun ProfileScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
+                            // Fades out cleanly in the first 35% of scroll so it NEVER collides with the top bar
                             Column(
-                                modifier = Modifier.padding(bottom = 190.dp),
+                                modifier = Modifier
+                                    .padding(bottom = 190.dp)
+                                    .graphicsLayer {
+                                        alpha = (1f - heroScrollFraction * 3.0f).coerceIn(0f, 1f)
+                                        translationY = -scrollPx * 0.14f
+                                        val s = (1f - heroScrollFraction * 0.25f).coerceIn(0.75f, 1f)
+                                        scaleX = s
+                                        scaleY = s
+                                    },
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(
@@ -271,7 +293,7 @@ fun ProfileScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to Color.Black.copy(alpha = 0.34f),
+                                    0.0f to Color.Black.copy(alpha = 0.36f),
                                     0.22f to Color.Transparent,
                                     0.46f to Color.Black.copy(alpha = 0.24f),
                                     0.72f to Color.Black.copy(alpha = 0.72f),
@@ -282,15 +304,18 @@ fun ProfileScreen(
                     )
 
                     // Foreground Editorial Content anchored cleanly in the lower half of the poster
+                    // Gently fades as it exits under the top bar for a seamless transition
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = (1f - ((heroScrollFraction - 0.56f) / 0.32f).coerceIn(0f, 1f))
+                            }
                             .padding(horizontal = 20.dp)
                             .padding(bottom = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Centered Editorial Display Name
                         Text(
                             text = draftName.trim().ifBlank { "Music Listener" },
                             style = MaterialTheme.typography.headlineLarge.copy(
@@ -333,7 +358,7 @@ fun ProfileScreen(
 
                         Spacer(Modifier.height(20.dp))
 
-                        // 3-Segment Frosted Glass Pill Bar (Pure Player | Audiophile | Full Studio)
+                        // 3-Segment Frosted Glass Pill Bar (Pure | Audiophile | Studio)
                         HeroExperienceModeBar(
                             selectedMode = customization.experienceMode,
                             accentColor = accentColor,
@@ -342,7 +367,7 @@ fun ProfileScreen(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Frosted Glass Listener Bio Card (matching the reference glass card)
+                        // Frosted Glass Listener Bio Card
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -364,7 +389,6 @@ fun ProfileScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Mini circular avatar badge
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
@@ -424,7 +448,7 @@ fun ProfileScreen(
 
                         Spacer(Modifier.height(16.dp))
 
-                        // "Scroll Down to customize ⌄" frosted pill cue
+                        // Tappable "Scroll down to customize ⌄" frosted pill cue
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -432,7 +456,10 @@ fun ProfileScreen(
                                 .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                                 .tactilePress(pressedScale = 0.95f) {
                                     scope.launch {
-                                        listState.animateScrollToItem(1)
+                                        listState.animateScrollToItem(
+                                            index = 1,
+                                            scrollOffset = -topChromeClearancePx
+                                        )
                                     }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -462,7 +489,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .padding(top = 18.dp),
+                        .padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     LiquidGlassContainer(
@@ -494,7 +521,7 @@ fun ProfileScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Tap the eclipse switcher to flip atmosphere",
+                                    text = "Switch light & dark glass",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = LiquidColors.TextSecondary,
                                     maxLines = 1,
@@ -676,6 +703,10 @@ fun ProfileScreen(
                         ) {
                             UserRegion.entries.forEach { regionOpt ->
                                 val selected = draftRegion == regionOpt
+                                val crispSubtitle = when (regionOpt) {
+                                    UserRegion.GLOBAL -> "Worldwide charts"
+                                    UserRegion.INDIA_KERALA -> "Indian & global"
+                                }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
@@ -704,7 +735,7 @@ fun ProfileScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = regionOpt.subtitle,
+                                        text = crispSubtitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = LiquidColors.TextSecondary,
                                         maxLines = 1,
@@ -786,29 +817,66 @@ fun ProfileScreen(
             }
         }
 
-        // Floating AGSL Metaball Top Pill (melts in smoothly as user scrolls past the hero poster)
-        AnimatedVisibility(
-            visible = showTopMetaball,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
+        // Smooth Top Header Backdrop Scrim (fades in when scrolling into settings so cards
+        // NEVER bleed behind the status bar or top buttons)
+        if (headerScrimAlpha > 0.005f) {
+            val bg = LiquidColors.Background
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(topChromeClearanceDp + 16.dp)
+                    .graphicsLayer { alpha = headerScrimAlpha }
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to bg.copy(alpha = 0.98f),
+                            0.68f to bg.copy(alpha = 0.92f),
+                            0.86f to bg.copy(alpha = 0.62f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+            )
+        }
+
+        // Compact AGSL Liquid Glass Metaball Top Pill (melts in smoothly, aligned with × and •••)
+        if (meltProgress > 0.005f) {
             LiquidMetaballProfileHeader(
                 progress = meltProgress,
                 avatarBitmap = avatarBitmap,
                 displayName = draftName,
                 accentColor = accentColor,
                 topInsetPadding = topInset,
-                onAvatarClick = ::launchPrivatePhotoPicker
+                onPillClick = {
+                    scope.launch {
+                        listState.animateScrollToItem(0)
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopCenter)
             )
         }
 
         // Top Floating Frosted Chrome: Left `×` Close + Right `•••` Photo Menu
+        val chromeBg = if (isLight) {
+            lerp(Color.Black.copy(alpha = 0.34f), LiquidColors.SurfaceElevated.copy(alpha = 0.92f), headerScrimAlpha)
+        } else {
+            Color.Black.copy(alpha = 0.34f + 0.14f * headerScrimAlpha)
+        }
+        val chromeBorder = if (isLight) {
+            lerp(Color.White.copy(alpha = 0.26f), LiquidColors.GlassBorder, headerScrimAlpha)
+        } else {
+            Color.White.copy(alpha = 0.26f)
+        }
+        val chromeIconTint = if (isLight) {
+            lerp(Color.White, LiquidColors.TextPrimary, headerScrimAlpha)
+        } else {
+            Color.White
+        }
+
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(top = topInset + 6.dp, start = 16.dp, end = 16.dp),
+                .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -816,15 +884,15 @@ fun ProfileScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.34f))
-                    .border(0.85.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                    .background(chromeBg)
+                    .border(0.85.dp, chromeBorder, CircleShape)
                     .tactilePress(pressedScale = 0.92f, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Close profile",
-                    tint = Color.White,
+                    tint = chromeIconTint,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -834,15 +902,15 @@ fun ProfileScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.34f))
-                        .border(0.85.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                        .background(chromeBg)
+                        .border(0.85.dp, chromeBorder, CircleShape)
                         .tactilePress(pressedScale = 0.92f) { showPhotoMenu = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,
                         contentDescription = "Profile photo options",
-                        tint = Color.White,
+                        tint = chromeIconTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }

@@ -5,7 +5,6 @@ import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,17 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.motion.MotionCraft
 import com.prathyushin.musicgallery.ui.motion.rememberReducedMotion
 import kotlin.math.PI
 import kotlin.math.sin
@@ -80,7 +75,6 @@ object MetaballMeltMath {
      */
     fun bridgeSmoothnessPx(progress: Float, maxK: Float): Float {
         val p = progress.coerceIn(0f, 1f)
-        // Bell curve peaking near p = 0.52 where the blobs overlap
         val bell = sin(p * PI).toFloat().coerceAtLeast(0f)
         return maxK * (0.14f + 0.86f * bell)
     }
@@ -114,7 +108,7 @@ object MetaballMeltMath {
 /**
  * AGSL fragment shader (Android 13+ / API 33+) computing an analytical polynomial smooth-minimum
  * metaball merge between a static translucent Liquid Glass island pill (accent-tinted) and a
- * scroll-driven circular profile avatar (sampled via BitmapShader with progressive melt blur).
+ * scroll-driven circular profile droplet (aspect-ratio center-cropped via BitmapShader).
  */
 internal object LiquidMetaballShaderSource {
 
@@ -127,8 +121,9 @@ internal object LiquidMetaballShaderSource {
         uniform float avatarRadius;
         uniform float meltSmoothK;
         uniform float meltProgress;
+        uniform float masterAlpha;
         uniform float hasPhoto;
-        uniform float avatarTexSize;
+        uniform float2 avatarTexSize;
         uniform half3 accentColor;
         uniform half3 glassBase;
         uniform float isLight;
@@ -154,20 +149,26 @@ internal object LiquidMetaballShaderSource {
         half3 sampleAvatar(float2 fragCoord, float blurPx) {
             float diam = max(avatarRadius * 2.0, 1.0);
             float2 uv = (fragCoord - avatarCenter) / diam + float2(0.5, 0.5);
-            float2 texCoord = clamp(uv, float2(0.01), float2(0.99)) * avatarTexSize;
+            float minSide = max(min(avatarTexSize.x, avatarTexSize.y), 1.0);
+            float2 cropOrigin = (avatarTexSize - float2(minSide)) * 0.5;
+            float2 texCoord = cropOrigin + clamp(uv, float2(0.01), float2(0.99)) * minSide;
             if (blurPx < 0.35) {
                 return avatarShader.eval(texCoord).rgb;
             }
-            float stepPx = blurPx * (avatarTexSize / diam);
+            float stepPx = blurPx * (minSide / diam);
+            float2 maxBound = max(avatarTexSize - float2(1.0), float2(1.0));
             half3 c = avatarShader.eval(texCoord).rgb * half(0.36);
-            c += avatarShader.eval(clamp(texCoord + float2(stepPx, 0.0), float2(1.0), float2(avatarTexSize - 1.0))).rgb * half(0.16);
-            c += avatarShader.eval(clamp(texCoord - float2(stepPx, 0.0), float2(1.0), float2(avatarTexSize - 1.0))).rgb * half(0.16);
-            c += avatarShader.eval(clamp(texCoord + float2(0.0, stepPx), float2(1.0), float2(avatarTexSize - 1.0))).rgb * half(0.16);
-            c += avatarShader.eval(clamp(texCoord - float2(0.0, stepPx), float2(1.0), float2(avatarTexSize - 1.0))).rgb * half(0.16);
+            c += avatarShader.eval(clamp(texCoord + float2(stepPx, 0.0), float2(1.0), maxBound)).rgb * half(0.16);
+            c += avatarShader.eval(clamp(texCoord - float2(stepPx, 0.0), float2(1.0), maxBound)).rgb * half(0.16);
+            c += avatarShader.eval(clamp(texCoord + float2(0.0, stepPx), float2(1.0), maxBound)).rgb * half(0.16);
+            c += avatarShader.eval(clamp(texCoord - float2(0.0, stepPx), float2(1.0), maxBound)).rgb * half(0.16);
             return c;
         }
 
         half4 main(float2 fragCoord) {
+            if (masterAlpha <= 0.002) {
+                return half4(0.0);
+            }
             float dIsland = sdRoundedBox(fragCoord - islandCenter, islandHalfSize, islandCornerRadius);
             float dAvatar = sdCircle(fragCoord - avatarCenter, max(avatarRadius, 1.0));
             float2 merged = sminWithBlend(dIsland, dAvatar, meltSmoothK);
@@ -183,53 +184,53 @@ internal object LiquidMetaballShaderSource {
             // Translucent Liquid Glass pill surface tinted with artwork accent
             float2 relIsland = (fragCoord - islandCenter) / max(islandHalfSize, float2(1.0));
             float topSheen = smoothstep(0.65, -0.95, relIsland.y);
-            half accentMix = isLight > 0.5 ? half(0.20 + 0.12 * topSheen) : half(0.24 + 0.16 * topSheen);
+            half accentMix = isLight > 0.5 ? half(0.18 + 0.10 * topSheen) : half(0.22 + 0.14 * topSheen);
             half3 liquidGlass = mix(glassBase, accentColor, accentMix);
-            liquidGlass += half3(1.0) * half((isLight > 0.5 ? 0.14 : 0.09) * topSheen);
-            float glassAlpha = isLight > 0.5 ? 0.78 : 0.72;
+            liquidGlass += half3(1.0) * half((isLight > 0.5 ? 0.14 : 0.08) * topSheen);
+            float glassAlpha = isLight > 0.5 ? 0.88 : 0.84;
 
-            // Avatar interior (photo or accent-tinted glass orb)
+            // Avatar droplet interior (center-cropped photo or accent-tinted glass orb)
             half3 avatarRgb;
             float avatarAlpha;
             if (hasPhoto > 0.5) {
-                float blurPx = meltProgress * meltProgress * 4.5;
+                float blurPx = meltProgress * meltProgress * 3.5;
                 avatarRgb = sampleAvatar(fragCoord, blurPx);
-                // Softly tint and dissolve the photo into the Liquid Glass pill near full merge
-                float dissolve = smoothstep(0.58, 0.98, meltProgress);
-                avatarRgb = mix(avatarRgb, liquidGlass, half(dissolve * 0.85));
+                float dissolve = smoothstep(0.55, 0.96, meltProgress);
+                avatarRgb = mix(avatarRgb, liquidGlass, half(dissolve * 0.88));
                 avatarAlpha = mix(0.98, glassAlpha, dissolve);
             } else {
                 float radial = clamp(length(fragCoord - avatarCenter) / max(avatarRadius, 1.0), 0.0, 1.0);
                 half3 orbCore = mix(accentColor, glassBase, half(0.45 + 0.35 * radial));
-                avatarRgb = mix(orbCore, liquidGlass, half(smoothstep(0.55, 0.95, meltProgress)));
-                avatarAlpha = mix(0.86, glassAlpha, smoothstep(0.55, 0.95, meltProgress));
+                avatarRgb = mix(orbCore, liquidGlass, half(smoothstep(0.50, 0.92, meltProgress)));
+                avatarAlpha = mix(0.88, glassAlpha, smoothstep(0.50, 0.92, meltProgress));
             }
 
             // Blend seamlessly across the metaball neck
-            float photoMask = smoothstep(0.18, 0.78, avatarWeight) * (1.0 - smoothstep(0.75, 0.98, meltProgress));
+            float photoMask = smoothstep(0.18, 0.78, avatarWeight) * (1.0 - smoothstep(0.72, 0.96, meltProgress));
             half3 surfaceCol = mix(liquidGlass, avatarRgb, half(photoMask));
             float surfaceAlpha = mix(glassAlpha, avatarAlpha, photoMask);
 
             // Specular Liquid Glass rim highlight along the merged silhouette edge
-            float rimBand = smoothstep(2.4, 0.25, abs(d));
+            float rimBand = smoothstep(2.2, 0.25, abs(d));
             float topBias = clamp(0.65 - (fragCoord.y - islandCenter.y) / max(resolution.y * 0.55, 1.0), 0.18, 1.0);
-            half rimStrength = half(rimBand * topBias * (isLight > 0.5 ? 0.55 : 0.42));
-            half3 rimTint = mix(half3(1.0), accentColor, half(0.32));
+            half rimStrength = half(rimBand * topBias * (isLight > 0.5 ? 0.50 : 0.38));
+            half3 rimTint = mix(half3(1.0), accentColor, half(0.30));
             surfaceCol = mix(surfaceCol, rimTint, rimStrength);
-            surfaceAlpha = max(surfaceAlpha, rimBand * 0.65);
+            surfaceAlpha = max(surfaceAlpha, rimBand * 0.62);
 
-            float outAlpha = clamp(silhouette * surfaceAlpha, 0.0, 1.0);
+            float outAlpha = clamp(silhouette * surfaceAlpha * masterAlpha, 0.0, 1.0);
             return half4(surfaceCol * half(outAlpha), half(outAlpha));
         }
     """
 }
 
 /**
- * Scroll-driven Liquid Glass Metaball Header for the Profile screen:
- * - On Android 13+ (API 33+): GPU-accelerated AGSL RuntimeShader metaball merge into an
- *   accent-tinted translucent Liquid Glass top pill.
- * - On API 28–32 or when Reduced Motion is enabled: smooth Compose Canvas + graphicsLayer
- *   fallback into the exact same translucent Liquid Glass pill.
+ * Scroll-driven Compact Liquid Glass Metaball Top Pill for the editorial Profile screen:
+ * - Centered vertically at `topInsetPadding + 28.dp` so it aligns pixel-for-pixel with the
+ *   floating `×` and `•••` 40dp top buttons (placed at `topInsetPadding + 8.dp`).
+ * - Smoothly fades in as the user scrolls past the full-bleed hero poster, pulling a crisp
+ *   44dp profile droplet upward into the translucent accent-tinted Liquid Glass pill via AGSL
+ *   `smin` (with a matching smooth Canvas fallback on API 28–32 or Reduced Motion).
  */
 @Composable
 fun LiquidMetaballProfileHeader(
@@ -238,7 +239,7 @@ fun LiquidMetaballProfileHeader(
     displayName: String,
     accentColor: Color,
     topInsetPadding: Dp,
-    onAvatarClick: () -> Unit,
+    onPillClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
@@ -246,21 +247,22 @@ fun LiquidMetaballProfileHeader(
     val isLight = LiquidColors.isLightMode
     val density = LocalDensity.current
 
+    // Smooth continuous opacity ramp (zero abrupt pop-in)
+    val masterAlpha = ((clampedProgress / 0.28f).coerceIn(0f, 1f)).let { t ->
+        t * t * (3f - 2f * t)
+    }
+    // Pill label fades in smoothly once the droplet merges into the pill
+    val pillLabelAlpha = (((clampedProgress - 0.55f) / 0.35f).coerceIn(0f, 1f)).let { t ->
+        t * t * (3f - 2f * t)
+    }
+
     val pillWidthDp = 156.dp
-    val pillHeightDp = 34.dp
-    val expandedAvatarDiameterDp = 108.dp
-    val collapsedAvatarDiameterDp = 24.dp
-    val headerHeightDp = topInsetPadding + 168.dp
-
-    val pillCenterYD = topInsetPadding + 20.dp
-    val avatarStartYD = topInsetPadding + 104.dp
-
-    // Smoothly fade the compact pill label in once the avatar finishes melting into the pill
-    val collapsedPillLabelAlpha by animateFloatAsState(
-        targetValue = if (clampedProgress > 0.72f) 1f else 0f,
-        animationSpec = MotionCraft.Springs.smooth(),
-        label = "metaballPillLabelAlpha"
-    )
+    val pillHeightDp = 36.dp
+    val expandedAvatarDiameterDp = 44.dp
+    val collapsedAvatarDiameterDp = 20.dp
+    val pillCenterYD = topInsetPadding + 28.dp
+    val avatarStartYD = pillCenterYD + 34.dp
+    val headerHeightDp = topInsetPadding + 92.dp
 
     val dummyBitmap = remember {
         Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
@@ -283,7 +285,7 @@ fun LiquidMetaballProfileHeader(
         BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     }
 
-    val glassBaseColor = if (isLight) Color(0xFFEAF0F7) else Color(0xFF121824)
+    val glassBaseColor = if (isLight) Color(0xFFEAF0F7) else Color(0xFF141B28)
     val initialText = displayName.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
 
     Box(
@@ -302,11 +304,14 @@ fun LiquidMetaballProfileHeader(
                 val avatarStartY = with(density) { avatarStartYD.toPx() }
                 val expandedR = with(density) { (expandedAvatarDiameterDp / 2f).toPx() }
                 val collapsedR = with(density) { (collapsedAvatarDiameterDp / 2f).toPx() }
-                val maxK = with(density) { 38.dp.toPx() }
+                val maxK = with(density) { 24.dp.toPx() }
 
                 val currentAvatarY = MetaballMeltMath.avatarCenterYPx(clampedProgress, avatarStartY, islandCenterY)
                 val currentAvatarR = MetaballMeltMath.avatarRadiusPx(clampedProgress, expandedR, collapsedR)
                 val smoothK = MetaballMeltMath.bridgeSmoothnessPx(clampedProgress, maxK)
+
+                val bmpW = (avatarBitmap?.width ?: dummyBitmap.width).toFloat().coerceAtLeast(1f)
+                val bmpH = (avatarBitmap?.height ?: dummyBitmap.height).toFloat().coerceAtLeast(1f)
 
                 runtimeShader.setFloatUniform("resolution", w, h)
                 runtimeShader.setFloatUniform("islandCenter", w * 0.5f, islandCenterY)
@@ -316,11 +321,9 @@ fun LiquidMetaballProfileHeader(
                 runtimeShader.setFloatUniform("avatarRadius", currentAvatarR)
                 runtimeShader.setFloatUniform("meltSmoothK", smoothK)
                 runtimeShader.setFloatUniform("meltProgress", clampedProgress)
+                runtimeShader.setFloatUniform("masterAlpha", masterAlpha)
                 runtimeShader.setFloatUniform("hasPhoto", if (avatarBitmap != null) 1f else 0f)
-                runtimeShader.setFloatUniform(
-                    "avatarTexSize",
-                    (avatarBitmap?.width ?: dummyBitmap.width).toFloat().coerceAtLeast(1f)
-                )
+                runtimeShader.setFloatUniform("avatarTexSize", bmpW, bmpH)
                 runtimeShader.setFloatUniform("accentColor", accentColor.red, accentColor.green, accentColor.blue)
                 runtimeShader.setFloatUniform("glassBase", glassBaseColor.red, glassBaseColor.green, glassBaseColor.blue)
                 runtimeShader.setFloatUniform("isLight", if (isLight) 1f else 0f)
@@ -330,7 +333,11 @@ fun LiquidMetaballProfileHeader(
             }
         } else {
             // API 28-32 / Reduced-Motion smooth Liquid Glass fallback
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = masterAlpha }
+            ) {
                 val w = size.width
                 val islandW = with(density) { pillWidthDp.toPx() }
                 val islandH = with(density) { pillHeightDp.toPx() }
@@ -340,8 +347,8 @@ fun LiquidMetaballProfileHeader(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = if (isLight) 0.30f else 0.34f),
-                            glassBaseColor.copy(alpha = if (isLight) 0.80f else 0.74f)
+                            accentColor.copy(alpha = if (isLight) 0.28f else 0.32f),
+                            glassBaseColor.copy(alpha = if (isLight) 0.90f else 0.86f)
                         ),
                         startY = topLeft.y,
                         endY = topLeft.y + islandH
@@ -359,15 +366,15 @@ fun LiquidMetaballProfileHeader(
                 )
             }
 
-            // Fallback circular avatar morphing smoothly into the pill
+            // Fallback droplet morphing smoothly into the pill
             val avatarOffsetY = with(density) {
                 val startPx = avatarStartYD.toPx()
                 val targetPx = pillCenterYD.toPx()
                 MetaballMeltMath.avatarCenterYPx(clampedProgress, startPx, targetPx) -
                     (expandedAvatarDiameterDp.toPx() * 0.5f)
             }
-            val scale = 1f - 0.72f * clampedProgress
-            val avatarAlpha = (1f - clampedProgress * 1.15f).coerceIn(0f, 1f)
+            val scale = 1f - 0.55f * clampedProgress
+            val dropletAlpha = (masterAlpha * (1f - clampedProgress * 1.25f)).coerceIn(0f, 1f)
 
             Box(
                 modifier = Modifier
@@ -376,18 +383,18 @@ fun LiquidMetaballProfileHeader(
                         translationY = avatarOffsetY
                         scaleX = scale
                         scaleY = scale
-                        alpha = avatarAlpha
+                        alpha = dropletAlpha
                     }
                     .size(expandedAvatarDiameterDp)
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.28f))
-                    .border(1.2.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 if (avatarBitmap != null) {
                     Image(
                         bitmap = avatarBitmap.asImageBitmap(),
-                        contentDescription = "Profile photo",
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -395,14 +402,14 @@ fun LiquidMetaballProfileHeader(
             }
         }
 
-        // Crisp monogram / person glyph when no custom photo is set (fades out cleanly as it melts)
-        if (avatarBitmap == null) {
-            val glyphAlpha = (1f - clampedProgress * 2.0f).coerceIn(0f, 1f)
-            val glyphScale = (1f - clampedProgress * 0.45f).coerceIn(0.4f, 1f)
+        // Crisp monogram / person glyph inside the droplet when no photo is set (fades out as it melts)
+        if (avatarBitmap == null && clampedProgress < 0.7f) {
+            val glyphAlpha = (masterAlpha * (1f - clampedProgress * 1.8f)).coerceIn(0f, 1f)
+            val glyphScale = (1f - clampedProgress * 0.45f).coerceIn(0.45f, 1f)
             val glyphTopPx = with(density) {
                 val startPx = avatarStartYD.toPx()
                 val targetPx = pillCenterYD.toPx()
-                MetaballMeltMath.avatarCenterYPx(clampedProgress, startPx, targetPx) - 24.dp.toPx()
+                MetaballMeltMath.avatarCenterYPx(clampedProgress, startPx, targetPx) - 12.dp.toPx()
             }
             Box(
                 modifier = Modifier
@@ -413,16 +420,13 @@ fun LiquidMetaballProfileHeader(
                         scaleY = glyphScale
                         alpha = glyphAlpha
                     }
-                    .size(48.dp),
+                    .size(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (initialText.isNotEmpty()) {
                     Text(
                         text = initialText,
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 34.sp
-                        ),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )
                 } else {
@@ -430,61 +434,32 @@ fun LiquidMetaballProfileHeader(
                         imageVector = Icons.Rounded.Person,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         }
 
-        // Interactive tap target over the expanded avatar + subtle camera badge
-        if (clampedProgress < 0.45f) {
-            val badgeAlpha = (1f - clampedProgress * 2.4f).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = avatarStartYD - expandedAvatarDiameterDp / 2f)
-                    .size(expandedAvatarDiameterDp)
-                    .clip(CircleShape)
-                    .semantics {
-                        contentDescription = if (avatarBitmap != null) "Change profile photo" else "Set profile photo"
-                        role = Role.Button
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onAvatarClick
-                    )
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(3.dp)
-                        .alpha(badgeAlpha)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                        .border(1.5.dp, LiquidColors.Background, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
-                        contentDescription = null,
-                        tint = LiquidColors.contentOnAccent(accentColor),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-
-        // Compact Liquid Glass pill content once the avatar melts into the island
+        // Compact Liquid Glass pill content (tap to glide back up to the hero poster)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = pillCenterYD - pillHeightDp / 2f)
                 .width(pillWidthDp)
                 .height(pillHeightDp)
+                .clip(CircleShape)
+                .semantics {
+                    contentDescription = "Scroll back to profile hero"
+                    role = Role.Button
+                }
+                .clickable(
+                    enabled = pillLabelAlpha > 0.35f,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onPillClick
+                )
                 .padding(horizontal = 10.dp)
-                .alpha(collapsedPillLabelAlpha),
+                .graphicsLayer { alpha = pillLabelAlpha },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
