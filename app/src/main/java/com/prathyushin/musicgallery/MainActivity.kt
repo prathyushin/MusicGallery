@@ -143,6 +143,7 @@ import com.prathyushin.musicgallery.playback.MusicHapticsEngine
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
 import com.prathyushin.musicgallery.playback.ShakeDetector
+import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.StreamQualityAndPrefetchEngine
 import com.prathyushin.musicgallery.radio.HybridEndlessQueueEngine
 import com.prathyushin.musicgallery.radio.CuratedMix
@@ -1631,9 +1632,17 @@ fun MusicGalleryApp(
                                     AppDestination.DISCOVER -> OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
+                                        favoriteIds = favorites,
+                                        onToggleFavorite = { favTrack ->
+                                            streamTracksById = streamTracksById + (favTrack.id to favTrack)
+                                            libraryViewModel.toggleFavorite(favTrack.id)
+                                        },
                                         onPlayStreamTrack = { streamTrack ->
+                                            val freshness = OnlineFeedFreshnessEngine(activity.applicationContext)
+                                            freshness.recordPlayedTrack(streamTrack)
                                             streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
-                                            endlessOnlinePage = 0
+                                            val startPage = freshness.nextEndlessStartPage()
+                                            endlessOnlinePage = startPage
                                             lastAutoQueuedSeedId = null
                                             playList(listOf(streamTrack), 0)
                                             if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
@@ -1645,13 +1654,15 @@ fun MusicGalleryApp(
                                                             seed = streamTrack,
                                                             offlineLibrary = tracks,
                                                             excludedIds = setOf(streamTrack.id),
-                                                            topArtistNames = (weeklyStats.topArtists.map { it.artist } + OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists()).distinct(),
+                                                            topArtistNames = (weeklyStats.topArtists.map { it.artist } +
+                                                                OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists() +
+                                                                freshness.getLikedArtists()).distinct(),
                                                             favoriteIds = favorites,
                                                             config = algorithmConfig,
-                                                            pageIndex = 0,
+                                                            pageIndex = startPage,
                                                             batchSize = 10
                                                         )
-                                                        endlessOnlinePage = 1
+                                                        endlessOnlinePage = startPage + 1
                                                         if (batch.isNotEmpty()) {
                                                             val onlineEntries = batch
                                                                 .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }

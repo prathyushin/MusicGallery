@@ -72,7 +72,10 @@ import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.JamendoCatalogClient
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import com.prathyushin.musicgallery.data.LicensingReportStore
+import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.MusopenCommonsClient
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
@@ -151,10 +154,13 @@ fun OpenMusicScreen(
     onPlayStreamTrack: (Track) -> Unit,
     onDownloadStreamTrack: (Track) -> Unit,
     onOpenStreamingHub: (Int) -> Unit = {},
+    favoriteIds: Set<Long> = emptySet(),
+    onToggleFavorite: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val reportStore = remember(context) { LicensingReportStore(context) }
+    val freshnessEngine = remember(context) { OnlineFeedFreshnessEngine(context) }
     val scope = rememberCoroutineScope()
     val visibleProviders = remember(context) {
         val hasServer = runCatching { NetworkAudioStore(context).loadServerConfig().isConfigured }.getOrDefault(false)
@@ -427,28 +433,47 @@ fun OpenMusicScreen(
             } else {
                 items = emptyList()
                 registryTracks = emptyList()
-                val effectiveSongQuery = query.ifBlank { quickFilter.songQuery }
+                val sessionCursor = freshnessEngine.nextSessionCursor("feed_${provider.name}_${quickFilter.name}")
+                val startPage = if (query.isBlank()) {
+                    freshnessEngine.nextDiscoveryPage("${provider.name}_${quickFilter.name}", maxCyclePages = 6)
+                } else 1
+                val dynamicSongQuery = freshnessEngine.resolveDynamicDiscoveryQuery(
+                    baseQuery = query.ifBlank { quickFilter.songQuery },
+                    isDefaultTrending = query.isBlank() && quickFilter == OpenMusicQuickFilter.TRENDING,
+                    cursor = sessionCursor
+                )
                 val effectiveRadioQuery = query.ifBlank { quickFilter.radioQuery }
-                val res = fetchDirectPage(provider, effectiveSongQuery, effectiveRadioQuery, pageIndex = 1)
+                var res = fetchDirectPage(provider, dynamicSongQuery, effectiveRadioQuery, pageIndex = startPage)
+                // If deeper rotated page or flavor returned empty, gracefully wrap back to page 1
+                if (res.getOrNull().isNullOrEmpty() && (startPage > 1 || dynamicSongQuery != query.ifBlank { quickFilter.songQuery })) {
+                    res = fetchDirectPage(provider, query.ifBlank { quickFilter.songQuery }, effectiveRadioQuery, pageIndex = 1)
+                    currentPage = 1
+                } else {
+                    currentPage = startPage
+                }
                 res.onSuccess { list ->
                     if (feedSessionId != session) return@onSuccess
                     val clean = list
                         .distinctBy { "${it.provider}_${it.id}" }
                         .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
                     if (clean.isNotEmpty()) {
-                        directTracks = clean
+                        val freshlyOrdered = freshnessEngine.orderFreshFeed(clean)
+                        directTracks = freshlyOrdered
+                        freshnessEngine.recordShownTop(freshlyOrdered, limit = 12)
                         loading = false
                     } else {
                         // Seamless fallback so users never hit an empty dead-end screen
                         val fallback = AudiusCatalogClient.searchTracks(
-                            effectiveSongQuery.ifBlank { provider.label },
+                            dynamicSongQuery.ifBlank { provider.label },
                             limit = 16,
-                            offset = 0
+                            offset = ((startPage - 1) * 16).coerceAtLeast(0)
                         ).getOrNull().orEmpty()
                         if (feedSessionId != session) return@onSuccess
-                        directTracks = fallback
+                        val orderedFallback = freshnessEngine.orderFreshFeed(fallback)
+                        directTracks = orderedFallback
+                        freshnessEngine.recordShownTop(orderedFallback, limit = 12)
                         loading = false
-                        if (fallback.isEmpty()) {
+                        if (orderedFallback.isEmpty()) {
                             errorText = "No songs matched in ${provider.label}. Try another keyword or tap to retry."
                         }
                     }
@@ -541,7 +566,9 @@ fun OpenMusicScreen(
                     currentPage = nextPage
                 }
                 if (fresh.isNotEmpty()) {
-                    directTracks = directTracks + fresh
+                    val orderedMore = freshnessEngine.orderFreshFeed(fresh)
+                    directTracks = directTracks + orderedMore
+                    freshnessEngine.recordShownTop(orderedMore, limit = 8)
                 }
                 loadingMore = false
             }
@@ -996,7 +1023,10 @@ fun OpenMusicScreen(
                             fadeInSpec = tween(220),
                             placementSpec = MotionCraft.Springs.smooth()
                         )
-                        .tactilePress(pressedScale = 0.975f) { onPlayStreamTrack(trackObj) },
+                        .tactilePress(pressedScale = 0.975f) {
+                            freshnessEngine.recordPlayedTrack(trackObj)
+                            onPlayStreamTrack(trackObj)
+                        },
                     shape = RoundedCornerShape(22.dp),
                 ) {
                     Row(
@@ -1067,6 +1097,21 @@ fun OpenMusicScreen(
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clickable { attributionTrack = catTrack }
+                                )
+                            }
+                        }
+                        val isLiked = trackObj.id in favoriteIds
+                        if (onToggleFavorite != null) {
+                            IconButton(
+                                onClick = {
+                                    if (!isLiked) freshnessEngine.recordLikedTrack(trackObj)
+                                    onToggleFavorite(trackObj)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isLiked) "Unlike track" else "Like track",
+                                    tint = if (isLiked) accentColor else LiquidColors.TextSecondary
                                 )
                             }
                         }

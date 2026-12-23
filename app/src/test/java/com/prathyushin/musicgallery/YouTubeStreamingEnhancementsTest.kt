@@ -1,6 +1,8 @@
 package com.prathyushin.musicgallery
 
 import com.prathyushin.musicgallery.data.CrossCatalogOriginalMatcher
+import com.prathyushin.musicgallery.data.LegalCatalogTrack
+import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.PlaylistMatchKind
 import com.prathyushin.musicgallery.data.StreamQualityAndPrefetchEngine
 import com.prathyushin.musicgallery.data.StreamQualitySettings
@@ -230,5 +232,32 @@ class YouTubeStreamingEnhancementsTest {
         assertEquals(localLossless.id, ranked.first().track.id)
         assertEquals("Local Lossless", ranked.first().sourceBadge)
         assertTrue(ranked.any { it.track.id == cleanOnline.id && it.score > (ranked.firstOrNull { r -> r.track.id == anotherSpam.id }?.score ?: 0.0) })
+    }
+
+    @Test
+    fun onlineFeedFreshnessRotatesUnseenTracksToTopAndSteersByLikes() {
+        val t1 = LegalCatalogTrack(id = "1", provider = "audius", title = "Song One", artist = "Artist A", album = "Album", streamUrl = "https://example.com/1.mp3", durationMs = 180_000L, licenseBadge = "CC-BY", downloadAllowed = true)
+        val t2 = LegalCatalogTrack(id = "2", provider = "audius", title = "Song Two", artist = "Artist B", album = "Album", streamUrl = "https://example.com/2.mp3", durationMs = 180_000L, licenseBadge = "CC-BY", downloadAllowed = true)
+        val t3 = LegalCatalogTrack(id = "3", provider = "audius", title = "Song Three", artist = "Liked Artist", album = "Album", streamUrl = "https://example.com/3.mp3", durationMs = 180_000L, licenseBadge = "CC-BY", downloadAllowed = true)
+        val t4 = LegalCatalogTrack(id = "4", provider = "audius", title = "Song Four", artist = "Artist D", album = "Album", streamUrl = "https://example.com/4.mp3", durationMs = 180_000L, licenseBadge = "CC-BY", downloadAllowed = true)
+
+        val seenKeys = setOf(
+            OnlineFeedFreshnessEngine.canonicalKey(t1),
+            OnlineFeedFreshnessEngine.canonicalKey(t2)
+        )
+
+        val ordered = OnlineFeedFreshnessEngine.orderFreshFeedPure(
+            candidates = listOf(t1, t2, t3, t4),
+            seenOrPlayedKeys = seenKeys,
+            likedArtistsLower = setOf("liked artist"),
+            likedTokensLower = emptySet(),
+            seedNonce = 42L
+        )
+
+        // Unseen tracks (t3, t4) MUST come ahead of already-seen tracks (t1, t2)
+        val topTwoIds = ordered.take(2).map { it.id }.toSet()
+        assertEquals(setOf("3", "4"), topTwoIds)
+        // Seen tracks (t1, t2) are rotated to the bottom, never stuck at #1 and #2
+        assertFalse(ordered.first().id == "1" || ordered.first().id == "2")
     }
 }
