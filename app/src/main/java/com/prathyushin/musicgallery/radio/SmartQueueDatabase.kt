@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.prathyushin.musicgallery.recommendation.intelligence.AcousticDspFeatures
 import com.prathyushin.musicgallery.recommendation.intelligence.AudioEmbeddingEngine
+import com.prathyushin.musicgallery.data.BalancedScorecardSnapshot
+import com.prathyushin.musicgallery.data.DiurnalVibeSlot
+import com.prathyushin.musicgallery.data.MoodCheckRating
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -46,6 +49,7 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
+        db.enableWriteAheadLogging()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -56,6 +60,7 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         db.execSQL(DDL_TRACK_FEATURES)
         db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS)
         db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS_INDEX)
+        createV3ArchitectureTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -64,6 +69,21 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
             db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS)
             db.execSQL(DDL_RECOMMENDATION_IMPRESSIONS_INDEX)
         }
+        if (oldVersion < 3) {
+            createV3ArchitectureTables(db)
+        }
+    }
+
+    private fun createV3ArchitectureTables(db: SQLiteDatabase) {
+        db.execSQL(DDL_TELEMETRY_EVENTS)
+        db.execSQL(DDL_TELEMETRY_TRACK_TIME_INDEX)
+        db.execSQL(DDL_TELEMETRY_SESSION_INDEX)
+        db.execSQL(DDL_TRACK_EMBEDDINGS_INT8)
+        db.execSQL(DDL_BANDIT_ARM_STATE)
+        db.execSQL(DDL_TRACK_FRESHNESS)
+        db.execSQL(DDL_TRACK_COOCCURRENCE)
+        db.execSQL(DDL_DIURNAL_VIBE_SLOTS)
+        db.execSQL(DDL_MOOD_CHECK_FEEDBACK)
     }
 
     fun upsertTrackIdentity(
@@ -308,9 +328,319 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         )
     }
 
+    // ── Phase 1–4 Architecture Persistence (v3) ──────────────────────────────
+
+    fun recordTelemetryEvent(
+        sessionId: String,
+        trackId: String,
+        sourceType: Int,
+        startedAtMs: Long,
+        listenDurationMs: Long,
+        trackDurationMs: Long,
+        skipLatencyMs: Long?,
+        seekBackCount: Int,
+        immediateReplay: Int,
+        queuedNext: Boolean,
+        explicitLike: Int,
+        prevTrackCompleted: Boolean,
+        armId: Int,
+        contextVec: FloatArray,
+        computedReward: Float,
+        excludedFromTaste: Boolean
+    ): Long {
+        val values = ContentValues().apply {
+            put("session_id", sessionId)
+            put("track_id", trackId)
+            put("source_type", sourceType)
+            put("started_at_ms", startedAtMs)
+            put("listen_duration_ms", listenDurationMs.coerceAtLeast(0L))
+            put("track_duration_ms", trackDurationMs.coerceAtLeast(0L))
+            if (skipLatencyMs != null) put("skip_latency_ms", skipLatencyMs) else putNull("skip_latency_ms")
+            put("seek_back_count", seekBackCount.coerceAtLeast(0))
+            put("immediate_replay", immediateReplay.coerceAtLeast(0))
+            put("queued_next", if (queuedNext) 1 else 0)
+            put("explicit_like", explicitLike.coerceIn(-1, 1))
+            put("prev_track_completed", if (prevTrackCompleted) 1 else 0)
+            put("arm_id", armId)
+            put("context_blob", OnDeviceLinUcbBandit.floatsToBytes(contextVec))
+            put("computed_reward", computedReward.toDouble())
+            put("excluded_from_taste", if (excludedFromTaste) 1 else 0)
+        }
+        return writableDatabase.insert("telemetry_events", null, values)
+    }
+
+    fun upsertQuantizedTrackEmbedding(
+        trackId: String,
+        audioVec: QuantizedInt8Vector?,
+        collabVec: QuantizedInt8Vector? = null,
+        bpm: Float? = null,
+        energyRms: Float? = null,
+        spectralCentroid: Float? = null,
+        keyCamelot: Int? = null,
+        hookStartMs: Long = 0L,
+        updatedAtMs: Long = System.currentTimeMillis()
+    ) {
+        val values = ContentValues().apply {
+            put("track_id", trackId)
+            if (audioVec != null) {
+                put("audio_vec_int8", audioVec.data)
+                put("audio_scale", audioVec.scale.toDouble())
+            }
+            if (collabVec != null) {
+                put("collab_vec_int8", collabVec.data)
+                put("collab_scale", collabVec.scale.toDouble())
+            }
+            bpm?.let { put("bpm", it.toDouble()) }
+            energyRms?.let { put("energy_rms", it.toDouble()) }
+            spectralCentroid?.let { put("spectral_centroid", it.toDouble()) }
+            keyCamelot?.let { put("key_camelot", it) }
+            put("hook_start_ms", hookStartMs.coerceAtLeast(0L))
+            put("updated_at_ms", updatedAtMs)
+        }
+        writableDatabase.insertWithOnConflict("track_embeddings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getHookStartMs(trackId: String): Long {
+        readableDatabase.rawQuery(
+            "SELECT hook_start_ms FROM track_embeddings WHERE track_id = ? LIMIT 1",
+            arrayOf(trackId)
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+    }
+
+    fun saveBanditSnapshots(snapshots: List<BanditArmSnapshot>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (s in snapshots) {
+                val values = ContentValues().apply {
+                    put("arm_id", s.armId)
+                    put("arm_name", s.armName)
+                    put("a_inv_blob", s.aInvBlob)
+                    put("b_vec_blob", s.bVecBlob)
+                    put("pull_count", s.pullCount)
+                    put("reward_sum", s.rewardSum)
+                    put("updated_at_ms", s.updatedAtMs)
+                }
+                db.insertWithOnConflict("bandit_arm_state", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun loadBanditSnapshots(): List<BanditArmSnapshot> {
+        val out = mutableListOf<BanditArmSnapshot>()
+        readableDatabase.rawQuery(
+            "SELECT arm_id, arm_name, a_inv_blob, b_vec_blob, pull_count, reward_sum, updated_at_ms FROM bandit_arm_state ORDER BY arm_id ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out += BanditArmSnapshot(
+                    armId = c.getInt(0),
+                    armName = c.getString(1),
+                    aInvBlob = c.getBlob(2),
+                    bVecBlob = c.getBlob(3),
+                    pullCount = c.getInt(4),
+                    rewardSum = c.getDouble(5),
+                    updatedAtMs = c.getLong(6)
+                )
+            }
+        }
+        return out
+    }
+
+    fun updateTrackFreshness(
+        trackId: String,
+        artistKey: String,
+        playedAtMs: Long,
+        computedReward: Float,
+        excludedFromTaste: Boolean
+    ) {
+        val db = writableDatabase
+        var prevCount7 = 0
+        var prevCount30 = 0
+        var prevEma = 0.0
+        var prevSnoozed = 0L
+        var prevExcluded = if (excludedFromTaste) 1 else 0
+        db.rawQuery(
+            "SELECT play_count_7d, play_count_30d, snoozed_until_ms, taste_excluded, user_affinity_ema FROM track_freshness WHERE track_id = ? LIMIT 1",
+            arrayOf(trackId)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                prevCount7 = c.getInt(0)
+                prevCount30 = c.getInt(1)
+                prevSnoozed = c.getLong(2)
+                prevExcluded = if (excludedFromTaste) 1 else c.getInt(3)
+                prevEma = c.getDouble(4)
+            }
+        }
+        val nextEma = if (prevExcluded == 1) prevEma else (0.75 * prevEma + 0.25 * computedReward)
+        val values = ContentValues().apply {
+            put("track_id", trackId)
+            put("artist_key", normalizeText(artistKey))
+            put("last_played_ms", playedAtMs)
+            put("play_count_7d", prevCount7 + 1)
+            put("play_count_30d", prevCount30 + 1)
+            put("snoozed_until_ms", prevSnoozed)
+            put("taste_excluded", prevExcluded)
+            put("user_affinity_ema", nextEma)
+        }
+        db.insertWithOnConflict("track_freshness", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun snoozeTrackFor30Days(trackId: String, artistKey: String, nowMs: Long = System.currentTimeMillis()) {
+        val untilMs = nowMs + 30L * 24L * 60L * 60L * 1000L
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("track_id", trackId)
+            put("artist_key", normalizeText(artistKey))
+            put("last_played_ms", nowMs)
+            put("snoozed_until_ms", untilMs)
+        }
+        val updated = db.update("track_freshness", ContentValues().apply { put("snoozed_until_ms", untilMs) }, "track_id = ?", arrayOf(trackId))
+        if (updated == 0) {
+            db.insertWithOnConflict("track_freshness", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    fun setTrackTasteExcluded(trackId: String, artistKey: String, excluded: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        val flag = if (excluded) 1 else 0
+        val db = writableDatabase
+        val updated = db.update("track_freshness", ContentValues().apply { put("taste_excluded", flag) }, "track_id = ?", arrayOf(trackId))
+        if (updated == 0) {
+            val values = ContentValues().apply {
+                put("track_id", trackId)
+                put("artist_key", normalizeText(artistKey))
+                put("last_played_ms", nowMs)
+                put("taste_excluded", flag)
+            }
+            db.insertWithOnConflict("track_freshness", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    fun getLastPlayedByTrackId(): Map<String, Long> {
+        val map = mutableMapOf<String, Long>()
+        readableDatabase.rawQuery("SELECT track_id, last_played_ms FROM track_freshness", null).use { c ->
+            while (c.moveToNext()) {
+                map[c.getString(0)] = c.getLong(1)
+            }
+        }
+        return map
+    }
+
+    fun recordCooccurrenceTransition(srcTrackId: String, dstTrackId: String, deltaWeight: Float, nowMs: Long = System.currentTimeMillis()) {
+        if (srcTrackId == dstTrackId || srcTrackId.isBlank() || dstTrackId.isBlank()) return
+        val db = writableDatabase
+        var existing = 0.0
+        db.rawQuery(
+            "SELECT weight FROM track_cooccurrence WHERE src_track_id = ? AND dst_track_id = ? LIMIT 1",
+            arrayOf(srcTrackId, dstTrackId)
+        ).use { c ->
+            if (c.moveToFirst()) existing = c.getDouble(0)
+        }
+        val nextWeight = (existing * 0.92 + deltaWeight).coerceIn(0.0, 20.0)
+        val values = ContentValues().apply {
+            put("src_track_id", srcTrackId)
+            put("dst_track_id", dstTrackId)
+            put("weight", nextWeight)
+            put("last_updated_ms", nowMs)
+        }
+        db.insertWithOnConflict("track_cooccurrence", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun upsertDiurnalVibeSlot(slot: DiurnalVibeSlot) {
+        val values = ContentValues().apply {
+            put("slot_id", slot.slotId.coerceIn(0, 41))
+            put("centroid_vec_int8", slot.centroidVecInt8)
+            put("centroid_scale", slot.centroidScale.toDouble())
+            put("top_genres_json", slot.topGenresJson)
+            put("generated_title", slot.generatedTitle)
+            put("updated_at_ms", slot.updatedAtMs)
+        }
+        writableDatabase.insertWithOnConflict("diurnal_vibe_slots", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getDiurnalVibeSlot(slotId: Int): DiurnalVibeSlot? {
+        readableDatabase.rawQuery(
+            "SELECT slot_id, centroid_vec_int8, centroid_scale, top_genres_json, generated_title, updated_at_ms FROM diurnal_vibe_slots WHERE slot_id = ? LIMIT 1",
+            arrayOf(slotId.coerceIn(0, 41).toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return DiurnalVibeSlot(
+                slotId = c.getInt(0),
+                centroidVecInt8 = c.getBlob(1),
+                centroidScale = c.getFloat(2),
+                topGenresJson = c.getString(3),
+                generatedTitle = c.getString(4),
+                updatedAtMs = c.getLong(5)
+            )
+        }
+    }
+
+    fun recordMoodCheckFeedback(rating: MoodCheckRating, sessionCount: Int, nowMs: Long = System.currentTimeMillis()) {
+        val values = ContentValues().apply {
+            put("rating", rating.wireName)
+            put("session_count", sessionCount)
+            put("ts", nowMs)
+        }
+        writableDatabase.insert("mood_check_feedback", null, values)
+    }
+
+    fun computeBalancedScorecard(
+        armSelectionEntropyBits: Double,
+        medianTimeToFirstFrameMs: Long = 85L,
+        widgetOrDaylistShare: Double = 0.0
+    ): BalancedScorecardSnapshot {
+        var totalEvents = 0
+        var earlySkips = 0
+        var completed = 0
+        readableDatabase.rawQuery(
+            "SELECT listen_duration_ms, track_duration_ms, skip_latency_ms FROM telemetry_events",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                totalEvents++
+                val listenMs = c.getLong(0)
+                val durMs = c.getLong(1)
+                val skipLat = if (c.isNull(2)) null else c.getLong(2)
+                if (skipLat != null && skipLat < 10_000L) earlySkips++
+                if (durMs > 0L && listenMs >= (durMs * 0.75).toLong()) completed++
+            }
+        }
+        var totalMood = 0
+        var positiveMood = 0
+        readableDatabase.rawQuery("SELECT rating FROM mood_check_feedback", null).use { c ->
+            while (c.moveToNext()) {
+                totalMood++
+                if (c.getString(0) == MoodCheckRating.YES.wireName) positiveMood++
+            }
+        }
+        var totalFreshness = 0
+        var snoozedOrExcluded = 0
+        val now = System.currentTimeMillis()
+        readableDatabase.rawQuery("SELECT snoozed_until_ms, taste_excluded FROM track_freshness", null).use { c ->
+            while (c.moveToNext()) {
+                totalFreshness++
+                if (c.getLong(0) > now || c.getInt(1) == 1) snoozedOrExcluded++
+            }
+        }
+        return BalancedScorecardSnapshot(
+            earlySkipRateUnder10s = if (totalEvents > 0) earlySkips.toDouble() / totalEvents else 0.0,
+            sessionCompletionRate = if (totalEvents > 0) completed.toDouble() / totalEvents else 0.0,
+            armSelectionEntropyBits = armSelectionEntropyBits,
+            medianTimeToFirstFrameMs = medianTimeToFirstFrameMs,
+            moodMatchPositiveRate = if (totalMood > 0) positiveMood.toDouble() / totalMood else 1.0,
+            snoozeOrExcludeRate = if (totalFreshness > 0) snoozedOrExcluded.toDouble() / totalFreshness else 0.0,
+            widgetOrDaylistShare = widgetOrDaylistShare
+        )
+    }
+
     companion object {
         private const val DB_NAME = "smart_queue.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         const val DDL_TRACKS = """
             CREATE TABLE IF NOT EXISTS tracks (
@@ -385,6 +715,105 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
 
         const val DDL_RECOMMENDATION_IMPRESSIONS_INDEX =
             "CREATE INDEX IF NOT EXISTS idx_rec_impressions_ts ON recommendation_impressions(surface, ts DESC)"
+
+        const val DDL_TELEMETRY_EVENTS = """
+            CREATE TABLE IF NOT EXISTS telemetry_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                track_id TEXT NOT NULL,
+                source_type INTEGER NOT NULL,
+                started_at_ms INTEGER NOT NULL,
+                listen_duration_ms INTEGER NOT NULL,
+                track_duration_ms INTEGER NOT NULL,
+                skip_latency_ms INTEGER,
+                seek_back_count INTEGER DEFAULT 0,
+                immediate_replay INTEGER DEFAULT 0,
+                queued_next INTEGER DEFAULT 0,
+                explicit_like INTEGER DEFAULT 0,
+                prev_track_completed INTEGER NOT NULL,
+                arm_id INTEGER NOT NULL,
+                context_blob BLOB NOT NULL,
+                computed_reward REAL NOT NULL,
+                excluded_from_taste INTEGER DEFAULT 0
+            )
+        """
+
+        const val DDL_TELEMETRY_TRACK_TIME_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_telemetry_track_time ON telemetry_events(track_id, started_at_ms DESC)"
+
+        const val DDL_TELEMETRY_SESSION_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_telemetry_session ON telemetry_events(session_id, started_at_ms ASC)"
+
+        const val DDL_TRACK_EMBEDDINGS_INT8 = """
+            CREATE TABLE IF NOT EXISTS track_embeddings (
+                track_id TEXT PRIMARY KEY,
+                audio_vec_int8 BLOB,
+                audio_scale REAL,
+                collab_vec_int8 BLOB,
+                collab_scale REAL,
+                bpm REAL,
+                energy_rms REAL,
+                spectral_centroid REAL,
+                key_camelot INTEGER,
+                hook_start_ms INTEGER DEFAULT 0,
+                updated_at_ms INTEGER NOT NULL
+            )
+        """
+
+        const val DDL_BANDIT_ARM_STATE = """
+            CREATE TABLE IF NOT EXISTS bandit_arm_state (
+                arm_id INTEGER PRIMARY KEY,
+                arm_name TEXT NOT NULL,
+                a_inv_blob BLOB NOT NULL,
+                b_vec_blob BLOB NOT NULL,
+                pull_count INTEGER DEFAULT 0,
+                reward_sum REAL DEFAULT 0.0,
+                updated_at_ms INTEGER NOT NULL
+            )
+        """
+
+        const val DDL_TRACK_FRESHNESS = """
+            CREATE TABLE IF NOT EXISTS track_freshness (
+                track_id TEXT PRIMARY KEY,
+                artist_key TEXT NOT NULL,
+                last_played_ms INTEGER NOT NULL,
+                play_count_7d INTEGER DEFAULT 0,
+                play_count_30d INTEGER DEFAULT 0,
+                snoozed_until_ms INTEGER DEFAULT 0,
+                taste_excluded INTEGER DEFAULT 0,
+                user_affinity_ema REAL DEFAULT 0.0
+            )
+        """
+
+        const val DDL_TRACK_COOCCURRENCE = """
+            CREATE TABLE IF NOT EXISTS track_cooccurrence (
+                src_track_id TEXT NOT NULL,
+                dst_track_id TEXT NOT NULL,
+                weight REAL NOT NULL,
+                last_updated_ms INTEGER NOT NULL,
+                PRIMARY KEY (src_track_id, dst_track_id)
+            )
+        """
+
+        const val DDL_DIURNAL_VIBE_SLOTS = """
+            CREATE TABLE IF NOT EXISTS diurnal_vibe_slots (
+                slot_id INTEGER PRIMARY KEY,
+                centroid_vec_int8 BLOB NOT NULL,
+                centroid_scale REAL NOT NULL,
+                top_genres_json TEXT NOT NULL,
+                generated_title TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            )
+        """
+
+        const val DDL_MOOD_CHECK_FEEDBACK = """
+            CREATE TABLE IF NOT EXISTS mood_check_feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rating TEXT NOT NULL,
+                session_count INTEGER NOT NULL,
+                ts INTEGER NOT NULL
+            )
+        """
 
         fun normalizeText(raw: String): String {
             return raw.trim().lowercase().replace(Regex("\\s+"), " ")

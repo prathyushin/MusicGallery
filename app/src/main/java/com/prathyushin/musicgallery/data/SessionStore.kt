@@ -548,6 +548,57 @@ class SessionStore(context: Context) {
         }.getOrDefault(emptyMap())
     }
 
+    fun getRadioTunerMode(): com.prathyushin.musicgallery.radio.RadioTunerMode {
+        val raw = prefs.getString(KEY_RADIO_TUNER_MODE, null)
+        return com.prathyushin.musicgallery.radio.RadioTunerMode.entries.firstOrNull { it.name == raw }
+            ?: com.prathyushin.musicgallery.radio.RadioTunerMode.BLEND
+    }
+
+    fun setRadioTunerMode(mode: com.prathyushin.musicgallery.radio.RadioTunerMode) {
+        prefs.edit().putString(KEY_RADIO_TUNER_MODE, mode.name).apply()
+    }
+
+    fun getShuffleAlgorithmMode(): com.prathyushin.musicgallery.radio.ShuffleAlgorithmMode {
+        val raw = prefs.getString(KEY_SHUFFLE_ALGO_MODE, null)
+        return com.prathyushin.musicgallery.radio.ShuffleAlgorithmMode.entries.firstOrNull { it.name == raw }
+            ?: com.prathyushin.musicgallery.radio.ShuffleAlgorithmMode.FRESH_SHUFFLE
+    }
+
+    fun setShuffleAlgorithmMode(mode: com.prathyushin.musicgallery.radio.ShuffleAlgorithmMode) {
+        prefs.edit().putString(KEY_SHUFFLE_ALGO_MODE, mode.name).apply()
+    }
+
+    fun isExtendWithHybridRadioEnabled(): Boolean = prefs.getBoolean(KEY_EXTEND_HYBRID_RADIO, false)
+    fun setExtendWithHybridRadioEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EXTEND_HYBRID_RADIO, enabled).apply()
+    }
+
+    fun isWifiOnlyHybridEnabled(): Boolean = prefs.getBoolean(KEY_WIFI_ONLY_HYBRID, true)
+    fun setWifiOnlyHybridEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WIFI_ONLY_HYBRID, enabled).apply()
+    }
+
+    fun isOptInListeningRhythmEnabled(): Boolean = prefs.getBoolean(KEY_OPT_IN_RHYTHM, false)
+    fun setOptInListeningRhythmEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OPT_IN_RHYTHM, enabled).apply()
+    }
+
+    fun isColdStartVibeDismissed(): Boolean = prefs.getBoolean(KEY_COLD_START_VIBE_DISMISSED, false)
+    fun setColdStartVibeDismissed(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_COLD_START_VIBE_DISMISSED, dismissed).apply()
+    }
+
+    fun getLastMoodCheckSession(): Int = prefs.getInt(KEY_LAST_MOOD_CHECK_SESSION, 0)
+    fun setLastMoodCheckSession(sessionCount: Int) {
+        prefs.edit().putInt(KEY_LAST_MOOD_CHECK_SESSION, sessionCount).apply()
+    }
+
+    fun recordOrganicAppOpen(nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_ORGANIC_OPEN_MS, nowMs).apply()
+    }
+
+    fun getLastOrganicAppOpenMs(): Long = prefs.getLong(KEY_LAST_ORGANIC_OPEN_MS, 0L)
+
     companion object {
         const val MODE_MUSIC = "MUSIC"
         const val MODE_PODCAST = "PODCAST"
@@ -618,6 +669,14 @@ class SessionStore(context: Context) {
         private const val KEY_SHAKE_SKIP = "gesture_shake_skip"
         private const val KEY_LOCK_SCREEN_PLAYER = "lock_screen_player_enabled"
         private const val KEY_LOCK_SCREEN_AUTO_LAUNCH = "lock_screen_auto_launch_enabled"
+        private const val KEY_RADIO_TUNER_MODE = "humane_radio_tuner_mode"
+        private const val KEY_SHUFFLE_ALGO_MODE = "humane_shuffle_algo_mode"
+        private const val KEY_EXTEND_HYBRID_RADIO = "humane_extend_hybrid_radio"
+        private const val KEY_WIFI_ONLY_HYBRID = "humane_wifi_only_hybrid"
+        private const val KEY_OPT_IN_RHYTHM = "humane_opt_in_rhythm"
+        private const val KEY_COLD_START_VIBE_DISMISSED = "humane_cold_start_vibe_dismissed"
+        private const val KEY_LAST_MOOD_CHECK_SESSION = "humane_last_mood_check_session"
+        private const val KEY_LAST_ORGANIC_OPEN_MS = "humane_last_organic_open_ms"
         private const val KEY_LOCK_SCREEN_GLASS_TINT = "lock_screen_glass_tint"
         private const val KEY_AOD_GHOST_ART = "aod_ghost_art_enabled"
         private const val KEY_AOD_BATTERY_FLOOR = "aod_battery_floor_percent"

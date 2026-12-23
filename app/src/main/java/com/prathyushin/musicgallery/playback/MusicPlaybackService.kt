@@ -87,6 +87,20 @@ import java.util.concurrent.Executors
 class MusicPlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
+    private val preloadControl = QueueTargetPreloadControl()
+    private var preloadCoordinator: QueuePreloadCoordinator? = null
+    private var cachedStreamFactoryRef: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
+    private val linUcbBandit = com.prathyushin.musicgallery.radio.OnDeviceLinUcbBandit()
+    private val telemetrySessionId = "sess_${System.currentTimeMillis()}"
+    private var activeTrackId: String? = null
+    private var activeTrackArtist: String = ""
+    private var activeTrackStartedMs: Long = 0L
+    private var activeTrackDurationMs: Long = 0L
+    private var activeTrackSeekBacks: Int = 0
+    private var activeTrackReplays: Int = 0
+    private var prevTrackId: String? = null
+    private var prevTrackCompleted: Boolean = true
+    private var unattendedConsecutiveTracks: Int = 0
     private var bitmapExecutor: ListeningExecutorService? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val autoSearchCache = ConcurrentHashMap<String, List<MediaItem>>()
@@ -175,6 +189,14 @@ class MusicPlaybackService : MediaLibraryService() {
             applicationContext,
             resolvingFactory
         )
+        cachedStreamFactoryRef = cachedStreamFactory as? androidx.media3.datasource.cache.CacheDataSource.Factory
+        preloadCoordinator = QueuePreloadCoordinator(applicationContext, serviceScope, preloadControl)
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val snaps = com.prathyushin.musicgallery.radio.SmartQueueDatabase(applicationContext).loadBanditSnapshots()
+                if (snaps.isNotEmpty()) linUcbBandit.restoreSnapshots(snaps)
+            }
+        }
         val routingDataSourceFactory = LocalAndStreamDataSourceFactory(
             context = applicationContext,
             remoteFactory = cachedStreamFactory,
@@ -236,7 +258,119 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                    oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+                ) {
+                    unattendedConsecutiveTracks = 0
+                    val rewindDelta = oldPosition.positionMs - newPosition.positionMs
+                    if (rewindDelta >= 5_000L) {
+                        activeTrackSeekBacks += 1
+                    }
+                    if (activeTrackDurationMs > 30_000L &&
+                        oldPosition.positionMs >= (activeTrackDurationMs * 0.60).toLong() &&
+                        newPosition.positionMs <= 5_000L
+                    ) {
+                        activeTrackReplays += 1
+                    }
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val nowMs = System.currentTimeMillis()
+                // Flush continuous skip-latency reward & LinUCB update for the outgoing track
+                val outgoingId = activeTrackId
+                if (outgoingId != null && activeTrackStartedMs > 0L) {
+                    val listenMs = (nowMs - activeTrackStartedMs).coerceAtLeast(0L)
+                    val durMs = activeTrackDurationMs.coerceAtLeast(1L)
+                    val naturalAuto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                    val skipLatency = if (naturalAuto) null else listenMs
+                    if (naturalAuto) unattendedConsecutiveTracks += 1 else unattendedConsecutiveTracks = 0
+                    val seekBacks = activeTrackSeekBacks
+                    val replays = activeTrackReplays
+                    val outgoingArtist = activeTrackArtist
+                    val prevDone = prevTrackCompleted
+                    val previousId = prevTrackId
+                    val unattended = unattendedConsecutiveTracks
+
+                    serviceScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val rewardRes = com.prathyushin.musicgallery.radio.RewardShapingEngine.compute(
+                                com.prathyushin.musicgallery.radio.PlaybackRewardInput(
+                                    listenDurationMs = listenMs,
+                                    trackDurationMs = durMs,
+                                    seekBackCount = seekBacks,
+                                    immediateReplayCount = replays,
+                                    unattendedConsecutiveTracks = unattended
+                                )
+                            )
+                            val cal = java.util.Calendar.getInstance()
+                            val ctxVec = com.prathyushin.musicgallery.radio.BanditContextInput(
+                                hourOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY),
+                                dayOfWeek = (cal.get(java.util.Calendar.DAY_OF_WEEK) - java.util.Calendar.SUNDAY).coerceIn(0, 6),
+                                noveltyPref = sessionStore.getRadioTunerMode().tau
+                            ).toUnitVector()
+                            val sqDb = com.prathyushin.musicgallery.radio.SmartQueueDatabase(applicationContext)
+                            sqDb.recordTelemetryEvent(
+                                sessionId = telemetrySessionId,
+                                trackId = outgoingId,
+                                sourceType = 0,
+                                startedAtMs = activeTrackStartedMs,
+                                listenDurationMs = listenMs,
+                                trackDurationMs = durMs,
+                                skipLatencyMs = skipLatency,
+                                seekBackCount = seekBacks,
+                                immediateReplay = replays,
+                                queuedNext = false,
+                                explicitLike = 0,
+                                prevTrackCompleted = prevDone,
+                                armId = 0,
+                                contextVec = ctxVec,
+                                computedReward = rewardRes.totalReward,
+                                excludedFromTaste = !rewardRes.shouldUpdateModel
+                            )
+                            sqDb.updateTrackFreshness(
+                                trackId = outgoingId,
+                                artistKey = outgoingArtist,
+                                playedAtMs = nowMs,
+                                computedReward = rewardRes.totalReward,
+                                excludedFromTaste = !rewardRes.shouldUpdateModel
+                            )
+                            if (previousId != null && rewardRes.totalReward > 0f) {
+                                sqDb.recordCooccurrenceTransition(previousId, outgoingId, rewardRes.totalReward, nowMs)
+                            }
+                            if (rewardRes.shouldUpdateModel) {
+                                linUcbBandit.update(0, ctxVec, rewardRes.totalReward)
+                                sqDb.saveBanditSnapshots(linUcbBandit.exportSnapshots(nowMs))
+                            }
+                        }
+                    }
+                    prevTrackCompleted = naturalAuto || (durMs > 0L && listenMs >= (durMs * 0.75).toLong())
+                    prevTrackId = outgoingId
+                }
+
+                // Start tracking incoming track
+                activeTrackId = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
+                activeTrackArtist = mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+                activeTrackStartedMs = nowMs
+                activeTrackDurationMs = player.duration.takeIf { it > 0L } ?: 0L
+                activeTrackSeekBacks = 0
+                activeTrackReplays = 0
+
+                // Sync Media3 sliding-window preloading & Wi-Fi-gated 96 KB byte-range pre-caching
+                val queueList = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                preloadCoordinator?.syncWindow(
+                    preloadManager = null,
+                    queueItems = queueList,
+                    currentIndex = player.currentMediaItemIndex,
+                    cacheDataSourceFactory = cachedStreamFactoryRef,
+                    wifiOnlyPreCache = sessionStore.isWifiOnlyHybridEnabled()
+                )
+
                 latestIcyTitle = null
                 PlaybackTelemetryBus.updateIcyTitle(null)
                 runCatching { refreshCustomLayout() }
