@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
@@ -87,7 +88,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -368,6 +371,10 @@ private fun SettingsHomeList(
     onOpenAbout: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    var showAndroidAutoGuide by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val isPlayInstall = remember(context) { isPlayStoreInstall(context) }
+    val hasCarAudioPerm = remember(context) { hasLocalAudioPermission(context) }
     val headerFade by remember {
         derivedStateOf {
             when {
@@ -494,6 +501,18 @@ private fun SettingsHomeList(
                     )
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
+                        icon = Icons.Rounded.DirectionsCar,
+                        badgeColor = Color(0xFF0EA5E9),
+                        title = "Android Auto (Car Setup)",
+                        subtitle = if (isPlayInstall) {
+                            "Ready for USB & Wireless · Music, Radio & Podcasts"
+                        } else {
+                            "APK install · Tap for 1-time car setup steps"
+                        },
+                        onClick = { showAndroidAutoGuide = true }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
                         icon = Icons.Rounded.Backup,
                         badgeColor = Color(0xFF10B981),
                         title = "Backup & Restore",
@@ -557,6 +576,21 @@ private fun SettingsHomeList(
                     )
                 }
             }
+        }
+
+        if (showAndroidAutoGuide) {
+            AndroidAutoSetupDialog(
+                isPlayInstall = isPlayInstall,
+                hasAudioPermission = hasCarAudioPerm,
+                onOpenAndroidAutoSettings = {
+                    val launchIntent = context.packageManager
+                        .getLaunchIntentForPackage("com.google.android.projection.gearhead")
+                    val target = launchIntent ?: Intent(Settings.ACTION_SETTINGS)
+                    target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(target) }
+                },
+                onDismiss = { showAndroidAutoGuide = false }
+            )
         }
 
         // Smooth top fade scrim when scrolling so cards never clash with the floating top controls
@@ -2728,4 +2762,97 @@ private fun LockScreenAndAodWizardSection() {
             )
         }
     }
+}
+
+
+private fun isPlayStoreInstall(context: android.content.Context): Boolean {
+    return runCatching {
+        val installer = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getInstallerPackageName(context.packageName)
+        }
+        installer == "com.android.vending"
+    }.getOrDefault(false)
+}
+
+private fun hasLocalAudioPermission(context: android.content.Context): Boolean {
+    val perm = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return androidx.core.content.ContextCompat.checkSelfPermission(
+        context,
+        perm
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+}
+
+@Composable
+private fun AndroidAutoSetupDialog(
+    isPlayInstall: Boolean,
+    hasAudioPermission: Boolean,
+    onOpenAndroidAutoSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Android Auto Setup",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isPlayInstall) {
+                        "Installed from Google Play — just plug in USB or connect wirelessly and Music Gallery appears automatically in your car."
+                    } else {
+                        "Because this build was installed from an APK (not Google Play), Android Auto hides it until you turn on Unknown sources once:"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiquidColors.TextSecondary
+                )
+                if (!isPlayInstall) {
+                    Text(
+                        text = "1. Open Android Auto settings on your phone.\n" +
+                            "2. Scroll to Version and tap it 10 times to enable Developer mode.\n" +
+                            "3. Tap the 3-dot menu → Developer settings → turn on Unknown sources.\n" +
+                            "4. Reconnect USB or wireless Android Auto.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+                Text(
+                    text = "Local Music Permission: " + if (hasAudioPermission) {
+                        "Granted (Library ready)"
+                    } else {
+                        "Not granted (grant once so local songs appear; Radio & Podcasts still work online)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasAudioPermission) Color(0xFF10B981) else Color(0xFFF59E0B)
+                )
+                Text(
+                    text = "Includes Music, Live Radio, Podcasts (-15s / +30s / speed), and hands-free Google Assistant voice search.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextMuted
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onOpenAndroidAutoSettings()
+                onDismiss()
+            }) {
+                Text("Open Auto Settings")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }
