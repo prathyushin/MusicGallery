@@ -107,6 +107,8 @@ import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackTelemetryBus
+import com.prathyushin.musicgallery.playback.clampSeekTarget
+import com.prathyushin.musicgallery.playback.shouldRestartOnPrevious
 import com.prathyushin.musicgallery.ui.MusicGalleryTheme
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
@@ -576,7 +578,7 @@ private fun LockScreenPlayerStage(
                         accent = palette.accent,
                         onAdjustOffset = { delta -> lyricOffsetMs += delta },
                         onResetOffset = { lyricOffsetMs = 0L },
-                        onSeekToLine = { ts -> controller?.seekTo(ts.coerceAtLeast(0L)) }
+                        onSeekToLine = { ts -> controller?.seekTo(clampSeekTarget(ts, safeDuration)) }
                     )
                     1 -> LockScreenCenterArtPage(
                         clockText = clockText,
@@ -597,14 +599,30 @@ private fun LockScreenPlayerStage(
                         },
                         onScrubFinish = {
                             isScrubbing = false
-                            controller?.seekTo((scrubFraction * safeDuration).toLong())
+                            controller?.seekTo(
+                                clampSeekTarget((scrubFraction * safeDuration).toLong(), safeDuration)
+                            )
                         },
-                        onPrev = { controller?.seekToPreviousMediaItem() },
+                        onPrev = {
+                            val mc = controller ?: return@LockScreenCenterArtPage
+                            if (shouldRestartOnPrevious(mc.currentPosition, mc.hasPreviousMediaItem())) {
+                                mc.seekTo(0L)
+                            } else {
+                                mc.seekToPreviousMediaItem()
+                            }
+                        },
                         onPlayPause = {
                             val mc = controller ?: return@LockScreenCenterArtPage
                             if (mc.isPlaying) mc.pause() else mc.play()
                         },
-                        onNext = { controller?.seekToNextMediaItem() },
+                        onNext = {
+                            val mc = controller ?: return@LockScreenCenterArtPage
+                            if (mc.hasNextMediaItem()) {
+                                mc.seekToNextMediaItem()
+                            } else if (mc.repeatMode == Player.REPEAT_MODE_ALL && mc.mediaItemCount > 0) {
+                                mc.seekTo(0, 0L)
+                            }
+                        },
                         onToggleFavorite = {
                             controller?.sendCustomCommand(
                                 SessionCommand(MusicPlaybackService.CMD_TOGGLE_FAVORITE, Bundle.EMPTY),
