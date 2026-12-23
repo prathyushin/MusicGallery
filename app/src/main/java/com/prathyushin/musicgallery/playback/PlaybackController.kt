@@ -417,7 +417,8 @@ class PlaybackController(
     fun seekBy(deltaMs: Long) {
         enqueueOrRun {
             controller?.let { active ->
-                val target = (active.currentPosition + deltaMs).coerceAtLeast(0L)
+                val dur = active.duration.takeIf { it > 0L } ?: 0L
+                val target = clampSeekTarget(active.currentPosition + deltaMs, dur)
                 active.seekTo(target)
                 _positionMs.value = target
             }
@@ -488,11 +489,37 @@ class PlaybackController(
 
     fun pause() = enqueueOrRun { controller?.pause() }
     fun resume() = enqueueOrRun { controller?.play() }
-    fun next() = enqueueOrRun { controller?.seekToNextMediaItem() }
-    fun previous() = enqueueOrRun { controller?.seekToPreviousMediaItem() }
+    fun next() = enqueueOrRun {
+        val active = controller ?: return@enqueueOrRun
+        if (active.hasNextMediaItem()) {
+            active.seekToNextMediaItem()
+        } else if (active.mediaItemCount > 0 && active.repeatMode == Player.REPEAT_MODE_ALL) {
+            active.seekTo(0, 0L)
+        }
+    }
+
+    /**
+     * Human-standard Previous behavior (matching Apple Music / Spotify / YouTube Music):
+     * - If playback is past 3 seconds, restart the current track at 0:00.
+     * - If within the first 3 seconds (or user double-taps Previous), jump to the previous track.
+     */
+    fun previous() = enqueueOrRun {
+        val active = controller ?: return@enqueueOrRun
+        val pos = active.currentPosition
+        if (shouldRestartOnPrevious(pos, active.hasPreviousMediaItem())) {
+            active.seekTo(0L)
+            _positionMs.value = 0L
+        } else if (active.hasPreviousMediaItem()) {
+            active.seekToPreviousMediaItem()
+        } else {
+            active.seekTo(0L)
+            _positionMs.value = 0L
+        }
+    }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
+        val dur = _durationMs.value.takeIf { it > 0L } ?: 0L
+        val clamped = clampSeekTarget(positionMs, dur)
         _positionMs.value = clamped
         enqueueOrRun { controller?.seekTo(clamped) }
     }
@@ -704,4 +731,24 @@ class PlaybackController(
         _connected.value = false
         executor.shutdownNow()
     }
+}
+
+internal const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+
+/**
+ * Standard human media-player rule: tapping Previous restarts the current song
+ * when more than 3 seconds have played, and jumps to the previous track otherwise.
+ */
+internal fun shouldRestartOnPrevious(
+    positionMs: Long,
+    hasPreviousTrack: Boolean,
+    thresholdMs: Long = PREVIOUS_RESTART_THRESHOLD_MS
+): Boolean = positionMs > thresholdMs || !hasPreviousTrack
+
+/**
+ * Clamps any seek target cleanly into `[0, durationMs]` when track duration is known.
+ */
+internal fun clampSeekTarget(targetMs: Long, durationMs: Long): Long {
+    val nonNegative = targetMs.coerceAtLeast(0L)
+    return if (durationMs > 0L) nonNegative.coerceAtMost(durationMs) else nonNegative
 }

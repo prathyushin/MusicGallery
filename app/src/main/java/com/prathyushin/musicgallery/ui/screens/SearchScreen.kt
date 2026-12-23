@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -55,6 +56,8 @@ import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
 import com.prathyushin.musicgallery.data.LyricsRepository
@@ -72,6 +75,7 @@ import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.FindCleanOriginalSheet
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import kotlinx.coroutines.delay
 
 private val SearchTurquoise = Color(0xFF64DBE8)
@@ -156,50 +160,67 @@ fun SearchScreen(
         loadingOnline = true
         delay(280L)
         PluginStore(context).syncEnabledPluginsToRegistry()
+        onlineRadioHits = emptyList()
+        onlineOpenHits = emptyList()
+        registryStreamHits = emptyList()
         coroutineScope {
-            val radioDef = async {
+            // Stream each online source into the UI as soon as IT finishes (no waiting for the slowest server)
+            val radioJob = async {
                 if (selectedScope == SearchScope.ALL || selectedScope == SearchScope.LIVE_RADIO) {
-                    RadioBrowserClient.searchStations(query = effectiveQuery, limit = 6)
-                        .getOrDefault(emptyList())
-                } else emptyList()
-            }
-            val openDef = async {
-                when (selectedScope) {
-                    SearchScope.ALL, SearchScope.STREAMING -> FreeMusicMegaAggregator.fetchUnifiedPage(
-                        query = effectiveQuery,
-                        pageIndex = 1,
-                        limitPerSource = 6
-                    ).getOrDefault(emptyList())
-                    SearchScope.AUDIOBOOKS -> LibriVoxCatalogClient.searchAudiobooks(effectiveQuery, limit = 8)
-                        .getOrDefault(emptyList())
-                    else -> emptyList()
+                    val hits = withTimeoutOrNull(3_200L) {
+                        RadioBrowserClient.searchStations(query = effectiveQuery, limit = 6)
+                            .getOrDefault(emptyList())
+                    }.orEmpty()
+                    onlineRadioHits = hits
                 }
             }
-            val registryDef = async {
+            val openJob = async {
                 when (selectedScope) {
                     SearchScope.ALL, SearchScope.STREAMING -> {
-                        MusicSourceRegistry.allProviders()
-                            .filter { it.sourceId != "audius" }
-                            .flatMap { it.search(context, effectiveQuery, 5).getOrNull().orEmpty() }
-                            .distinctBy { it.resolvedStableKey() }
+                        FreeMusicMegaAggregator.fetchUnifiedPageProgressive(
+                            query = effectiveQuery,
+                            pageIndex = 1,
+                            limitPerSource = 6,
+                            onPartial = { partial ->
+                                if (partial.isNotEmpty()) onlineOpenHits = partial
+                            }
+                        )
                     }
-                    SearchScope.SERVERS -> {
-                        val sub = MusicSourceRegistry.get("opensubsonic")?.search(context, effectiveQuery, 12)?.getOrNull().orEmpty()
-                        val jf = MusicSourceRegistry.get("jellyfin")?.search(context, effectiveQuery, 12)?.getOrNull().orEmpty()
-                        (sub + jf).distinctBy { it.resolvedStableKey() }
+                    SearchScope.AUDIOBOOKS -> {
+                        onlineOpenHits = withTimeoutOrNull(3_500L) {
+                            LibriVoxCatalogClient.searchAudiobooks(effectiveQuery, limit = 8)
+                                .getOrDefault(emptyList())
+                        }.orEmpty()
                     }
-                    SearchScope.PLUGINS -> {
-                        MusicSourceRegistry.allProviders()
-                            .filter { it.sourceId.startsWith("plugin:") }
-                            .flatMap { it.search(context, effectiveQuery, 10).getOrNull().orEmpty() }
-                            .distinctBy { it.resolvedStableKey() }
-                    }
-                    else -> emptyList()
+                    else -> Unit
                 }
             }
-            onlineRadioHits = radioDef.await()
-            onlineOpenHits = openDef.await()
-            registryStreamHits = registryDef.await()
+            val registryJob = async {
+                val providers = when (selectedScope) {
+                    SearchScope.ALL, SearchScope.STREAMING ->
+                        MusicSourceRegistry.allProviders().filter { it.sourceId != "audius" }
+                    SearchScope.SERVERS ->
+                        listOfNotNull(
+                            MusicSourceRegistry.get("opensubsonic"),
+                            MusicSourceRegistry.get("jellyfin")
+                        )
+                    SearchScope.PLUGINS ->
+                        MusicSourceRegistry.allProviders().filter { it.sourceId.startsWith("plugin:") }
+                    else -> emptyList()
+                }
+                if (providers.isNotEmpty()) {
+                    val limitEach = if (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING) 5 else 12
+                    val hits = providers.map { provider ->
+                        async {
+                            withTimeoutOrNull(3_000L) {
+                                provider.search(context, effectiveQuery, limitEach).getOrNull().orEmpty()
+                            }.orEmpty()
+                        }
+                    }.awaitAll().flatten().distinctBy { it.resolvedStableKey() }
+                    registryStreamHits = hits
+                }
+            }
+            listOf(radioJob, openJob, registryJob).awaitAll()
         }
         loadingOnline = false
     }
@@ -327,7 +348,10 @@ fun SearchScreen(
                 }
             }
             else -> {
+                val searchListState = rememberLazyListState()
                 LazyColumn(
+                    state = searchListState,
+                    modifier = Modifier.elasticOverscroll(searchListState),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {

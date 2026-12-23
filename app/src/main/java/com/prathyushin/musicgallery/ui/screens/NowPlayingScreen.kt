@@ -767,9 +767,15 @@ fun NowPlayingScreen(
                             )
                         }
                         ScrubberStyle.SMOOTH_BAR -> {
+                            var dragFraction by remember(track.id) { mutableStateOf<Float?>(null) }
+                            val displayFraction = dragFraction ?: progress
                             Slider(
-                                value = progress,
-                                onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+                                value = displayFraction,
+                                onValueChange = { frac -> dragFraction = frac },
+                                onValueChangeFinished = {
+                                    dragFraction?.let { frac -> onSeekTo((frac * effectiveDuration).toLong()) }
+                                    dragFraction = null
+                                },
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color.White,
                                     activeTrackColor = Color.White,
@@ -1842,9 +1848,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.SpatialGlassNowPlayin
     Spacer(Modifier.weight(0.5f))
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+        var dockDragFraction by remember(track.id) { mutableStateOf<Float?>(null) }
+        val dockDisplayFraction = dockDragFraction ?: progress
+        val dockDisplayPositionMs = if (dockDragFraction != null) {
+            (dockDragFraction!! * effectiveDuration).toLong()
+        } else {
+            positionMs
+        }
         Slider(
-            value = progress,
-            onValueChange = { frac -> onSeekTo((frac * effectiveDuration).toLong()) },
+            value = dockDisplayFraction,
+            onValueChange = { frac -> dockDragFraction = frac },
+            onValueChangeFinished = {
+                dockDragFraction?.let { frac -> onSeekTo((frac * effectiveDuration).toLong()) }
+                dockDragFraction = null
+            },
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = Color.White,
@@ -1856,8 +1873,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.SpatialGlassNowPlayin
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
-            Text(formatDuration(effectiveDuration), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+            Text(formatDuration(dockDisplayPositionMs), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"))
+            Text(formatDuration(effectiveDuration), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"))
         }
     }
 
