@@ -144,6 +144,8 @@ import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.MusicGalleryTheme
+import com.prathyushin.musicgallery.ui.adaptive.rememberIsTelevision
+import com.prathyushin.musicgallery.ui.tv.TvAppScaffold
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
@@ -1167,8 +1169,37 @@ fun MusicGalleryApp(
         }
     }
 
+    val isTelevision = rememberIsTelevision()
     MusicGalleryTheme(isLightMode = customization.isLightMode, typographyConfig = customization.typographyConfig) {
         CompositionLocalProvider(LocalGlassIntensity provides customization.glassIntensity) {
+        if (isTelevision) {
+            val favoriteTracks = remember(tracks, favorites) { tracks.filter { it.id in favorites } }
+            TvAppScaffold(
+                tracks = tracks,
+                albums = albums,
+                recentlyPlayed = recentlyPlayed,
+                favorites = favoriteTracks,
+                currentTrack = currentTrack,
+                isPlaying = playing,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                activePalette = activePalette,
+                onPlayQueue = { q, idx -> playList(q, idx) },
+                onPlayPause = { if (playing) controller.pause() else controller.resume() },
+                onPlay = controller::resume,
+                onPause = controller::pause,
+                onNext = controller::next,
+                onPrevious = controller::previous,
+                onSeekBy = controller::seekBy,
+                onToggleShuffle = controller::toggleShuffle,
+                onCycleRepeat = controller::cycleRepeatMode,
+                onToggleFavorite = { track -> libraryViewModel.toggleFavorite(track.id) },
+                isFavorite = { id -> id in favorites }
+            )
+            return@CompositionLocalProvider
+        }
         Box(Modifier.fillMaxSize()) {
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
