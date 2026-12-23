@@ -80,6 +80,7 @@ import com.prathyushin.musicgallery.data.plugins.SandboxedJsPluginRuntime
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
+import com.prathyushin.musicgallery.ui.components.StreamQualitySettingsCard
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -273,6 +274,10 @@ fun NetworkAudioSettingsPage(
                     }
                 }
             }
+        }
+
+        item {
+            StreamQualitySettingsCard(accentColor = accentColor)
         }
 
         if (selectedTab == NetworkAudioTab.PODS_AND_KEYS) {

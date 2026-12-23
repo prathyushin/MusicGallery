@@ -79,7 +79,20 @@ import com.prathyushin.musicgallery.data.OfficialOAuthStore
 import com.prathyushin.musicgallery.data.SpotifyNowPlayingState
 import com.prathyushin.musicgallery.data.SpotifyOfficialClient
 import com.prathyushin.musicgallery.data.DesktopLanRemoteClient
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.ui.text.style.TextOverflow
+import com.prathyushin.musicgallery.data.PlaylistMatchKind
+import com.prathyushin.musicgallery.data.PlaylistMatchResult
 import com.prathyushin.musicgallery.data.WebVideoCompanionHelper
+import com.prathyushin.musicgallery.data.YouTubeChapterParser
+import com.prathyushin.musicgallery.data.YouTubeDataApiClient
+import com.prathyushin.musicgallery.data.YouTubePlaylistMatcher
+import com.prathyushin.musicgallery.data.YouTubePlaylistSummary
+import com.prathyushin.musicgallery.data.YouTubeVideoChapter
+import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import kotlinx.coroutines.launch
@@ -94,7 +107,9 @@ private enum class CommercialRemoteTab(val label: String) {
 @Composable
 fun CommercialRemotesSettingsPage(
     accentColor: Color,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    localTracks: List<Track> = emptyList(),
+    onPlayTracks: ((List<Track>, Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val store = remember(context) { CommercialRemotesStore(context) }
@@ -117,6 +132,14 @@ fun CommercialRemotesSettingsPage(
     var soloistStatus by remember { mutableStateOf<String?>(null) }
 
     var ytUrlInput by rememberSaveable { mutableStateOf("") }
+    var ytApiKey by rememberSaveable { mutableStateOf(store.loadYouTubeApiKey()) }
+    var ytChapterText by rememberSaveable { mutableStateOf("") }
+    var ytChapters by remember { mutableStateOf<List<YouTubeVideoChapter>>(emptyList()) }
+    var ytOAuthClientId by rememberSaveable { mutableStateOf(store.loadYouTubeOAuthClientId()) }
+    var ytOAuthToken by rememberSaveable { mutableStateOf(store.loadYouTubeOAuthToken()) }
+    var ytPlaylists by remember { mutableStateOf<List<YouTubePlaylistSummary>>(emptyList()) }
+    var ytMatches by remember { mutableStateOf<List<PlaylistMatchResult>>(emptyList()) }
+    var ytImportStatus by remember { mutableStateOf<String?>(null) }
     var activeVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var ytWebView by remember { mutableStateOf<WebView?>(null) }
     var showAndroidAutoGuide by remember { mutableStateOf(false) }
@@ -572,16 +595,50 @@ fun CommercialRemotesSettingsPage(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(accentColor)
-                                .clickable {
-                                    activeVideoId = WebVideoCompanionHelper.extractVideoId(ytUrlInput)
+                        OutlinedTextField(
+                            value = ytApiKey,
+                            onValueChange = { ytApiKey = it },
+                            label = { Text("YouTube Data API v3 Key (Optional · for search & chapters)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accentColor)
+                                    .clickable {
+                                        if (ytApiKey.isNotBlank()) store.saveYouTubeApiKey(ytApiKey)
+                                        val vid = WebVideoCompanionHelper.extractVideoId(ytUrlInput)
+                                        activeVideoId = vid
+                                        if (vid != null && ytApiKey.isNotBlank()) {
+                                            scope.launch {
+                                                YouTubeDataApiClient.fetchVideoDescription(vid, ytApiKey)
+                                                    .onSuccess { desc ->
+                                                        ytChapters = YouTubeChapterParser.parseChapters(desc)
+                                                    }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Text("Load in Companion", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (ytApiKey.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(LiquidColors.GlassDarkFill)
+                                        .clickable {
+                                            store.saveYouTubeApiKey(ytApiKey)
+                                            ytImportStatus = "YouTube Data API v3 key saved securely."
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text("Save Key", color = labelAccent, fontWeight = FontWeight.SemiBold)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Text("Load in Companion", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         activeVideoId?.let { vid ->
                             AndroidView(
@@ -619,15 +676,245 @@ fun CommercialRemotesSettingsPage(
                                 },
                                 update = { wv ->
                                     ytWebView = wv
-                                    wv.loadDataWithBaseURL(
-                                        WebVideoCompanionHelper.EMBED_BASE_URL,
-                                        WebVideoCompanionHelper.buildIFrameHtml(vid),
-                                        "text/html",
-                                        "utf-8",
-                                        null
-                                    )
+                                    if (wv.tag != vid) {
+                                        wv.tag = vid
+                                        wv.loadDataWithBaseURL(
+                                            WebVideoCompanionHelper.EMBED_BASE_URL,
+                                            WebVideoCompanionHelper.buildIFrameHtml(vid),
+                                            "text/html",
+                                            "utf-8",
+                                            null
+                                        )
+                                    }
                                 }
                             )
+                        }
+                        // Timestamped Chapter & Tracklist Parser
+                        OutlinedTextField(
+                            value = ytChapterText,
+                            onValueChange = {
+                                ytChapterText = it
+                                ytChapters = YouTubeChapterParser.parseChapters(it)
+                            },
+                            label = { Text("Paste Timestamped Tracklist / Chapters (e.g. 00:00 Intro)") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (ytChapters.isNotEmpty()) {
+                            Text(
+                                text = "Jump to Chapter (${ytChapters.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = labelAccent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ytChapters.forEach { ch ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(LiquidColors.GlassDarkFill)
+                                            .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                ytWebView?.evaluateJavascript(
+                                                    YouTubeChapterParser.buildIFrameSeekJs(ch.timestampSec),
+                                                    null
+                                                )
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${ch.formattedTime}  ${ch.title}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Official Google OAuth YouTube / YouTube Music Playlist Importer
+            item {
+                CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PlaylistPlay, null, tint = labelAccent, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "YouTube Playlist Importer (Official OAuth)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        Text(
+                            text = "Connect via official Google OAuth (youtube.readonly) to read your YouTube / YouTube Music playlists and match tracks to your local library & open catalogs.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = ytOAuthClientId,
+                            onValueChange = { ytOAuthClientId = it },
+                            label = { Text("Google OAuth Client ID (BYOK)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = ytOAuthToken,
+                            onValueChange = { ytOAuthToken = it },
+                            label = { Text("Google OAuth Access Token (youtube.readonly)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LiquidColors.GlassDarkFill)
+                                    .clickable {
+                                        if (ytOAuthClientId.isBlank()) {
+                                            ytImportStatus = "Enter your Google OAuth Client ID first."
+                                        } else {
+                                            store.saveYouTubeOAuthClientId(ytOAuthClientId)
+                                            val verifier = YouTubeDataApiClient.generatePkceVerifier()
+                                            val challenge = YouTubeDataApiClient.computePkceChallengeS256(verifier)
+                                            val authUrl = YouTubeDataApiClient.buildGoogleOAuthUrl(ytOAuthClientId, challenge)
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))) }
+                                            ytImportStatus = "Opened Google OAuth consent screen (youtube.readonly)."
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Text("Authorize Google", color = labelAccent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accentColor)
+                                    .clickable {
+                                        if (ytOAuthToken.isBlank()) {
+                                            ytImportStatus = "Paste your OAuth access token to load playlists."
+                                        } else {
+                                            store.saveYouTubeOAuthToken(ytOAuthToken)
+                                            ytImportStatus = "Loading your YouTube playlists…"
+                                            scope.launch {
+                                                YouTubeDataApiClient.fetchUserPlaylists(ytOAuthToken)
+                                                    .onSuccess { list ->
+                                                        ytPlaylists = list
+                                                        ytImportStatus = "Found ${list.size} playlist(s). Tap one to auto-match."
+                                                    }
+                                                    .onFailure { err ->
+                                                        ytImportStatus = err.message ?: "Failed to load playlists."
+                                                    }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Load Playlists", color = onAccentColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        ytImportStatus?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = labelAccent)
+                        }
+
+                        ytPlaylists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(LiquidColors.GlassDarkFill.copy(alpha = 0.7f))
+                                    .clickable {
+                                        ytImportStatus = "Matching '${pl.title}' against your library…"
+                                        scope.launch {
+                                            YouTubeDataApiClient.fetchPlaylistItems(pl.playlistId, ytOAuthToken)
+                                                .onSuccess { items ->
+                                                    ytMatches = YouTubePlaylistMatcher.matchImportedItems(
+                                                        items = items,
+                                                        localTracks = localTracks,
+                                                        onlinePool = emptyList()
+                                                    )
+                                                    val matchedCount = ytMatches.count { it.matchedTrack != null }
+                                                    ytImportStatus = "Matched $matchedCount of ${ytMatches.size} tracks locally; remaining open in YouTube Music."
+                                                }
+                                                .onFailure { err ->
+                                                    ytImportStatus = err.message ?: "Failed to read playlist items."
+                                                }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(pl.title, style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text("${pl.itemCount} tracks", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                }
+                                Text("Match", style = MaterialTheme.typography.labelMedium, color = labelAccent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        if (ytMatches.isNotEmpty()) {
+                            val playable = ytMatches.mapNotNull { it.matchedTrack }
+                            if (playable.isNotEmpty() && onPlayTracks != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(accentColor)
+                                        .clickable { onPlayTracks(playable, 0) }
+                                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                                ) {
+                                    Text("Play ${playable.size} Matched Tracks", color = onAccentColor, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            ytMatches.take(12).forEach { m ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LiquidColors.GlassDarkFill.copy(alpha = 0.5f))
+                                        .clickable {
+                                            val matched = m.matchedTrack
+                                            if (matched != null && onPlayTracks != null) {
+                                                onPlayTracks(listOf(matched), 0)
+                                            } else {
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m.youtubeMusicUrl))) }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(m.sourceItem.title, style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = when (m.kind) {
+                                                PlaylistMatchKind.MATCHED_LOCAL -> "Matched in Local Library"
+                                                PlaylistMatchKind.MATCHED_ONLINE -> "Matched in Open Catalog"
+                                                PlaylistMatchKind.YOUTUBE_HANDOFF -> "Open in YouTube Music"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (m.matchedTrack != null) labelAccent else LiquidColors.TextSecondary
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (m.matchedTrack != null) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        tint = labelAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

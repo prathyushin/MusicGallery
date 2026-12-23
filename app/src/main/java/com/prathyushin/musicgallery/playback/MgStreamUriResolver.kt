@@ -14,6 +14,8 @@ import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.SelfHostedMusicClient
 import com.prathyushin.musicgallery.data.ServerProtocol
+import com.prathyushin.musicgallery.data.StreamQualityAndPrefetchEngine
+import com.prathyushin.musicgallery.data.StreamQualityPolicyStore
 import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.data.sources.ResolvedStream
@@ -37,8 +39,19 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
+        val qualitySettings = StreamQualityPolicyStore(context).load()
+        val activeTier = StreamQualityAndPrefetchEngine.resolveActiveQualityTier(
+            settings = qualitySettings,
+            isUnmeteredWifi = StreamQualityAndPrefetchEngine.isOnUnmeteredWifi(context)
+        )
         if (!isVirtualStreamScheme(uri.scheme)) {
-            return dataSpec
+            val rawUrl = uri.toString()
+            val cappedUrl = StreamQualityAndPrefetchEngine.applyQualityCapToUrl(rawUrl, activeTier)
+            return if (cappedUrl != rawUrl) {
+                dataSpec.buildUpon().setUri(Uri.parse(cappedUrl)).build()
+            } else {
+                dataSpec
+            }
         }
 
         val parsed = parseStreamUri(uri)
@@ -58,8 +71,9 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
             }
         }
 
+        val qualityAdjustedUri = StreamQualityAndPrefetchEngine.applyQualityCapToUrl(resolved.uri, activeTier)
         val builder = dataSpec.buildUpon()
-            .setUri(Uri.parse(resolved.uri))
+            .setUri(Uri.parse(qualityAdjustedUri))
 
         if (resolved.headers.isNotEmpty()) {
             val merged = LinkedHashMap<String, String>(dataSpec.httpRequestHeaders)

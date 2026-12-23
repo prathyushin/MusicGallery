@@ -64,7 +64,12 @@ import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.RadioStation
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
+import com.prathyushin.musicgallery.ui.components.FindCleanOriginalSheet
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.delay
@@ -93,6 +98,7 @@ private enum class LanguageFilter(val label: String, val queryHint: String) {
     ENGLISH("English", "english")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     query: String,
@@ -121,6 +127,7 @@ fun SearchScreen(
     var onlineOpenHits by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var registryStreamHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var loadingOnline by remember { mutableStateOf(false) }
+    var cleanOriginalTarget by remember { mutableStateOf<Track?>(null) }
 
     val effectiveQuery = remember(query, selectedLang) {
         val base = query.trim()
@@ -513,6 +520,12 @@ fun SearchScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    IconButton(
+                                        onClick = { cleanOriginalTarget = rTrack },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Verified, "Find clean original", tint = LiquidColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                    }
                                     Icon(Icons.Rounded.PlayArrow, "Stream track", tint = LiquidColors.Accent)
                                 }
                             }
@@ -566,6 +579,28 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+    }
+
+    cleanOriginalTarget?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { cleanOriginalTarget = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = LiquidColors.SurfaceElevated
+        ) {
+            FindCleanOriginalSheet(
+                targetTrack = target,
+                localLibrary = tracks,
+                accentColor = LiquidColors.Accent,
+                onSelectOriginal = { replacement ->
+                    if (replacement.id < 0L && onPlayStreamTrack != null) {
+                        onPlayStreamTrack(replacement)
+                    } else {
+                        onPlayTracks(listOf(replacement), 0)
+                    }
+                },
+                onClose = { cleanOriginalTarget = null }
+            )
         }
     }
 }

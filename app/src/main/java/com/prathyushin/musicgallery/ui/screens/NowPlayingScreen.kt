@@ -57,7 +57,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Verified
+import com.prathyushin.musicgallery.ui.components.FindCleanOriginalSheet
 import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
+import com.prathyushin.musicgallery.ui.components.MusicVideoCompanionSheet
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -153,7 +157,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.sin
 
-private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ, TOOLS }
+private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ, TOOLS, VIDEO_COMPANION, CLEAN_ORIGINAL }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,6 +193,8 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
+    localLibraryTracks: List<Track> = emptyList(),
+    onPlayReplacementTrack: ((Track) -> Unit)? = null,
     onPageSelected: (Int) -> Unit,
     similarTracks: List<Track> = emptyList(),
     onStartRadio: (Track) -> Unit = {},
@@ -934,6 +940,13 @@ fun NowPlayingScreen(
                         onClick = { activeSheet = PlayerSheet.LYRICS }
                     )
                     NowPlayingUtilityItem(
+                        icon = Icons.Rounded.SmartDisplay,
+                        label = "Video",
+                        active = activeSheet == PlayerSheet.VIDEO_COMPANION,
+                        accentColor = palette.accent,
+                        onClick = { activeSheet = PlayerSheet.VIDEO_COMPANION }
+                    )
+                    NowPlayingUtilityItem(
                         icon = Icons.Rounded.GraphicEq,
                         label = "EQ",
                         active = audioEffects.enabled || audioEffects.crossfadeSeconds > 0,
@@ -1089,6 +1102,13 @@ fun NowPlayingScreen(
                     }
                 )
                 NowPlayingToolRow(
+                    icon = Icons.Rounded.Verified,
+                    title = "Find Clean Original",
+                    subtitle = "Match this song across local library & open catalogs",
+                    accent = palette.accent,
+                    onClick = { activeSheet = PlayerSheet.CLEAN_ORIGINAL }
+                )
+                NowPlayingToolRow(
                     icon = Icons.Rounded.Share,
                     title = "Share Story Card",
                     subtitle = "Export a styled artwork card for this song",
@@ -1106,6 +1126,38 @@ fun NowPlayingScreen(
                 )
                 Spacer(Modifier.height(6.dp))
             }
+        }
+    }
+
+    if (activeSheet == PlayerSheet.VIDEO_COMPANION) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = LiquidColors.SurfaceElevated
+        ) {
+            MusicVideoCompanionSheet(
+                track = track,
+                accentColor = palette.accent,
+                onClose = { activeSheet = PlayerSheet.NONE }
+            )
+        }
+    }
+
+    if (activeSheet == PlayerSheet.CLEAN_ORIGINAL) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = PlayerSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = LiquidColors.SurfaceElevated
+        ) {
+            FindCleanOriginalSheet(
+                targetTrack = track,
+                localLibrary = localLibraryTracks.ifEmpty { queueTracks },
+                accentColor = palette.accent,
+                onSelectOriginal = { replacement ->
+                    onPlayReplacementTrack?.invoke(replacement)
+                },
+                onClose = { activeSheet = PlayerSheet.NONE }
+            )
         }
     }
 

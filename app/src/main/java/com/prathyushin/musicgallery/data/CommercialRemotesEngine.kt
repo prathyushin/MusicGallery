@@ -51,11 +51,27 @@ class CommercialRemotesStore(context: Context) {
     fun loadYouTubeApiKey(): String =
         SecureCredentialCipher.decrypt(prefs.getString(KEY_YT_API_KEY, "").orEmpty())
 
+    fun saveYouTubeOAuthClientId(clientId: String) {
+        prefs.edit().putString(KEY_YT_OAUTH_CLIENT_ID, clientId.trim()).apply()
+    }
+
+    fun loadYouTubeOAuthClientId(): String =
+        prefs.getString(KEY_YT_OAUTH_CLIENT_ID, "").orEmpty()
+
+    fun saveYouTubeOAuthToken(token: String) {
+        prefs.edit().putString(KEY_YT_OAUTH_TOKEN, SecureCredentialCipher.encrypt(token.trim())).apply()
+    }
+
+    fun loadYouTubeOAuthToken(): String =
+        SecureCredentialCipher.decrypt(prefs.getString(KEY_YT_OAUTH_TOKEN, "").orEmpty())
+
     companion object {
         private const val KEY_SOLOIST_HOST = "soloist_host_url"
         private const val KEY_SOLOIST_KEY = "soloist_api_key"
         private const val KEY_SOLOIST_SAVED_AT = "soloist_saved_at"
         private const val KEY_YT_API_KEY = "youtube_byok_api_key"
+        private const val KEY_YT_OAUTH_CLIENT_ID = "youtube_oauth_client_id"
+        private const val KEY_YT_OAUTH_TOKEN = "youtube_oauth_token"
     }
 }
 

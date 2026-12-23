@@ -143,6 +143,7 @@ import com.prathyushin.musicgallery.playback.MusicHapticsEngine
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
 import com.prathyushin.musicgallery.playback.PlaybackController
 import com.prathyushin.musicgallery.playback.ShakeDetector
+import com.prathyushin.musicgallery.data.StreamQualityAndPrefetchEngine
 import com.prathyushin.musicgallery.radio.HybridEndlessQueueEngine
 import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.RadioEventType
@@ -895,6 +896,8 @@ fun MusicGalleryApp(
         val nearEnd = currentQueueIndex >= (queueTracks.lastIndex - 5).coerceAtLeast(0)
         if (!nearEnd) return@LaunchedEffect
 
+        val upcomingTrack = queueTracks.getOrNull(currentQueueIndex + 1)
+        StreamQualityAndPrefetchEngine.prebufferNextTrackAsync(activity.applicationContext, upcomingTrack)
         val isHybridOnlineQueue = HybridEndlessQueueEngine.isOnlineTrack(active) ||
             queueTracks.any { HybridEndlessQueueEngine.isOnlineTrack(it) && !HybridEndlessQueueEngine.isLiveRadioTrack(it) }
 
@@ -1847,6 +1850,13 @@ fun MusicGalleryApp(
                                     },
                                     onCycleRepeat = controller::cycleRepeatMode,
                                     onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                    localLibraryTracks = tracks,
+                                    onPlayReplacementTrack = { replacement ->
+                                        if (replacement.id < 0L) {
+                                            streamTracksById = streamTracksById + (replacement.id to replacement)
+                                        }
+                                        controller.playQueue(listOf(replacement), 0)
+                                    },
                                     onPageSelected = controller::skipToQueueIndex,
                                     similarTracks = similarTracks,
                                     onStartRadio = ::startRadioFrom,
