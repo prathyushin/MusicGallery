@@ -447,7 +447,7 @@ private fun SettingsHomeList(
                         icon = Icons.Rounded.SpatialAudio,
                         badgeColor = Color(0xFFEF4444),
                         title = "Liquid Studio",
-                        subtitle = "4-Stem remix, Auracast, Spatial Audio & LAN sync",
+                        subtitle = "Stems, Auracast, Spatial Audio & Multi-Device Sync",
                         onClick = onOpenStudioHub
                     )
                     TelegramSettingsDivider()
@@ -455,7 +455,7 @@ private fun SettingsHomeList(
                         icon = Icons.Rounded.LibraryMusic,
                         badgeColor = Color(0xFF2563EB),
                         title = "Library & Scanning",
-                        subtitle = "$trackCount local tracks · Smart-Queue indexing",
+                        subtitle = "$trackCount songs on this device",
                         onClick = { onNavigate(SettingsPage.LIBRARY) }
                     )
                     TelegramSettingsDivider()
@@ -492,7 +492,7 @@ private fun SettingsHomeList(
                         icon = Icons.Rounded.Devices,
                         badgeColor = Color(0xFFF97316),
                         title = "Desktop & Web Companion",
-                        subtitle = "Desktop LAN, Web Video & Android Auto",
+                        subtitle = "Desktop, Car & Connected Devices",
                         onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
                     )
                     TelegramSettingsDivider()
@@ -1762,7 +1762,7 @@ fun AboutScreen(
                                 color = accentColor
                             )
                             Text(
-                                text = "Music Gallery is an offline-first Android music player and dedicated Podcast Studio crafted by Prathyush and Pranav. Designed around a tactile Liquid Glass interface, it pairs Media3 playback, a 5-band Equalizer, and seasonal atmosphere with an on-device Smart Radio, Mood & Weather mixes, and a full Yearly Wrap-Up—all running locally without ads or cloud lock-in.",
+                                text = "Music Gallery is an offline-first Android music player and dedicated Podcast Studio crafted by Prathyush and Pranav. Designed around a tactile Liquid Glass interface, it pairs hi-res playback, a 5-band Equalizer, and seasonal atmosphere with an on-device Smart Radio, Mood & Weather mixes, and a full Yearly Wrap-Up—all running locally without ads or cloud lock-in.",
                                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                                 color = LiquidColors.TextPrimary.copy(alpha = 0.90f)
                             )
@@ -1779,8 +1779,8 @@ fun AboutScreen(
                         ) {
                             AboutMetaRow("Creators", "Prathyush & Pranav")
                             AboutMetaRow("Version", "v${AppVersion.NAME} (Build ${AppVersion.VERSION_CODE})")
-                            AboutMetaRow("Audio Engine", "AndroidX Media3 · ExoPlayer")
-                            AboutMetaRow("Storage", "100% Offline SQLite")
+                            AboutMetaRow("Audio Engine", "Hi-Res Lossless")
+                            AboutMetaRow("Storage", "100% On-Device")
                         }
                     }
 

@@ -364,7 +364,7 @@ fun MusicVideoCompanionSheet(
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
-                label = { Text("YouTube Data API v3 Key (BYOK)") },
+                label = { Text("YouTube API Key (Optional)") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()

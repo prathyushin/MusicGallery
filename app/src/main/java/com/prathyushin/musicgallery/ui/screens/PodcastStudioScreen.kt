@@ -619,7 +619,7 @@ fun PodcastStudioScreen(
                             item {
                                 GlassEmptyNotice(
                                     title = "No shows found for \"$searchQuery\"",
-                                    subtitle = "Try another keyword or tap + in the top bar to add a direct RSS URL."
+                                    subtitle = "Try another search or tap + to add a podcast link."
                                 )
                             }
                         } else {
@@ -939,7 +939,7 @@ fun PodcastStudioScreen(
                 showAddFeedDialog = false
                 errorMessage = null
             },
-            title = { Text("Subscribe to RSS Feed") },
+            title = { Text("Add Podcast by Link") },
             text = {
                 Column {
                     OutlinedTextField(
@@ -959,7 +959,7 @@ fun PodcastStudioScreen(
                     onClick = {
                         val trimmed = newFeedUrl.trim()
                         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-                            errorMessage = "Enter a valid http:// or https:// RSS feed URL."
+                            errorMessage = "Please enter a valid podcast link starting with https://"
                             return@TextButton
                         }
                         scope.launch {

@@ -370,7 +370,7 @@ fun WorldStudioSection(
         // ── CARD 3: LISTENBRAINZ JSPF WEEKLY MIX RESOLVER ──────────────────────
         WorldCard("LISTENBRAINZ JSPF WEEKLY MIX RESOLVER", WorldCobalt) {
             Text(
-                "Import your ListenBrainz Weekly Exploration / Weekly Jams JSPF playlists and resolve every track locally first, then via open catalogs.",
+                "Import your ListenBrainz weekly mixes and match songs from your library first.",
                 color = LiquidColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -478,7 +478,7 @@ fun WorldStudioSection(
                 value = pastedUrl,
                 onValueChange = { pastedUrl = it },
                 singleLine = true,
-                label = { Text("Paste Public Music URL") },
+                label = { Text("Paste music link") },
                 placeholder = { Text("https://...") },
                 modifier = Modifier.fillMaxWidth()
             )

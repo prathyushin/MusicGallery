@@ -285,12 +285,12 @@ fun NetworkAudioSettingsPage(
                 CalmSurfaceCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Optional BYOK Catalog Keys & ListenBrainz",
+                            text = "Optional Music Services & Accounts",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LiquidColors.TextPrimary
                         )
                         Text(
-                            text = "All keys are encrypted locally via Android Keystore AES-256-GCM.",
+                            text = "Your keys stay encrypted and private on your device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
@@ -327,7 +327,7 @@ fun NetworkAudioSettingsPage(
                         OutlinedTextField(
                             value = scToken,
                             onValueChange = { scToken = it },
-                            label = { Text("SoundCloud OAuth Token (HLS)") },
+                            label = { Text("SoundCloud Access Token") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -395,7 +395,7 @@ fun NetworkAudioSettingsPage(
                                     }
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
                             ) {
-                                Text("Sync Scrobbles (${ScrobbleQueueEngine.pendingCount()})", color = LiquidColors.TextPrimary)
+                                Text("Sync Listening History (${ScrobbleQueueEngine.pendingCount()})", color = LiquidColors.TextPrimary)
                             }
                         }
                         keysStatus?.let {
@@ -476,7 +476,7 @@ fun NetworkAudioSettingsPage(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = labelAccent, modifier = Modifier.size(20.dp))
                             Text(
-                                text = "Sandboxed JavaScript Source Plugins",
+                                text = "Custom Music Sources",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
@@ -493,7 +493,7 @@ fun NetworkAudioSettingsPage(
                         OutlinedTextField(
                             value = pluginJsonInput,
                             onValueChange = { pluginJsonInput = it },
-                            label = { Text("Paste signed MusicGallerySourcePlugin v1 JSON") },
+                            label = { Text("Paste custom source config") },
                             minLines = 3,
                             maxLines = 6,
                             modifier = Modifier.fillMaxWidth()
@@ -863,7 +863,7 @@ fun NetworkAudioSettingsPage(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Discover LAN",
+                                        text = "Find on Wi-Fi",
                                         color = LiquidColors.TextPrimary,
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         maxLines = 1
@@ -1131,7 +1131,7 @@ fun NetworkAudioSettingsPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "OFFLINE CACHED (${cachedTracks.size} · $mb)",
+                            text = "DOWNLOADED (${cachedTracks.size} · $mb)",
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold),
                             color = labelAccent
                         )

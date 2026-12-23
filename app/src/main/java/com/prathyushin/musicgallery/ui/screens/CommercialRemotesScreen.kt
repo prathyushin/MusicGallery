@@ -197,7 +197,7 @@ fun CommercialRemotesSettingsPage(
                         color = LiquidColors.TextPrimary
                     )
                     Text(
-                        text = "Quarantined, opt-in LAN remote & foreground watch companion",
+                        text = "Connect your desktop, car, or web player",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
@@ -245,27 +245,27 @@ fun CommercialRemotesSettingsPage(
                             Icon(Icons.Rounded.VerifiedUser, null, tint = labelAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Spotify Official OAuth & Connect",
+                                text = "Spotify Connect",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
                         Text(
-                            text = "Uses official Spotify Web API v1 & PKCE OAuth. Control your active Spotify Connect devices and import your top artists into Music Gallery's recommendation algorithm.",
+                            text = "Control your Spotify devices and bring your favorite artists into your recommendations.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
                         OutlinedTextField(
                             value = spotifyClientId,
                             onValueChange = { spotifyClientId = it },
-                            label = { Text("Spotify App Client ID (for PKCE OAuth)") },
+                            label = { Text("Spotify Client ID") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = spotifyToken,
                             onValueChange = { spotifyToken = it },
-                            label = { Text("Spotify OAuth Access Token (Bearer)") },
+                            label = { Text("Spotify Access Token") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -303,7 +303,7 @@ fun CommercialRemotesSettingsPage(
                                         }
                                         .padding(horizontal = 14.dp, vertical = 9.dp)
                                 ) {
-                                    Text("Launch PKCE", color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("Sign in with Spotify", color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Box(
@@ -481,19 +481,19 @@ fun CommercialRemotesSettingsPage(
                             Icon(Icons.Rounded.CastConnected, null, tint = labelAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Music Gallery LAN Desktop Remote",
+                                text = "Desktop Companion",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
                         Text(
-                            text = "Connects strictly to your own desktop LAN companion. Zero scraping; keys rotate every 90 days.",
+                            text = "Control playback from your computer on the same Wi-Fi network.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
                         if (initialSoloist.isTokenExpiringSoon()) {
                             Text(
-                                text = "Reminder: Your Desktop LAN token is approaching the 90-day rotation window.",
+                                text = "Tip: Refresh your desktop pairing key soon for best security.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFFF6D04)
                             )
@@ -501,14 +501,14 @@ fun CommercialRemotesSettingsPage(
                         OutlinedTextField(
                             value = soloistHost,
                             onValueChange = { soloistHost = it },
-                            label = { Text("Desktop LAN URL (e.g. http://192.168.1.25:8765)") },
+                            label = { Text("Computer Address (e.g. 192.168.1.25:8765)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = soloistKey,
                             onValueChange = { soloistKey = it },
-                            label = { Text("Desktop LAN API Key (stored encrypted)") },
+                            label = { Text("Pairing Key") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -591,14 +591,14 @@ fun CommercialRemotesSettingsPage(
                         OutlinedTextField(
                             value = ytUrlInput,
                             onValueChange = { ytUrlInput = it },
-                            label = { Text("Paste Video URL or 11-char Video ID") },
+                            label = { Text("Paste YouTube video link") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = ytApiKey,
                             onValueChange = { ytApiKey = it },
-                            label = { Text("YouTube Data API v3 Key (Optional · for search & chapters)") },
+                            label = { Text("YouTube API Key (Optional)") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -752,27 +752,27 @@ fun CommercialRemotesSettingsPage(
                             Icon(Icons.Rounded.PlaylistPlay, null, tint = labelAccent, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "YouTube Playlist Importer (Official OAuth)",
+                                text = "Import YouTube Playlists",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
                         Text(
-                            text = "Connect via official Google OAuth (youtube.readonly) to read your YouTube / YouTube Music playlists and match tracks to your local library & open catalogs.",
+                            text = "Sign in with Google to match your YouTube playlists with your library.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
                         OutlinedTextField(
                             value = ytOAuthClientId,
                             onValueChange = { ytOAuthClientId = it },
-                            label = { Text("Google OAuth Client ID (BYOK)") },
+                            label = { Text("Google Client ID") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = ytOAuthToken,
                             onValueChange = { ytOAuthToken = it },
-                            label = { Text("Google OAuth Access Token (youtube.readonly)") },
+                            label = { Text("Google Access Token") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -804,7 +804,7 @@ fun CommercialRemotesSettingsPage(
                                     .background(accentColor)
                                     .clickable {
                                         if (ytOAuthToken.isBlank()) {
-                                            ytImportStatus = "Paste your OAuth access token to load playlists."
+                                            ytImportStatus = "Add your Google access token to load playlists."
                                         } else {
                                             store.saveYouTubeOAuthToken(ytOAuthToken)
                                             ytImportStatus = "Loading your YouTube playlists…"
