@@ -59,7 +59,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VerifiedUser
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
+import com.prathyushin.musicgallery.data.ListenBrainzOfficialClient
+import com.prathyushin.musicgallery.data.OfficialOAuthStore
+import com.prathyushin.musicgallery.data.SpotifyNowPlayingState
+import com.prathyushin.musicgallery.data.SpotifyOfficialClient
 import com.prathyushin.musicgallery.data.DesktopLanRemoteClient
 import com.prathyushin.musicgallery.data.WebVideoCompanionHelper
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -67,6 +76,7 @@ import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import kotlinx.coroutines.launch
 
 private enum class CommercialRemoteTab(val label: String) {
+    OFFICIAL_OAUTH("Official OAuth"),
     SOLOIST_LAN("Desktop LAN"),
     YOUTUBE_COMPANION("Web Video")
 }
@@ -83,7 +93,14 @@ fun CommercialRemotesSettingsPage(
     val labelAccent = LiquidColors.readableAccent(accentColor)
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
 
-    var selectedTab by rememberSaveable { mutableStateOf(CommercialRemoteTab.SOLOIST_LAN) }
+    var selectedTab by rememberSaveable { mutableStateOf(CommercialRemoteTab.OFFICIAL_OAUTH) }
+    val oauthStore = remember(context) { OfficialOAuthStore(context) }
+    var spotifyClientId by rememberSaveable { mutableStateOf(oauthStore.getSpotifyClientId()) }
+    var spotifyToken by rememberSaveable { mutableStateOf(oauthStore.getSpotifyAccessToken()) }
+    var spotifyNowPlaying by remember { mutableStateOf<SpotifyNowPlayingState?>(null) }
+    var lbUsername by rememberSaveable { mutableStateOf(oauthStore.getListenBrainzUsername()) }
+    var syncedArtists by remember { mutableStateOf(oauthStore.getSyncedTasteArtists()) }
+    var oauthStatus by remember { mutableStateOf<String?>(null) }
 
     val initialSoloist = remember { store.loadSoloistConfig() }
     var soloistHost by rememberSaveable { mutableStateOf(initialSoloist.hostUrl) }
@@ -179,7 +196,243 @@ fun CommercialRemotesSettingsPage(
             }
         }
 
-        if (selectedTab == CommercialRemoteTab.SOLOIST_LAN) {
+        if (selectedTab == CommercialRemoteTab.OFFICIAL_OAUTH) {
+            item {
+                CalmSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.VerifiedUser, null, tint = labelAccent)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Spotify Official OAuth & Connect",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        Text(
+                            text = "Uses official Spotify Web API v1 & PKCE OAuth. Control your active Spotify Connect devices and import your top artists into Music Gallery's recommendation algorithm.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = spotifyClientId,
+                            onValueChange = { spotifyClientId = it },
+                            label = { Text("Spotify App Client ID (for PKCE OAuth)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = spotifyToken,
+                            onValueChange = { spotifyToken = it },
+                            label = { Text("Spotify OAuth Access Token (Bearer)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accentColor)
+                                    .clickable {
+                                        oauthStore.saveSpotifyClientId(spotifyClientId)
+                                        oauthStore.saveSpotifyAccessToken(spotifyToken)
+                                        oauthStatus = "Saved Spotify OAuth credentials."
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Save", color = onAccentColor, fontWeight = FontWeight.Bold)
+                            }
+                            if (spotifyClientId.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(LiquidColors.GlassDarkFill)
+                                        .clickable {
+                                            oauthStore.saveSpotifyClientId(spotifyClientId)
+                                            val verifier = SpotifyOfficialClient.generatePkceVerifier()
+                                            oauthStore.saveSpotifyPkceVerifier(verifier)
+                                            val challenge = SpotifyOfficialClient.computePkceChallengeS256(verifier)
+                                            val authUrl = SpotifyOfficialClient.buildAuthorizeUrl(spotifyClientId, challenge)
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                                            }.onFailure {
+                                                oauthStatus = "Could not open browser for Spotify OAuth."
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                                ) {
+                                    Text("Launch PKCE", color = LiquidColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LiquidColors.GlassDarkFill)
+                                    .clickable {
+                                        oauthStore.saveSpotifyAccessToken(spotifyToken)
+                                        scope.launch {
+                                            oauthStatus = "Syncing Spotify top artists…"
+                                            SpotifyOfficialClient.fetchTopArtists(spotifyToken).onSuccess { list ->
+                                                val merged = (list + oauthStore.getSyncedTasteArtists()).distinct()
+                                                oauthStore.saveSyncedTasteArtists(merged)
+                                                syncedArtists = merged
+                                                oauthStatus = "Synced ${list.size} Spotify artists into recommendation engine."
+                                            }.onFailure { err ->
+                                                oauthStatus = err.message ?: "Spotify sync failed"
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text("Sync Taste", color = labelAccent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        // Spotify Connect official remote bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    SpotifyOfficialClient.sendConnectCommand(spotifyToken, "previous")
+                                        .onSuccess { oauthStatus = it }
+                                        .onFailure { oauthStatus = it.message }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = LiquidColors.TextPrimary)
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    SpotifyOfficialClient.sendConnectCommand(spotifyToken, "play")
+                                        .onSuccess { oauthStatus = it }
+                                        .onFailure { oauthStatus = it.message }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.PlayArrow, "Play", tint = accentColor)
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    SpotifyOfficialClient.sendConnectCommand(spotifyToken, "pause")
+                                        .onSuccess { oauthStatus = it }
+                                        .onFailure { oauthStatus = it.message }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Pause, "Pause", tint = LiquidColors.TextPrimary)
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    SpotifyOfficialClient.sendConnectCommand(spotifyToken, "next")
+                                        .onSuccess { oauthStatus = it }
+                                        .onFailure { oauthStatus = it.message }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.SkipNext, "Next", tint = LiquidColors.TextPrimary)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(LiquidColors.GlassDarkFill)
+                                    .clickable {
+                                        scope.launch {
+                                            SpotifyOfficialClient.getCurrentlyPlaying(spotifyToken).onSuccess { state ->
+                                                spotifyNowPlaying = state
+                                                oauthStatus = if (state == null) "No active Spotify Connect session" else "${state.title} · ${state.deviceName}"
+                                            }.onFailure { oauthStatus = it.message }
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("Refresh Player", style = MaterialTheme.typography.labelSmall, color = labelAccent)
+                            }
+                        }
+
+                        spotifyNowPlaying?.let { np ->
+                            Text(
+                                text = "Spotify Connect (${np.deviceName}): ${np.title} — ${np.artist}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = labelAccent
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                CalmSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Sync, null, tint = labelAccent)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "ListenBrainz Official Taste Sync",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                        }
+                        Text(
+                            text = "Pull your official open-source ListenBrainz recommendations into Music Gallery's adaptive endless queue algorithm.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        OutlinedTextField(
+                            value = lbUsername,
+                            onValueChange = { lbUsername = it },
+                            label = { Text("ListenBrainz Username") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accentColor)
+                                .clickable {
+                                    oauthStore.saveListenBrainzUsername(lbUsername)
+                                    scope.launch {
+                                        oauthStatus = "Fetching ListenBrainz recommendations…"
+                                        ListenBrainzOfficialClient.fetchRecommendedArtists(lbUsername).onSuccess { list ->
+                                            val merged = (list + oauthStore.getSyncedTasteArtists()).distinct()
+                                            oauthStore.saveSyncedTasteArtists(merged)
+                                            syncedArtists = merged
+                                            oauthStatus = "Imported ${list.size} ListenBrainz artists into algorithm."
+                                        }.onFailure { err ->
+                                            oauthStatus = err.message ?: "ListenBrainz sync failed"
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Text("Sync Recommendations", color = onAccentColor, fontWeight = FontWeight.Bold)
+                        }
+                        if (syncedArtists.isNotEmpty()) {
+                            Text(
+                                text = "Active algorithm taste profile (${syncedArtists.size}): ${syncedArtists.take(8).joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary
+                            )
+                        }
+                        oauthStatus?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.labelMedium, color = labelAccent)
+                        }
+                    }
+                }
+            }
+        } else if (selectedTab == CommercialRemoteTab.SOLOIST_LAN) {
             item {
                 CalmSurfaceCard(
                     modifier = Modifier.fillMaxWidth(),

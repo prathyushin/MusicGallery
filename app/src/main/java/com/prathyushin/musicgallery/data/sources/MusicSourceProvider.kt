@@ -3,6 +3,8 @@ package com.prathyushin.musicgallery.data.sources
 import android.content.Context
 import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.FunkwhaleCatalogClient
+import com.prathyushin.musicgallery.data.SomaFmCatalogClient
 import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.LegalCatalogCredStore
 import com.prathyushin.musicgallery.data.NetworkAudioStore
@@ -192,6 +194,8 @@ object MusicSourceRegistry {
         register(AudiusSourceProvider)
         register(InternetArchiveSourceProvider)
         register(SoundCloudSourceProvider)
+        register(SomaFmSourceProvider)
+        register(FunkwhaleSourceProvider)
     }
 
     fun register(provider: MusicSourceProvider) {
@@ -404,5 +408,47 @@ private object SoundCloudSourceProvider : MusicSourceProvider {
     ): Result<ResolvedStream> {
         val token = LegalCatalogCredStore(context).getSoundCloudToken()
         return SoundCloudHlsClient.resolveHlsStream(token, remoteItemId)
+    }
+}
+
+private object SomaFmSourceProvider : MusicSourceProvider {
+    override val sourceId = "somafm"
+    override val displayName = "SomaFM"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        SomaFmCatalogClient.fetchChannels(query, limit).map { list -> list.map { it.toTrack() } }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        SomaFmCatalogClient.fetchChannels("", limit).map { list -> list.map { it.toTrack() } }
+
+    override suspend fun resolveStream(context: Context, remoteItemId: String, qualityTier: String): Result<ResolvedStream> {
+        val cleanId = remoteItemId.removePrefix("somafm_").trim()
+        val url = "https://ice2.somafm.com/${cleanId}-128-mp3"
+        return Result.success(ResolvedStream(uri = url, customCacheKey = "somafm:$cleanId"))
+    }
+}
+
+private object FunkwhaleSourceProvider : MusicSourceProvider {
+    override val sourceId = "funkwhale"
+    override val displayName = "Funkwhale Open.Audio"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        FunkwhaleCatalogClient.searchTracks(query, limit).map { list -> list.map { it.toTrack() } }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        FunkwhaleCatalogClient.searchTracks("", limit).map { list -> list.map { it.toTrack() } }
+
+    override suspend fun resolveStream(context: Context, remoteItemId: String, qualityTier: String): Result<ResolvedStream> {
+        return Result.failure(IllegalStateException("Funkwhale tracks stream via direct listen_url"))
     }
 }

@@ -120,6 +120,7 @@ import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
 import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
+import com.prathyushin.musicgallery.data.OfficialOAuthStore
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.PlaylistFolderImporter
 import com.prathyushin.musicgallery.data.TasteBlendEngine
@@ -899,7 +900,7 @@ fun MusicGalleryApp(
                         seed = active,
                         offlineLibrary = tracks,
                         excludedIds = rollingExcludedIds,
-                        topArtistNames = weeklyStats.topArtists.map { it.artist },
+                        topArtistNames = (weeklyStats.topArtists.map { it.artist } + OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists()).distinct(),
                         favoriteIds = favorites,
                         config = algorithmConfig,
                         pageIndex = nextPage,
@@ -1619,7 +1620,7 @@ fun MusicGalleryApp(
                                                             seed = streamTrack,
                                                             offlineLibrary = tracks,
                                                             excludedIds = setOf(streamTrack.id),
-                                                            topArtistNames = weeklyStats.topArtists.map { it.artist },
+                                                            topArtistNames = (weeklyStats.topArtists.map { it.artist } + OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists()).distinct(),
                                                             favoriteIds = favorites,
                                                             config = algorithmConfig,
                                                             pageIndex = 0,

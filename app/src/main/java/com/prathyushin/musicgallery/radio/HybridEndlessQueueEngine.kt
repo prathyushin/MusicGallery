@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.radio
 
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.FunkwhaleCatalogClient
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
@@ -156,9 +159,100 @@ object HybridEndlessQueueEngine {
         return queries.toList()
     }
 
+    // Real-time session feedback vectors (decayed in-memory momentum)
+    private val sessionCompletedArtists = ConcurrentHashMap<String, Double>()
+    private val sessionCompletedTokens = ConcurrentHashMap<String, Double>()
+    private val sessionSkippedArtists = ConcurrentHashMap<String, Double>()
+    private val sessionSkippedTokens = ConcurrentHashMap<String, Double>()
+
+    fun recordCompletedTrack(track: Track) {
+        decayMap(sessionCompletedArtists, 0.88)
+        decayMap(sessionCompletedTokens, 0.88)
+        val artist = track.artist.trim().lowercase()
+        if (artist.isNotBlank()) {
+            sessionCompletedArtists[artist] = ((sessionCompletedArtists[artist] ?: 0.0) + 1.0).coerceAtMost(3.0)
+            sessionSkippedArtists.remove(artist)
+        }
+        extractMeaningfulTokens("${track.title} ${track.album}").forEach { tok ->
+            sessionCompletedTokens[tok] = ((sessionCompletedTokens[tok] ?: 0.0) + 0.6).coerceAtMost(2.5)
+        }
+    }
+
+    fun recordEarlySkip(track: Track) {
+        decayMap(sessionSkippedArtists, 0.90)
+        decayMap(sessionSkippedTokens, 0.90)
+        val artist = track.artist.trim().lowercase()
+        if (artist.isNotBlank()) {
+            sessionSkippedArtists[artist] = ((sessionSkippedArtists[artist] ?: 0.0) + 1.0).coerceAtMost(3.0)
+        }
+        extractMeaningfulTokens("${track.title} ${track.album}").forEach { tok ->
+            sessionSkippedTokens[tok] = ((sessionSkippedTokens[tok] ?: 0.0) + 0.5).coerceAtMost(2.5)
+        }
+    }
+
+    fun resetSessionFeedback() {
+        sessionCompletedArtists.clear()
+        sessionCompletedTokens.clear()
+        sessionSkippedArtists.clear()
+        sessionSkippedTokens.clear()
+    }
+
+    private fun decayMap(map: ConcurrentHashMap<String, Double>, factor: Double) {
+        val iter = map.entries.iterator()
+        while (iter.hasNext()) {
+            val e = iter.next()
+            val next = e.value * factor
+            if (next < 0.05) iter.remove() else e.setValue(next)
+        }
+    }
+
     /**
-     * Computes how well a candidate track (online or offline) matches the seed track and
-     * the user's listening experience profile.
+     * Detects Indic & regional language families from Unicode scripts and metadata keywords
+     * so Malayalam/Hindi/Tamil/Telugu/Kannada/Punjabi sessions maintain strong cultural cohesion.
+     */
+    fun detectLanguageFamily(track: Track): String? {
+        val text = "${track.title} ${track.artist} ${track.album} ${track.folderName}"
+        for (ch in text) {
+            when (ch.code) {
+                in 0x0D00..0x0D7F -> return "malayalam"
+                in 0x0900..0x097F -> return "hindi"
+                in 0x0B80..0x0BFF -> return "tamil"
+                in 0x0C00..0x0C7F -> return "telugu"
+                in 0x0C80..0x0CFF -> return "kannada"
+                in 0x0A00..0x0A7F -> return "punjabi"
+            }
+        }
+        val lower = text.lowercase()
+        return when {
+            lower.contains("malayalam") || lower.contains("mollywood") || lower.contains("kerala") -> "malayalam"
+            lower.contains("hindi") || lower.contains("bollywood") || lower.contains("hindustani") -> "hindi"
+            lower.contains("tamil") || lower.contains("kollywood") || lower.contains("carnatic") -> "tamil"
+            lower.contains("telugu") || lower.contains("tollywood") -> "telugu"
+            lower.contains("kannada") || lower.contains("sandalwood") -> "kannada"
+            lower.contains("punjabi") || lower.contains("bhangra") -> "punjabi"
+            else -> null
+        }
+    }
+
+    /**
+     * Circadian vibe shaping: subtly nudges candidates whose vibe matches the listener's
+     * current time of day (Morning, Afternoon, Evening, Late Night).
+     */
+    fun circadianVibeBonus(tokens: Set<String>, hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Double {
+        if (tokens.isEmpty()) return 0.0
+        val desired = when (hourOfDay) {
+            in 5..10 -> setOf("acoustic", "morning", "indie", "folk", "classical", "piano", "sunrise", "fresh", "vocal")
+            in 11..16 -> setOf("pop", "groove", "funk", "hip", "hop", "rock", "beats", "upbeat", "house", "focus")
+            in 17..21 -> setOf("chill", "soul", "rnb", "melodic", "indie", "evening", "sunset", "bollywood", "malayalam", "synthwave")
+            else -> setOf("lofi", "ambient", "downtempo", "night", "jazz", "piano", "dream", "sleep", "calm", "soft", "rain")
+        }
+        val hits = tokens.count { it in desired }
+        return (hits * 0.09).coerceAtMost(0.24)
+    }
+
+    /**
+     * Computes how well a candidate track (online or offline) matches the seed track,
+     * cultural/language affinity, circadian time-of-day vibe, and live session momentum.
      */
     fun scoreCandidate(
         seed: Track,
@@ -166,7 +260,8 @@ object HybridEndlessQueueEngine {
         topArtistNames: Set<String>,
         favoriteIds: Set<Long>,
         skippedArtists: Set<String>,
-        config: AlgorithmConfig
+        config: AlgorithmConfig,
+        hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     ): Double {
         val seedTokens = extractMeaningfulTokens("${seed.title} ${seed.artist} ${seed.album}")
         val candTokens = extractMeaningfulTokens("${candidate.title} ${candidate.artist} ${candidate.album}")
@@ -218,10 +313,40 @@ object HybridEndlessQueueEngine {
             score += config.radioMode.discoveryBoost * 0.6
         }
 
-        // 6. Skip learning penalty
-        if (config.skipLearningEnabled && candArtistNorm in skippedArtists) {
-            score -= 0.45
+        // 6. Skip learning penalty (historical + live session early skips)
+        if (config.skipLearningEnabled) {
+            if (candArtistNorm in skippedArtists) {
+                score -= 0.45
+            }
+            val liveSkipArtist = sessionSkippedArtists[candArtistNorm] ?: 0.0
+            if (liveSkipArtist > 0.0) {
+                score -= (0.35 * liveSkipArtist).coerceAtMost(0.75)
+            }
+            val liveSkipTok = candTokens.sumOf { sessionSkippedTokens[it] ?: 0.0 }
+            if (liveSkipTok > 0.0) {
+                score -= (0.14 * liveSkipTok).coerceAtMost(0.35)
+            }
         }
+
+        // 7. Live session completion momentum (reinforces artists & vibes the listener finishes)
+        val liveCompleteArtist = sessionCompletedArtists[candArtistNorm] ?: 0.0
+        if (liveCompleteArtist > 0.0) {
+            score += (0.22 * liveCompleteArtist).coerceAtMost(0.45)
+        }
+        val liveCompleteTok = candTokens.sumOf { sessionCompletedTokens[it] ?: 0.0 }
+        if (liveCompleteTok > 0.0) {
+            score += (0.10 * liveCompleteTok).coerceAtMost(0.28)
+        }
+
+        // 8. Language & cultural affinity preservation
+        val seedLang = detectLanguageFamily(seed)
+        val candLang = detectLanguageFamily(candidate)
+        if (seedLang != null && candLang != null) {
+            score += if (seedLang == candLang) 0.48 else -0.12
+        }
+
+        // 9. Circadian time-of-day vibe shaping
+        score += circadianVibeBonus(candTokens, hourOfDay)
 
         return score
     }
@@ -248,43 +373,83 @@ object HybridEndlessQueueEngine {
         val skippedSet = skippedArtists.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
         val blockedIds = excludedIds + seed.id
 
+        val seedNormKey = seed.normalizedMatchKey()
+        val seenNormKeys = HashSet<String>().apply { add(seedNormKey) }
+
         val rankedOnline = onlineCandidates
             .asSequence()
             .filter { it.id !in blockedIds && !isLiveRadioTrack(it) }
-            .distinctBy { it.id }
+            .distinctBy { it.normalizedMatchKey() }
             .map { track ->
                 track to scoreCandidate(seed, track, topArtistSet, favoriteIds, skippedSet, config)
             }
             .sortedByDescending { it.second }
-            .map { it.first }
             .toMutableList()
 
         val scoredOffline = offlineLibrary
             .asSequence()
             .filter { it.id !in blockedIds && !isOnlineTrack(it) }
-            .distinctBy { it.id }
+            .distinctBy { it.normalizedMatchKey() }
             .map { track ->
                 track to scoreCandidate(seed, track, topArtistSet, favoriteIds, skippedSet, config)
             }
             .filter { it.second >= 0.22 } // Only blend offline songs that genuinely match the vibe/taste
             .sortedByDescending { it.second }
-            .map { it.first }
             .toMutableList()
 
         val result = ArrayList<Track>(batchSize)
+        val selectedTokensHistory = ArrayList<Set<String>>(batchSize)
         val recentArtists = ArrayDeque<String>()
         val diversityWindow = config.artistDiversityWindow.coerceIn(1, 8)
         val usedIds = HashSet<Long>(blockedIds)
 
-        fun pickRespectingDiversity(pool: MutableList<Track>): Track? {
+        // Maximal Marginal Relevance (MMR) + smooth energy-arc selector
+        fun pickRespectingDiversity(pool: MutableList<Pair<Track, Double>>): Track? {
             if (pool.isEmpty()) return null
-            val idx = pool.indexOfFirst { cand ->
-                cand.id !in usedIds && cand.artist.trim().lowercase() !in recentArtists
+            val prevTrack = result.lastOrNull() ?: seed
+            var bestIdx = -1
+            var bestMmr = Double.NEGATIVE_INFINITY
+            val scanLimit = pool.size.coerceAtMost(24)
+
+            for (pass in 0..1) {
+                for (i in 0 until scanLimit) {
+                    val (cand, relScore) = pool[i]
+                    if (cand.id in usedIds) continue
+                    val normKey = cand.normalizedMatchKey()
+                    if (normKey in seenNormKeys) continue
+                    val normArtist = cand.artist.trim().lowercase()
+                    if (pass == 0 && normArtist.isNotBlank() && normArtist in recentArtists) continue
+
+                    val candTok = extractMeaningfulTokens("${cand.title} ${cand.artist} ${cand.album}")
+                    val maxRedundancy = if (selectedTokensHistory.isEmpty() || candTok.isEmpty()) {
+                        0.0
+                    } else {
+                        selectedTokensHistory.maxOf { prevTok ->
+                            val shared = candTok.count { it in prevTok }
+                            val union = (candTok.size + prevTok.size - shared).coerceAtLeast(1)
+                            shared.toDouble() / union.toDouble()
+                        }
+                    }
+                    // Smooth pacing continuity from the immediately preceding track
+                    val pacingBonus = if (config.smoothEnergyTransitions && prevTrack.durationMs > 30_000L && cand.durationMs > 30_000L) {
+                        val diffSec = abs(prevTrack.durationMs - cand.durationMs) / 1000.0
+                        if (diffSec <= 35.0) 0.08 else 0.0
+                    } else 0.0
+
+                    val mmr = 0.72 * relScore - 0.28 * maxRedundancy + pacingBonus
+                    if (mmr > bestMmr) {
+                        bestMmr = mmr
+                        bestIdx = i
+                    }
+                }
+                if (bestIdx >= 0) break
             }
-            val chosenIdx = if (idx >= 0) idx else pool.indexOfFirst { it.id !in usedIds }
-            if (chosenIdx < 0) return null
-            val chosen = pool.removeAt(chosenIdx)
+
+            if (bestIdx < 0) return null
+            val chosen = pool.removeAt(bestIdx).first
             usedIds.add(chosen.id)
+            seenNormKeys.add(chosen.normalizedMatchKey())
+            selectedTokensHistory.add(extractMeaningfulTokens("${chosen.title} ${chosen.artist} ${chosen.album}"))
             val normArtist = chosen.artist.trim().lowercase()
             if (normArtist.isNotBlank()) {
                 recentArtists.addLast(normArtist)
@@ -363,6 +528,22 @@ object HybridEndlessQueueEngine {
                 ).getOrNull().orEmpty()
             }
             for (catTrack in fetched) {
+                val track = catTrack.toTrack()
+                if (track.id !in recencyExcluded && track.id != seed.id) {
+                    collectedOnline.putIfAbsent(track.id, track)
+                }
+            }
+        }
+
+        // Secondary open-source enrichment (Funkwhale Open.Audio) for diverse indie/CC discovery
+        if (collectedOnline.size < batchSize * 2) {
+            val fwQuery = queries.firstOrNull { it.isNotBlank() }.orEmpty()
+            val fwTracks = FunkwhaleCatalogClient.searchTracks(
+                query = fwQuery,
+                limit = 12,
+                page = (pageIndex % 10) + 1
+            ).getOrNull().orEmpty()
+            for (catTrack in fwTracks) {
                 val track = catTrack.toTrack()
                 if (track.id !in recencyExcluded && track.id != seed.id) {
                     collectedOnline.putIfAbsent(track.id, track)

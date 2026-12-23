@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.FunkwhaleCatalogClient
+import com.prathyushin.musicgallery.data.SomaFmCatalogClient
 import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.JamendoCatalogClient
@@ -100,6 +102,8 @@ private enum class OpenCatalogProvider(val label: String) {
     SOUNDCLOUD("SoundCloud"),
     PLUGINS("Plugins"),
     JAMENDO("Jamendo"),
+    SOMAFM("SomaFM Hi-Fi"),
+    FUNKWHALE("Funkwhale"),
     LIVE_RADIO("Live Radio"),
     ARCHIVE("Archive & Live"),
     CCMIXTER("ccMixter"),
@@ -203,6 +207,8 @@ fun OpenMusicScreen(
             OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(songQuery.ifBlank { "Musopen" }, 20, offset)
             OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(songQuery, 15, offset)
             OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, songQuery, pageSize, offset)
+            OpenCatalogProvider.SOMAFM -> SomaFmCatalogClient.fetchChannels(songQuery, pageSize)
+            OpenCatalogProvider.FUNKWHALE -> FunkwhaleCatalogClient.searchTracks(songQuery, pageSize, pageIndex)
             OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
             OpenCatalogProvider.SELF_HOSTED,
             OpenCatalogProvider.SOUNDCLOUD,

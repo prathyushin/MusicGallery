@@ -565,8 +565,15 @@ object FreeMusicMegaAggregator {
                         emptyList()
                     }
                 }
+                val funkwhaleDeferred = async {
+                    withTimeoutOrNull(3_500L) {
+                        FunkwhaleCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, page = safePage)
+                            .getOrNull().orEmpty()
+                    }.orEmpty()
+                }
                 listOf(
                     audiusDeferred.await(),
+                    funkwhaleDeferred.await(),
                     ccMixterDeferred.await(),
                     openverseDeferred.await(),
                     musopenDeferred.await()
@@ -977,6 +984,136 @@ object FederatedPodClient {
                         artworkUrl = thumb,
                         licenseBadge = v.optJSONObject("licence")?.optString("label", "Open") ?: "Open",
                         downloadAllowed = false
+                    )
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * SomaFM Official Public Channels Client (zero API key, 30+ ad-free listener-supported Hi-Fi channels).
+ */
+object SomaFmCatalogClient {
+    private const val CHANNELS_URL = "https://somafm.com/channels.json"
+
+    suspend fun fetchChannels(query: String = "", limit: Int = 35): Result<List<LegalCatalogTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val raw = httpGet(CHANNELS_URL)
+                val all = parseChannelsJson(raw)
+                val q = InputSanitizer.sanitizeSearchQuery(query, 60).lowercase()
+                val filtered = if (q.isBlank()) {
+                    all
+                } else {
+                    all.filter { ch ->
+                        ch.title.lowercase().contains(q) ||
+                            ch.artist.lowercase().contains(q) ||
+                            ch.album.lowercase().contains(q) ||
+                            ch.attributionText.lowercase().contains(q)
+                    }
+                }
+                filtered.take(limit.coerceIn(5, 50))
+            }
+        }
+
+    internal fun parseChannelsJson(rawJson: String): List<LegalCatalogTrack> {
+        val channels = JSONObject(rawJson).optJSONArray("channels") ?: return emptyList()
+        return buildList {
+            for (i in 0 until channels.length()) {
+                val ch = channels.optJSONObject(i) ?: continue
+                val id = ch.optString("id").trim()
+                val title = ch.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val genre = ch.optString("genre").trim().replace("|", " · ").ifBlank { "Electronic" }
+                val dj = ch.optString("dj").trim().ifBlank { "SomaFM" }
+                val desc = ch.optString("description").trim()
+                val art = ch.optString("xlimage").ifBlank { ch.optString("largeimage").ifBlank { ch.optString("image") } }
+                val streamUrl = "https://ice2.somafm.com/${id}-128-mp3"
+                if (!InputSanitizer.isSafePublicHttpsUrl(streamUrl)) continue
+                add(
+                    LegalCatalogTrack(
+                        id = "somafm_$id",
+                        provider = "SomaFM",
+                        title = title,
+                        artist = "$dj · $genre",
+                        album = "Live Radio",
+                        durationMs = 0L,
+                        streamUrl = streamUrl,
+                        artworkUrl = art,
+                        licenseBadge = "SomaFM Ad-Free",
+                        downloadAllowed = false,
+                        attributionText = desc.ifBlank { "SomaFM listener-supported commercial-free radio" }
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Funkwhale / Fediverse Open.Audio Public API v1 Client (zero API key, Creative Commons independent music).
+ */
+object FunkwhaleCatalogClient {
+    private const val DEFAULT_INSTANCE = "https://open.audio"
+
+    suspend fun searchTracks(
+        query: String,
+        limit: Int = 20,
+        page: Int = 1,
+        instanceBaseUrl: String = DEFAULT_INSTANCE
+    ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = instanceBaseUrl.trim().trimEnd('/')
+            require(InputSanitizer.isSafePublicHttpsUrl(base)) { "Unsafe Funkwhale instance URL" }
+            val clean = InputSanitizer.sanitizeSearchQuery(query, 60)
+            val safeLimit = limit.coerceIn(5, 40)
+            val safePage = page.coerceAtLeast(1)
+            val qParam = if (clean.isNotBlank()) "&q=${urlEnc(clean)}" else "&ordering=-creation_date"
+            val url = "$base/api/v1/tracks/?playable=true&page_size=$safeLimit&page=$safePage$qParam"
+            parseTracksJson(httpGet(url), base)
+        }
+    }
+
+    internal fun parseTracksJson(rawJson: String, baseUrl: String = DEFAULT_INSTANCE): List<LegalCatalogTrack> {
+        val results = JSONObject(rawJson).optJSONArray("results") ?: return emptyList()
+        return buildList {
+            for (i in 0 until results.length()) {
+                val o = results.optJSONObject(i) ?: continue
+                val id = o.optString("id").ifBlank { o.optString("fid") }.trim()
+                val title = o.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val listenPath = o.optString("listen_url").trim()
+                if (listenPath.isBlank()) continue
+                val streamUrl = if (listenPath.startsWith("http")) listenPath else "$baseUrl$listenPath"
+                if (!InputSanitizer.isSafePublicHttpsUrl(streamUrl)) continue
+                val artist = o.optJSONObject("artist")?.optString("name")?.trim().orEmpty().ifBlank { "Open.Audio Artist" }
+                val albumObj = o.optJSONObject("album")
+                val album = albumObj?.optString("title")?.trim().orEmpty().ifBlank { "Funkwhale Open Catalog" }
+                val coverObj = albumObj?.optJSONObject("cover")?.optJSONObject("urls")
+                val artPath = coverObj?.optString("medium_square_crop")
+                    ?.ifBlank { coverObj.optString("original") }
+                    .orEmpty()
+                val artUrl = if (artPath.startsWith("/")) "$baseUrl$artPath" else artPath
+                val uploads = o.optJSONArray("uploads")
+                val durSec = uploads?.optJSONObject(0)?.optLong("duration", 0L) ?: 0L
+                val durMs = durSec * 1000L
+                if (durMs > 0L && !LibraryAudioFilter.isValidOnlineTrack(durMs)) continue
+                val license = o.optString("license").trim().ifBlank { "CC Open" }
+                add(
+                    LegalCatalogTrack(
+                        id = "fw_$id",
+                        provider = "Funkwhale",
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        durationMs = durMs,
+                        streamUrl = streamUrl,
+                        artworkUrl = artUrl,
+                        licenseBadge = license,
+                        downloadAllowed = false,
+                        attributionText = "'$title' by $artist via Funkwhale Open.Audio ($license)"
                     )
                 )
             }
