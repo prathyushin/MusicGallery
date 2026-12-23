@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.data
 
 import android.content.Context
+import com.prathyushin.musicgallery.model.Track
+import org.json.JSONArray
+import org.json.JSONObject
 import com.prathyushin.musicgallery.widget.WidgetCornerProfile
 import com.prathyushin.musicgallery.widget.WidgetSurfaceTheme
 import com.prathyushin.musicgallery.widget.WidgetVisualConfig
@@ -493,6 +496,58 @@ class SessionStore(context: Context) {
         prefs.edit().putLong(KEY_LAST_ENGAGEMENT_NOTIF_MS, tsMs).apply()
     }
 
+
+    fun saveSavedStreamTracks(tracks: Map<Long, Track>) {
+        val arr = JSONArray()
+        tracks.values.take(250).forEach { t ->
+            val uri = t.contentUri?.trim().orEmpty()
+            if (uri.startsWith("http://", ignoreCase = true) ||
+                uri.startsWith("https://", ignoreCase = true) ||
+                uri.startsWith("mg://", ignoreCase = true)
+            ) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", t.id)
+                        put("title", t.title)
+                        put("artist", t.artist)
+                        put("album", t.album)
+                        put("durationMs", t.durationMs)
+                        put("artworkUri", t.artworkUri ?: "")
+                        put("contentUri", uri)
+                        put("stableTrackKey", t.stableTrackKey)
+                    }
+                )
+            }
+        }
+        prefs.edit().putString(KEY_SAVED_STREAM_TRACKS, arr.toString()).apply()
+    }
+
+    fun loadSavedStreamTracks(): Map<Long, Track> {
+        val raw = prefs.getString(KEY_SAVED_STREAM_TRACKS, null) ?: return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val map = LinkedHashMap<Long, Track>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optLong("id", 0L)
+                val uri = o.optString("contentUri", "").trim()
+                if (id == 0L || uri.isEmpty()) continue
+                val art = o.optString("artworkUri", "").trim().ifBlank { null }
+                map[id] = Track(
+                    id = id,
+                    title = o.optString("title", "Stream Track"),
+                    artist = o.optString("artist", "Unknown Artist"),
+                    album = o.optString("album", "Online Stream"),
+                    durationMs = o.optLong("durationMs", 0L),
+                    artworkUri = art,
+                    contentUri = uri,
+                    stableTrackKey = o.optString("stableTrackKey", "")
+                )
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
     companion object {
         const val MODE_MUSIC = "MUSIC"
         const val MODE_PODCAST = "PODCAST"
@@ -516,6 +571,7 @@ class SessionStore(context: Context) {
         private const val KEY_GLASS_SHADER_PRESET = "custom_glass_shader_preset"
         private const val KEY_GLASS_INTENSITY = "custom_glass_intensity"
         private const val KEY_ELASTIC_OVERSCROLL = "custom_elastic_overscroll"
+        private const val KEY_SAVED_STREAM_TRACKS = "saved_stream_tracks_json"
         private const val KEY_TYPO_FAMILY = "cust_typo_family"
         private const val KEY_TYPO_EDITORIAL_SERIF = "cust_typo_editorial_serif"
         private const val KEY_TYPO_DISPLAY_WEIGHT = "cust_typo_display_weight"

@@ -13,6 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 enum class OpenMusicCategory(
@@ -138,7 +139,10 @@ object OpenMusicCatalog {
     private const val DOWNLOAD_ENDPOINT = "https://archive.org/download"
     private const val IMAGE_ENDPOINT = "https://archive.org/services/img"
     private val USER_AGENT get() = com.prathyushin.musicgallery.AppVersion.USER_AGENT
-    private const val TIMEOUT_MS = 8_000
+    private const val TIMEOUT_MS = 4_500
+    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+    private val catalogCache = ConcurrentHashMap<String, Pair<Long, List<OpenMusicItem>>>()
+    private val resolvedTrackCache = ConcurrentHashMap<String, Track>()
 
     internal fun buildCatalogQuery(
         category: OpenMusicCategory,
@@ -175,15 +179,22 @@ object OpenMusicCatalog {
         page: Int = 1
     ): Result<List<OpenMusicItem>> = withContext(Dispatchers.IO) {
         runCatching {
-            val fullQuery = buildCatalogQuery(category, userQuery)
             val safePage = page.coerceAtLeast(1)
+            val cacheKey = "${category.name}|${userQuery.trim().lowercase()}|$limit|$safePage"
+            val now = System.currentTimeMillis()
+            catalogCache[cacheKey]?.let { (ts, cached) ->
+                if (now - ts < CACHE_TTL_MS && cached.isNotEmpty()) return@runCatching cached
+            }
+            val fullQuery = buildCatalogQuery(category, userQuery)
 
             val urlStr = "$SEARCH_ENDPOINT?q=${urlEncode(fullQuery)}" +
                 "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=downloads" +
                 "&sort[]=downloads+desc&rows=${limit.coerceIn(5, 40)}&page=$safePage&output=json"
 
             val body = httpGetString(urlStr)
-            parseSearchResponse(body)
+            parseSearchResponse(body).also { parsed ->
+                if (parsed.isNotEmpty()) catalogCache[cacheKey] = now to parsed
+            }
         }
     }
 
@@ -196,12 +207,15 @@ object OpenMusicCatalog {
     }
 
     suspend fun resolvePlayableTrack(item: OpenMusicItem): Result<Track> = withContext(Dispatchers.IO) {
+        resolvedTrackCache[item.identifier]?.let { return@withContext Result.success(it) }
         runCatching {
             val metaUrl = "$METADATA_ENDPOINT/${urlEncodePathSegment(item.identifier)}/files"
             val body = httpGetString(metaUrl)
             val resolved = selectBestAudioFile(item.identifier, body)
                 ?: error("No playable MP3 stream found for '${item.title}'")
-            toStreamTrack(item, resolved)
+            toStreamTrack(item, resolved).also { track ->
+                resolvedTrackCache[item.identifier] = track
+            }
         }
     }
 

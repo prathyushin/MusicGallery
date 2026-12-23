@@ -133,6 +133,7 @@ fun HomeScreen(
     listeningFocus: ListeningFocus = ListeningFocus.BOTH,
     onOpenExplore: () -> Unit = {},
     onOpenPodcasts: (() -> Unit)? = null,
+    savedStreamTracks: List<Track> = emptyList(),
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -148,8 +149,9 @@ fun HomeScreen(
     val labelAccent = LiquidColors.readableAccent(accentColor)
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
 
-    val favoriteTracks = remember(tracks, favorites) {
-        tracks.filter { it.id in favorites }
+    val favoriteTracks = remember(tracks, savedStreamTracks, favorites) {
+        val byId = (tracks + savedStreamTracks).associateBy { it.id }
+        favorites.mapNotNull { byId[it] }
     }
     val mode = customization.experienceMode
     val isPurePlayer = mode == ExperienceMode.PURE_PLAYER

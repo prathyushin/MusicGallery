@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.security.MessageDigest
 import kotlin.math.abs
 
@@ -170,14 +171,16 @@ object AudiusCatalogClient {
 
     suspend fun discoverHost(): String = withContext(Dispatchers.IO) {
         cachedHost?.let { return@withContext it }
-        val resolved = runCatching {
-            val body = httpGet(DISCOVERY_BOOTSTRAP)
-            val arr = JSONObject(body).optJSONArray("data")
-            if (arr != null && arr.length() > 0) {
-                val candidate = arr.optString(0).trim().trimEnd('/')
-                if (InputSanitizer.isSafePublicHttpsUrl(candidate)) candidate else FALLBACK_HOST
-            } else FALLBACK_HOST
-        }.getOrDefault(FALLBACK_HOST)
+        val resolved = withTimeoutOrNull(1_500L) {
+            runCatching {
+                val body = httpGet(DISCOVERY_BOOTSTRAP)
+                val arr = JSONObject(body).optJSONArray("data")
+                if (arr != null && arr.length() > 0) {
+                    val candidate = arr.optString(0).trim().trimEnd('/')
+                    if (InputSanitizer.isSafePublicHttpsUrl(candidate)) candidate else FALLBACK_HOST
+                } else FALLBACK_HOST
+            }.getOrNull()
+        } ?: FALLBACK_HOST
         cachedHost = resolved
         resolved
     }
@@ -513,76 +516,122 @@ object RadioMusicCatalogClient {
  * results round-robin so online-first listeners get millions of playable full-length free tracks.
  */
 object FreeMusicMegaAggregator {
+    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+    private val pageCache = ConcurrentHashMap<String, Pair<Long, List<LegalCatalogTrack>>>()
+
+    fun getCachedPage(query: String, pageIndex: Int = 1): List<LegalCatalogTrack>? {
+        val key = "${InputSanitizer.sanitizeSearchQuery(query).lowercase()}|${pageIndex.coerceAtLeast(1)}"
+        val entry = pageCache[key] ?: return null
+        return if (System.currentTimeMillis() - entry.first < CACHE_TTL_MS && entry.second.isNotEmpty()) {
+            entry.second
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Progressive fast-first aggregator: emits songs to [onPartial] as soon as the fastest
+     * provider (typically Audius in ~300ms on 5G) responds, then merges the remaining
+     * providers as they complete — eliminating the multi-second spinner wall.
+     */
+    suspend fun fetchUnifiedPageProgressive(
+        query: String,
+        pageIndex: Int = 1,
+        limitPerSource: Int = 12,
+        onPartial: suspend (List<LegalCatalogTrack>) -> Unit = {}
+    ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safePage = pageIndex.coerceAtLeast(1)
+            val cleanQuery = InputSanitizer.sanitizeSearchQuery(query)
+            val cacheKey = "${cleanQuery.lowercase()}|$safePage"
+            getCachedPage(cleanQuery, safePage)?.let { cached ->
+                onPartial(cached)
+                return@runCatching cached
+            }
+
+            val offset = (safePage - 1) * limitPerSource
+            val lock = Any()
+            val accumulated = ArrayList<List<LegalCatalogTrack>>()
+
+            suspend fun publishBatch(batch: List<LegalCatalogTrack>) {
+                if (batch.isEmpty()) return
+                val snapshot = synchronized(lock) {
+                    accumulated += batch
+                    interleaveDeduplicated(accumulated.toList())
+                }
+                if (snapshot.isNotEmpty()) onPartial(snapshot)
+            }
+
+            coroutineScope {
+                val jobs = listOf(
+                    async {
+                        val list = withTimeoutOrNull(3_200L) {
+                            AudiusCatalogClient.searchTracks(cleanQuery, limit = limitPerSource + 6, offset = offset)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                        publishBatch(list)
+                    },
+                    async {
+                        val list = withTimeoutOrNull(2_800L) {
+                            FunkwhaleCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, page = safePage)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                        publishBatch(list)
+                    },
+                    async {
+                        val list = withTimeoutOrNull(2_500L) {
+                            CcMixterCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, offset = offset)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                        publishBatch(list)
+                    },
+                    async {
+                        if (safePage <= 3) {
+                            val list = withTimeoutOrNull(2_500L) {
+                                val ovQuery = cleanQuery.ifBlank {
+                                    listOf("music song", "lofi beat", "indie vocal")[(safePage - 1) % 3]
+                                }
+                                OpenverseAudioClient.searchAudio(ovQuery, limitPerSource)
+                                    .getOrNull().orEmpty()
+                                    .map { it.toLegalCatalogTrack() }
+                            }.orEmpty()
+                            publishBatch(list)
+                        }
+                    },
+                    async {
+                        if (cleanQuery.contains("classical", ignoreCase = true) ||
+                            cleanQuery.contains("piano", ignoreCase = true) ||
+                            cleanQuery.contains("violin", ignoreCase = true) ||
+                            safePage % 3 == 0
+                        ) {
+                            val list = withTimeoutOrNull(2_500L) {
+                                MusopenCommonsClient.searchRecordings(cleanQuery.ifBlank { "Musopen" }, limit = 8, offset = offset)
+                                    .getOrNull().orEmpty()
+                            }.orEmpty()
+                            publishBatch(list)
+                        }
+                    }
+                )
+                jobs.forEach { it.await() }
+            }
+
+            val merged = synchronized(lock) { interleaveDeduplicated(accumulated.toList()) }
+            if (merged.isNotEmpty()) {
+                pageCache[cacheKey] = System.currentTimeMillis() to merged
+            }
+            merged
+        }
+    }
 
     suspend fun fetchUnifiedPage(
         query: String,
         pageIndex: Int = 1,
         limitPerSource: Int = 12
-    ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val safePage = pageIndex.coerceAtLeast(1)
-            val offset = (safePage - 1) * limitPerSource
-            val cleanQuery = InputSanitizer.sanitizeSearchQuery(query)
-
-            val batches: List<List<LegalCatalogTrack>> = coroutineScope {
-                val audiusDeferred = async {
-                    withTimeoutOrNull(4_000L) {
-                        AudiusCatalogClient.searchTracks(cleanQuery, limit = limitPerSource + 6, offset = offset)
-                            .getOrNull().orEmpty()
-                    }.orEmpty()
-                }
-                val ccMixterDeferred = async {
-                    withTimeoutOrNull(3_000L) {
-                        CcMixterCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, offset = offset)
-                            .getOrNull().orEmpty()
-                    }.orEmpty()
-                }
-                val openverseDeferred = async {
-                    if (safePage <= 3) {
-                        withTimeoutOrNull(3_000L) {
-                            val ovQuery = cleanQuery.ifBlank {
-                                listOf("music song", "lofi beat", "indie vocal")[(safePage - 1) % 3]
-                            }
-                            OpenverseAudioClient.searchAudio(ovQuery, limitPerSource)
-                                .getOrNull().orEmpty()
-                                .map { it.toLegalCatalogTrack() }
-                        }.orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                }
-                val musopenDeferred = async {
-                    if (cleanQuery.contains("classical", ignoreCase = true) ||
-                        cleanQuery.contains("piano", ignoreCase = true) ||
-                        cleanQuery.contains("violin", ignoreCase = true) ||
-                        safePage % 3 == 0
-                    ) {
-                        withTimeoutOrNull(3_000L) {
-                            MusopenCommonsClient.searchRecordings(cleanQuery.ifBlank { "Musopen" }, limit = 8, offset = offset)
-                                .getOrNull().orEmpty()
-                        }.orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                }
-                val funkwhaleDeferred = async {
-                    withTimeoutOrNull(3_500L) {
-                        FunkwhaleCatalogClient.searchTracks(cleanQuery, limit = limitPerSource, page = safePage)
-                            .getOrNull().orEmpty()
-                    }.orEmpty()
-                }
-                listOf(
-                    audiusDeferred.await(),
-                    funkwhaleDeferred.await(),
-                    ccMixterDeferred.await(),
-                    openverseDeferred.await(),
-                    musopenDeferred.await()
-                )
-            }
-
-            interleaveDeduplicated(batches)
-        }
-    }
+    ): Result<List<LegalCatalogTrack>> = fetchUnifiedPageProgressive(
+        query = query,
+        pageIndex = pageIndex,
+        limitPerSource = limitPerSource
+    )
 
     internal fun interleaveDeduplicated(batches: List<List<LegalCatalogTrack>>): List<LegalCatalogTrack> {
         val queues = batches.map { ArrayDeque(it) }.filter { it.isNotEmpty() }.toMutableList()
@@ -1125,8 +1174,8 @@ private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
 private fun httpGet(urlStr: String, extraHeaders: Map<String, String> = emptyMap()): String {
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 5_000
-        readTimeout = 6_500
+        connectTimeout = 3_000
+        readTimeout = 4_000
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
         setRequestProperty("Api-User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)

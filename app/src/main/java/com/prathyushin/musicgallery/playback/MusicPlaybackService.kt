@@ -157,8 +157,8 @@ class MusicPlaybackService : MediaLibraryService() {
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(AppVersion.USER_AGENT)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setConnectTimeoutMs(6_000)
+            .setReadTimeoutMs(10_000)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
 
@@ -186,8 +186,8 @@ class MusicPlaybackService : MediaLibraryService() {
             .setBufferDurationsMs(
                 /* minBufferMs = */ 12_000,
                 /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 750,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                /* bufferForPlaybackMs = */ 450,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()

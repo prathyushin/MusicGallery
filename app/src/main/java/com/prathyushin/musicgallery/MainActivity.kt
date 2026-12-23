@@ -381,10 +381,15 @@ fun MusicGalleryApp(
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
-    var streamTracksById by remember { mutableStateOf<Map<Long, Track>>(emptyMap()) }
+    var streamTracksById by remember { mutableStateOf(sessionStore.loadSavedStreamTracks()) }
     var endlessOnlinePage by remember { mutableStateOf(0) }
     var isRefillingOnlineQueue by remember { mutableStateOf(false) }
     val tracksById = remember(tracks, streamTracksById) { tracks.associateBy { it.id } + streamTracksById }
+    LaunchedEffect(favorites, playlists, streamTracksById) {
+        val referencedIds = favorites + playlists.flatMap { it.trackIds }
+        val toPersist = streamTracksById.filterKeys { it in referencedIds }
+        sessionStore.saveSavedStreamTracks(toPersist)
+    }
 
     var isPodcastMode by remember { mutableStateOf(sessionStore.getAppMode() == SessionStore.MODE_PODCAST) }
     var userName by remember { mutableStateOf(sessionStore.getUserName()) }
@@ -1191,7 +1196,7 @@ fun MusicGalleryApp(
             LocalElasticOverscrollEnabled provides customization.elasticOverscrollEnabled
         ) {
         if (isTelevision) {
-            val favoriteTracks = remember(tracks, favorites) { tracks.filter { it.id in favorites } }
+            val favoriteTracks = remember(tracksById, favorites) { favorites.mapNotNull { tracksById[it] } }
             TvAppScaffold(
                 tracks = tracks,
                 albums = albums,
@@ -1473,6 +1478,7 @@ fun MusicGalleryApp(
                             } else {
                                 when (targetDestination) {
                                     AppDestination.HOME -> HomeScreen(
+                                        savedStreamTracks = streamTracksById.values.toList(),
                                         tracks = tracks,
                                         recentlyAdded = recentlyAdded,
                                         mostPlayed = mostPlayed,
@@ -1596,7 +1602,7 @@ fun MusicGalleryApp(
                                             activeDetail = CollectionDetail(folder.name, folder.path, folder.tracks)
                                         },
                                         onOpenFavorites = {
-                                            val favTracks = tracks.filter { it.id in favorites }
+                                            val favTracks = favorites.mapNotNull { tracksById[it] }
                                             activeDetail = CollectionDetail("Liked Songs", "Your favorites", favTracks)
                                         },
                                         onOpenPlaylist = { playlist ->

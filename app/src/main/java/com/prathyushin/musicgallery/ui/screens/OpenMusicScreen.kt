@@ -89,6 +89,7 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.motion.MotionCraft
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -155,6 +156,23 @@ fun OpenMusicScreen(
     val context = LocalContext.current
     val reportStore = remember(context) { LicensingReportStore(context) }
     val scope = rememberCoroutineScope()
+    val visibleProviders = remember(context) {
+        val hasServer = runCatching { NetworkAudioStore(context).loadServerConfig().isConfigured }.getOrDefault(false)
+        val hasSoundCloud = runCatching { LegalCatalogCredStore(context).getSoundCloudToken().isNotBlank() }.getOrDefault(false)
+        val hasJamendo = runCatching { LegalCatalogCredStore(context).getJamendoClientId().isNotBlank() }.getOrDefault(false)
+        val hasPlugins = runCatching {
+            MusicSourceRegistry.allProviders().any { it.sourceId.startsWith("plugin:") }
+        }.getOrDefault(false)
+        OpenCatalogProvider.entries.filter { p ->
+            when (p) {
+                OpenCatalogProvider.SELF_HOSTED -> hasServer
+                OpenCatalogProvider.SOUNDCLOUD -> hasSoundCloud
+                OpenCatalogProvider.JAMENDO -> hasJamendo
+                OpenCatalogProvider.PLUGINS -> hasPlugins
+                else -> true
+            }
+        }
+    }
     var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.SONGS) }
     var selectedQuickFilter by remember { mutableStateOf(OpenMusicQuickFilter.TRENDING) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
@@ -204,9 +222,31 @@ fun OpenMusicScreen(
                 OpenverseAudioClient.searchAudio(songQuery.ifBlank { "ambient lofi piano" }, 20)
                     .map { list -> list.map { it.toLegalCatalogTrack() } }
             OpenCatalogProvider.CCMIXTER -> CcMixterCatalogClient.searchTracks(songQuery, pageSize, offset)
-            OpenCatalogProvider.MUSOPEN -> MusopenCommonsClient.searchRecordings(songQuery.ifBlank { "Musopen" }, 20, offset)
+            OpenCatalogProvider.MUSOPEN -> {
+                val primary = MusopenCommonsClient.searchRecordings(songQuery.ifBlank { "Musopen" }, 20, offset)
+                    .getOrNull().orEmpty()
+                if (primary.isNotEmpty()) {
+                    Result.success(primary)
+                } else {
+                    val classicalQ = if (songQuery.isBlank()) "classical" else "$songQuery classical"
+                    val audiusFallback = AudiusCatalogClient.searchTracks(classicalQ, pageSize, offset)
+                        .getOrNull().orEmpty()
+                    if (audiusFallback.isNotEmpty()) {
+                        Result.success(audiusFallback)
+                    } else {
+                        RadioMusicCatalogClient.searchMusicStations("classical", pageSize, offset)
+                    }
+                }
+            }
             OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(songQuery, 15, offset)
-            OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, songQuery, pageSize, offset)
+            OpenCatalogProvider.JAMENDO -> {
+                val hasKey = LegalCatalogCredStore(context).getJamendoClientId().isNotBlank()
+                if (hasKey) {
+                    JamendoCatalogClient.searchTracks(context, songQuery, pageSize, offset)
+                } else {
+                    FreeMusicMegaAggregator.fetchUnifiedPage(songQuery, pageIndex = pageIndex, limitPerSource = 12)
+                }
+            }
             OpenCatalogProvider.SOMAFM -> SomaFmCatalogClient.fetchChannels(songQuery, pageSize)
             OpenCatalogProvider.FUNKWHALE -> FunkwhaleCatalogClient.searchTracks(songQuery, pageSize, pageIndex)
             OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
@@ -329,10 +369,16 @@ fun OpenMusicScreen(
                 OpenMusicCatalog.fetchCatalog(category = cat, userQuery = archiveQuery, limit = 24, page = 1)
                     .onSuccess { list ->
                         if (feedSessionId != session) return@onSuccess
-                        items = list.filterNot { "${provider.name}:${it.identifier}" in hiddenKeys }
+                        val filtered = list.filterNot { "${provider.name}:${it.identifier}" in hiddenKeys }
+                        items = filtered
                         loading = false
-                        if (items.isEmpty()) {
+                        if (filtered.isEmpty()) {
                             errorText = "No open-licensed tracks matched. Try another language, genre, or keyword."
+                        } else {
+                            // Quietly pre-resolve top 3 tracks in background so tapping Play starts instantly
+                            filtered.take(3).forEach { topItem ->
+                                scope.launch { OpenMusicCatalog.resolvePlayableTrack(topItem) }
+                            }
                         }
                     }
                     .onFailure { err ->
@@ -340,6 +386,44 @@ fun OpenMusicScreen(
                         loading = false
                         errorText = "Couldn't reach Internet Archive (${err.message ?: "offline"}). Check connection and retry."
                     }
+            } else if (provider == OpenCatalogProvider.SONGS) {
+                items = emptyList()
+                registryTracks = emptyList()
+                val effectiveSongQuery = query.ifBlank { quickFilter.songQuery }
+                val effectiveRadioQuery = query.ifBlank { quickFilter.radioQuery }
+                val res = FreeMusicMegaAggregator.fetchUnifiedPageProgressive(
+                    query = effectiveSongQuery,
+                    pageIndex = 1,
+                    limitPerSource = 12,
+                    onPartial = { partial ->
+                        if (feedSessionId != session) return@fetchUnifiedPageProgressive
+                        val clean = partial
+                            .distinctBy { "${it.provider}_${it.id}" }
+                            .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                        if (clean.isNotEmpty()) {
+                            directTracks = clean
+                            loading = false
+                        }
+                    }
+                )
+                if (feedSessionId != session) return@launch
+                val finalList = res.getOrNull().orEmpty()
+                    .distinctBy { "${it.provider}_${it.id}" }
+                    .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                if (finalList.isNotEmpty()) {
+                    directTracks = finalList
+                    loading = false
+                } else {
+                    val radioFallback = RadioMusicCatalogClient.searchMusicStations(effectiveRadioQuery, 20, 0)
+                        .getOrNull().orEmpty()
+                        .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                    if (feedSessionId != session) return@launch
+                    directTracks = radioFallback
+                    loading = false
+                    if (radioFallback.isEmpty()) {
+                        errorText = "No songs matched right now. Check connection and tap to retry."
+                    }
+                }
             } else {
                 items = emptyList()
                 registryTracks = emptyList()
@@ -348,12 +432,25 @@ fun OpenMusicScreen(
                 val res = fetchDirectPage(provider, effectiveSongQuery, effectiveRadioQuery, pageIndex = 1)
                 res.onSuccess { list ->
                     if (feedSessionId != session) return@onSuccess
-                    directTracks = list
+                    val clean = list
                         .distinctBy { "${it.provider}_${it.id}" }
                         .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
-                    loading = false
-                    if (directTracks.isEmpty()) {
-                        errorText = "No songs matched in ${provider.label}. Try searching Malayalam, Hindi, English, Hip Hop, or Jazz."
+                    if (clean.isNotEmpty()) {
+                        directTracks = clean
+                        loading = false
+                    } else {
+                        // Seamless fallback so users never hit an empty dead-end screen
+                        val fallback = AudiusCatalogClient.searchTracks(
+                            effectiveSongQuery.ifBlank { provider.label },
+                            limit = 16,
+                            offset = 0
+                        ).getOrNull().orEmpty()
+                        if (feedSessionId != session) return@onSuccess
+                        directTracks = fallback
+                        loading = false
+                        if (fallback.isEmpty()) {
+                            errorText = "No songs matched in ${provider.label}. Try another keyword or tap to retry."
+                        }
                     }
                 }.onFailure { err ->
                     if (feedSessionId != session) return@onFailure
@@ -520,6 +617,7 @@ fun OpenMusicScreen(
         state = listState,
         modifier = modifier
             .fillMaxSize()
+            .elasticOverscroll(listState)
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
@@ -687,7 +785,7 @@ fun OpenMusicScreen(
         // Source / Provider Tabs (Songs first!)
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(OpenCatalogProvider.entries) { prov ->
+                items(visibleProviders) { prov ->
                     val selected = prov == selectedProvider
                     val provBg by animateColorAsState(
                         targetValue = if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill,
@@ -904,12 +1002,12 @@ fun OpenMusicScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0x28FFFFFF)),
                             contentAlignment = Alignment.Center
@@ -922,7 +1020,10 @@ fun OpenMusicScreen(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = catTrack.title,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -937,67 +1038,87 @@ fun OpenMusicScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(pillColor.copy(alpha = 0.18f))
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(pillColor.copy(alpha = 0.16f))
                                         .clickable { attributionTrack = catTrack }
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = pillLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = pillColor
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(accentColor.copy(alpha = 0.14f))
-                                        .clickable { attributionTrack = catTrack }
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = catTrack.licenseBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = accentColor,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = pillColor,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                        }
-                        IconButton(onClick = { attributionTrack = catTrack }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = "License & Attribution",
-                                tint = LiquidColors.TextSecondary
-                            )
-                        }
-                        if (catTrack.downloadAllowed) {
-                            IconButton(onClick = { onDownloadStreamTrack(trackObj) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = "Save offline",
-                                    tint = TurquoiseSea
+                                Text(
+                                    text = catTrack.licenseBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { attributionTrack = catTrack }
                                 )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(accentColor),
-                            contentAlignment = Alignment.Center
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Stream",
-                                tint = LiquidColors.Background,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable { attributionTrack = catTrack },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = "License & Attribution",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (catTrack.downloadAllowed) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onDownloadStreamTrack(trackObj) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Save offline",
+                                        tint = TurquoiseSea,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Stream",
+                                    tint = LiquidColors.Background,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1030,12 +1151,12 @@ fun OpenMusicScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0x28FFFFFF)),
                             contentAlignment = Alignment.Center
@@ -1048,7 +1169,10 @@ fun OpenMusicScreen(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -1063,89 +1187,106 @@ fun OpenMusicScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(TurquoiseSea.copy(alpha = 0.18f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(TurquoiseSea.copy(alpha = 0.16f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "Offline Ready",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = TurquoiseSea
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TurquoiseSea,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(accentColor.copy(alpha = 0.14f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = item.licenseBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = accentColor
+                                Text(
+                                    text = item.licenseBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val key = "${selectedProvider.name}:${item.identifier}"
+                                        reportStore.hideItem(key)
+                                        hiddenKeys = reportStore.getHiddenIds()
+                                        items = items.filterNot { it.identifier == item.identifier }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = "Hide / Report licensing issue",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !isDownloading) {
+                                        downloadingId = item.identifier
+                                        scope.launch {
+                                            OpenMusicCatalog.resolvePlayableTrack(item)
+                                                .onSuccess { track -> onDownloadStreamTrack(track) }
+                                            downloadingId = null
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isDownloading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TurquoiseSea)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Save offline",
+                                        tint = TurquoiseSea,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
-                        }
-                        IconButton(
-                            onClick = {
-                                val key = "${selectedProvider.name}:${item.identifier}"
-                                reportStore.hideItem(key)
-                                hiddenKeys = reportStore.getHiddenIds()
-                                items = items.filterNot { it.identifier == item.identifier }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VisibilityOff,
-                                contentDescription = "Hide / Report licensing issue",
-                                tint = LiquidColors.TextSecondary
-                            )
-                        }
-                        IconButton(
-                            enabled = !isDownloading,
-                            onClick = {
-                                downloadingId = item.identifier
-                                scope.launch {
-                                    OpenMusicCatalog.resolvePlayableTrack(item)
-                                        .onSuccess { track -> onDownloadStreamTrack(track) }
-                                    downloadingId = null
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isResolving) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = LiquidColors.Background
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Stream",
+                                        tint = LiquidColors.Background,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            }
-                        ) {
-                            if (isDownloading) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = TurquoiseSea)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = "Save offline",
-                                    tint = TurquoiseSea
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(accentColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isResolving) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = LiquidColors.Background
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Stream",
-                                    tint = LiquidColors.Background,
-                                    modifier = Modifier.size(22.dp)
-                                )
                             }
                         }
                     }
