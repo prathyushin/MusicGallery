@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.ui.motion.MotionCraft
 import com.prathyushin.musicgallery.ui.motion.SmoothSignalFilter
 import com.prathyushin.musicgallery.ui.motion.concentricInnerRadius
+import com.prathyushin.musicgallery.ui.motion.rubberBandOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,5 +55,26 @@ class MotionCraftTest {
 
         Settings.Global.putFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0.0f)
         assertTrue(MotionCraft.isReducedMotionEnabled(ctx))
+    }
+
+    @Test
+    fun rubberBandOffset_isMonotonicSymmetricAndBounded() {
+        val maxPull = 180f
+        assertEquals(0f, rubberBandOffset(0f, maxPull), 0.0001f)
+        assertEquals(0f, rubberBandOffset(100f, 0f), 0.0001f)
+
+        val small = rubberBandOffset(40f, maxPull)
+        val medium = rubberBandOffset(200f, maxPull)
+        val huge = rubberBandOffset(10_000f, maxPull)
+
+        assertTrue("Positive pull yields positive offset", small > 0f)
+        assertTrue("Rubber-band offset is strictly monotonic", medium > small && huge > medium)
+        assertTrue("Rubber-band offset never exceeds maxPull", huge < maxPull)
+        assertEquals(
+            "Sign symmetry holds for bottom vs top overscroll",
+            -medium,
+            rubberBandOffset(-200f, maxPull),
+            0.001f
+        )
     }
 }

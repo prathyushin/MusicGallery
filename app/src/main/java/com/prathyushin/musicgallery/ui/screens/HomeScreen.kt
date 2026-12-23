@@ -67,6 +67,7 @@ import com.prathyushin.musicgallery.radio.CuratedMix
 import com.prathyushin.musicgallery.radio.DaylistMix
 import com.prathyushin.musicgallery.radio.MusicMood
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
@@ -214,7 +215,7 @@ fun HomeScreen(
             (recentlyPlayed + recentlyAdded + tracks).distinctBy { it.id }.take(10)
         }
         LazyColumn(
-            modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+            modifier = modifier.fillMaxSize().elasticOverscroll().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
         ) {
@@ -369,7 +370,7 @@ fun HomeScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxSize().elasticOverscroll().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {

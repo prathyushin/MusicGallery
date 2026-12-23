@@ -59,11 +59,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.core.content.ContextCompat
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
 import com.prathyushin.musicgallery.data.ListenBrainzOfficialClient
 import com.prathyushin.musicgallery.data.OfficialOAuthStore
@@ -110,6 +120,9 @@ fun CommercialRemotesSettingsPage(
     var ytUrlInput by rememberSaveable { mutableStateOf("") }
     var activeVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var ytWebView by remember { mutableStateOf<WebView?>(null) }
+    var showAndroidAutoGuide by remember { mutableStateOf(false) }
+    val isPlayInstall = remember(context) { isPlayStoreInstall(context) }
+    val hasCarAudioPerm = remember(context) { hasLocalAudioPermission(context) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, ytWebView) {
@@ -137,6 +150,7 @@ fun CommercialRemotesSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .background(LiquidColors.Background)
+            .elasticOverscroll()
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
@@ -621,5 +635,162 @@ fun CommercialRemotesSettingsPage(
                 }
             }
         }
+
+        // Quiet opt-in Android Auto card tucked here so non-car users aren't cluttered on main Settings
+        item {
+            CalmSurfaceCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAndroidAutoGuide = true },
+                shape = RoundedCornerShape(22.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DirectionsCar,
+                        contentDescription = null,
+                        tint = labelAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Android Auto (Car)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = if (isPlayInstall) {
+                                "Ready for USB & Wireless · Music, Radio & Podcasts"
+                            } else {
+                                "APK install · Tap for 1-time car setup steps"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LiquidColors.GlassDarkFill)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Setup",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = labelAccent
+                        )
+                    }
+                }
+            }
+        }
     }
+
+    if (showAndroidAutoGuide) {
+        AndroidAutoSetupDialog(
+            isPlayInstall = isPlayInstall,
+            hasAudioPermission = hasCarAudioPerm,
+            onOpenAndroidAutoSettings = {
+                val launchIntent = context.packageManager
+                    .getLaunchIntentForPackage("com.google.android.projection.gearhead")
+                val target = launchIntent ?: Intent(Settings.ACTION_SETTINGS)
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(target) }
+            },
+            onDismiss = { showAndroidAutoGuide = false }
+        )
+    }
+}
+
+private fun isPlayStoreInstall(context: Context): Boolean {
+    return runCatching {
+        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getInstallerPackageName(context.packageName)
+        }
+        installer == "com.android.vending"
+    }.getOrDefault(false)
+}
+
+private fun hasLocalAudioPermission(context: Context): Boolean {
+    val perm = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+}
+
+@Composable
+private fun AndroidAutoSetupDialog(
+    isPlayInstall: Boolean,
+    hasAudioPermission: Boolean,
+    onOpenAndroidAutoSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Android Auto Setup",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isPlayInstall) {
+                        "Installed from Google Play — just plug in USB or connect wirelessly and Music Gallery appears automatically in your car."
+                    } else {
+                        "Because this build was installed from an APK (not Google Play), Android Auto hides it until you turn on Unknown sources once:"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiquidColors.TextSecondary
+                )
+                if (!isPlayInstall) {
+                    Text(
+                        text = "1. Open Android Auto settings on your phone.\n" +
+                            "2. Scroll to Version and tap it 10 times to enable Developer mode.\n" +
+                            "3. Tap the 3-dot menu → Developer settings → turn on Unknown sources.\n" +
+                            "4. Reconnect USB or wireless Android Auto.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+                Text(
+                    text = "Local Music Permission: " + if (hasAudioPermission) {
+                        "Granted (Library ready)"
+                    } else {
+                        "Not granted (grant once so local songs appear; Radio & Podcasts still work online)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasAudioPermission) Color(0xFF10B981) else Color(0xFFF59E0B)
+                )
+                Text(
+                    text = "Includes Music, Live Radio, Podcasts (-15s / +30s / speed), and hands-free Google Assistant voice search.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextMuted
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onOpenAndroidAutoSettings()
+                onDismiss()
+            }) {
+                Text("Open Auto Settings")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }

@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
@@ -24,15 +25,28 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.launch
 
 /**
  * Design Engineering & Motion Physics Kit for Music Gallery.
@@ -201,4 +215,132 @@ fun Modifier.tactilePress(
 fun concentricInnerRadius(outerRadius: Dp, padding: Dp): Dp {
     val diff = outerRadius - padding
     return if (diff.value > 4f) diff else Dp(4f)
+}
+
+/**
+ * Classic iOS-style rubber-banding resistance curve:
+ * `f(x, d) = (x * d * c) / (d + c * |x|)`
+ *
+ * Smoothly resists as the user pulls further past a list boundary, staying strictly
+ * bounded below [maxPullPx] while preserving sign symmetry and zero-crossing continuity.
+ */
+fun rubberBandOffset(
+    rawOverscrollPx: Float,
+    maxPullPx: Float,
+    resistance: Float = 0.55f
+): Float {
+    if (maxPullPx <= 0f || resistance <= 0f || rawOverscrollPx == 0f) return 0f
+    val absRaw = abs(rawOverscrollPx)
+    val damped = (absRaw * maxPullPx * resistance) / (maxPullPx + resistance * absRaw)
+    return if (rawOverscrollPx >= 0f) damped else -damped
+}
+
+/**
+ * GPU-only Apple-style elastic overscroll bounce ("rubber-banding") for scrollable lists.
+ *
+ * Intercepts leftover drag/fling past the top or bottom edge via [NestedScrollConnection],
+ * translates the content smoothly with progressive rubber-band resistance on the render thread
+ * (`graphicsLayer`), and springs back cleanly on release. Automatically disables itself when
+ * the system Reduced Motion preference is active.
+ */
+fun Modifier.elasticOverscroll(
+    maxPull: Dp = 72.dp,
+    enabled: Boolean = true
+): Modifier = composed {
+    val reducedMotion = rememberReducedMotion()
+    if (!enabled || reducedMotion) return@composed this
+
+    val scope = rememberCoroutineScope()
+    val maxPullPx = with(LocalDensity.current) { maxPull.toPx() }
+    val visualOffset = remember { Animatable(0f) }
+    var rawOverscroll by remember { mutableFloatStateOf(0f) }
+
+    val connection = remember(maxPullPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || rawOverscroll == 0f || available.y == 0f) {
+                    return Offset.Zero
+                }
+                // User is dragging back toward resting position: unwind overscroll before normal scrolling.
+                val movingBack = (rawOverscroll > 0f && available.y < 0f) ||
+                    (rawOverscroll < 0f && available.y > 0f)
+                if (!movingBack) return Offset.Zero
+
+                val previousRaw = rawOverscroll
+                val nextRaw = previousRaw + available.y
+                val consumedY = if (sign(nextRaw) != sign(previousRaw) && nextRaw != 0f) {
+                    rawOverscroll = 0f
+                    -previousRaw
+                } else {
+                    rawOverscroll = nextRaw
+                    available.y
+                }
+                val target = rubberBandOffset(rawOverscroll, maxPullPx)
+                scope.launch { visualOffset.snapTo(target) }
+                return Offset(0f, consumedY)
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) {
+                    return Offset.Zero
+                }
+                rawOverscroll += available.y
+                val target = rubberBandOffset(rawOverscroll, maxPullPx)
+                scope.launch { visualOffset.snapTo(target) }
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawOverscroll != 0f || visualOffset.value != 0f) {
+                    rawOverscroll = 0f
+                    scope.launch {
+                        visualOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f)
+                        )
+                    }
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (rawOverscroll != 0f || visualOffset.value != 0f) {
+                    rawOverscroll = 0f
+                    scope.launch {
+                        visualOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f)
+                        )
+                    }
+                    return Velocity(0f, available.y)
+                }
+                if (abs(available.y) > 250f) {
+                    val bump = (available.y * 0.016f).coerceIn(-maxPullPx * 0.42f, maxPullPx * 0.42f)
+                    scope.launch {
+                        visualOffset.animateTo(
+                            targetValue = bump,
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 520f)
+                        )
+                        visualOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f)
+                        )
+                    }
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    this
+        .nestedScroll(connection)
+        .graphicsLayer {
+            translationY = visualOffset.value
+        }
 }

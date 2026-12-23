@@ -56,6 +56,7 @@ import com.prathyushin.musicgallery.model.FolderGroup
 import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.components.EmptyLibraryState
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
@@ -182,6 +183,7 @@ fun LibraryScreen(
                     EmptyLibraryState()
                 } else {
                     LazyColumn(
+                        modifier = Modifier.elasticOverscroll(),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -211,6 +213,7 @@ fun LibraryScreen(
                     EmptyLibraryState("No albums found", "Local albums will appear here after scanning.")
                 } else {
                     LazyColumn(
+                        modifier = Modifier.elasticOverscroll(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -251,6 +254,7 @@ fun LibraryScreen(
                     EmptyLibraryState("No artists found", "Artists from your device library will appear here.")
                 } else {
                     LazyColumn(
+                        modifier = Modifier.elasticOverscroll(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -294,6 +298,7 @@ fun LibraryScreen(
                     EmptyLibraryState("No music folders found", "Folders containing local audio files will appear here.")
                 } else {
                     LazyColumn(
+                        modifier = Modifier.elasticOverscroll(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -351,6 +356,7 @@ fun LibraryScreen(
                 val tracksById = remember(tracks) { tracks.associateBy { it.id } }
                 val actionBg = if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.055f)
                 LazyColumn(
+                    modifier = Modifier.elasticOverscroll(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
