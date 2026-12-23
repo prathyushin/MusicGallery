@@ -49,7 +49,7 @@ class AndroidAutoLibraryTest {
     )
 
     @Test
-    fun rootExposesFourDriverSafeCategories() {
+    fun rootExposesFourSpotifyStyleDriverTabs() {
         val children = AndroidAutoLibraryBrowser.getChildren(
             parentId = AndroidAutoLibraryBrowser.ROOT_ID,
             tracks = sampleTracks,
@@ -59,27 +59,45 @@ class AndroidAutoLibraryTest {
         assertEquals(4, children.size)
         assertEquals(
             listOf(
-                AndroidAutoLibraryBrowser.NODE_SONGS,
-                AndroidAutoLibraryBrowser.NODE_FAVORITES,
-                AndroidAutoLibraryBrowser.NODE_ALBUMS,
-                AndroidAutoLibraryBrowser.NODE_PLAYLISTS
+                AndroidAutoLibraryBrowser.NODE_HOME,
+                AndroidAutoLibraryBrowser.NODE_LIBRARY,
+                AndroidAutoLibraryBrowser.NODE_STREAMING,
+                AndroidAutoLibraryBrowser.NODE_FAVORITES
             ),
             children.map { it.mediaId }
         )
         assertTrue(children.all { it.mediaMetadata.isBrowsable == true })
+
+        val libraryChildren = AndroidAutoLibraryBrowser.getChildren(
+            parentId = AndroidAutoLibraryBrowser.NODE_LIBRARY,
+            tracks = sampleTracks,
+            favoriteIds = setOf(2L),
+            playlists = samplePlaylists
+        )
+        assertEquals(
+            listOf(
+                AndroidAutoLibraryBrowser.NODE_SONGS,
+                AndroidAutoLibraryBrowser.NODE_ALBUMS,
+                AndroidAutoLibraryBrowser.NODE_PLAYLISTS,
+                AndroidAutoLibraryBrowser.NODE_ARTISTS
+            ),
+            libraryChildren.map { it.mediaId }
+        )
     }
 
     @Test
-    fun favoritesAndAlbumAndPlaylistDrillDownReturnPlayableTracks() {
+    fun favoritesAlbumPlaylistAndContextQueueExpansionWorkLikeSpotify() {
         val favs = AndroidAutoLibraryBrowser.getChildren(
             parentId = AndroidAutoLibraryBrowser.NODE_FAVORITES,
             tracks = sampleTracks,
             favoriteIds = setOf(2L),
             playlists = samplePlaylists
         )
-        assertEquals(1, favs.size)
-        assertEquals("2", favs.first().mediaId)
-        assertTrue(favs.first().mediaMetadata.isPlayable == true)
+        // Includes "Shuffle Favorites" action + the liked track
+        assertEquals(2, favs.size)
+        assertEquals(AndroidAutoLibraryBrowser.ACTION_SHUFFLE_FAVORITES, favs[0].mediaId)
+        assertEquals("2", favs[1].mediaId)
+        assertTrue(favs[1].mediaMetadata.isPlayable == true)
 
         val albumTracks = AndroidAutoLibraryBrowser.getChildren(
             parentId = "${AndroidAutoLibraryBrowser.PREFIX_ALBUM}101",
@@ -88,6 +106,30 @@ class AndroidAutoLibraryTest {
             playlists = samplePlaylists
         )
         assertEquals(2, albumTracks.size)
+
+        // Tapping the 2nd song in an album loads the entire album queue starting at index 1
+        val (albumQueue, startIdx, shuffle) = AndroidAutoLibraryBrowser.buildContextQueue(
+            requested = listOf(albumTracks[1]),
+            tracks = sampleTracks,
+            favoriteIds = emptySet(),
+            playlists = samplePlaylists
+        )
+        assertEquals(2, albumQueue.size)
+        assertEquals(1, startIdx)
+        assertEquals(false, shuffle)
+
+        // Tapping Shuffle All returns full shuffled queue with shuffle enabled
+        val shuffleAction = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(AndroidAutoLibraryBrowser.ACTION_SHUFFLE_ALL)
+            .build()
+        val (shuffledQueue, _, shuffleEnabled) = AndroidAutoLibraryBrowser.buildContextQueue(
+            requested = listOf(shuffleAction),
+            tracks = sampleTracks,
+            favoriteIds = setOf(2L),
+            playlists = samplePlaylists
+        )
+        assertEquals(3, shuffledQueue.size)
+        assertTrue(shuffleEnabled)
 
         val playlistTracks = AndroidAutoLibraryBrowser.getChildren(
             parentId = "${AndroidAutoLibraryBrowser.PREFIX_PLAYLIST}10",

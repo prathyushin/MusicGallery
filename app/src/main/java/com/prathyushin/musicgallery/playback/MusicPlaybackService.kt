@@ -61,6 +61,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
+import java.util.concurrent.ConcurrentHashMap
 import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
@@ -87,6 +89,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private var exoPlayer: ExoPlayer? = null
     private var bitmapExecutor: ListeningExecutorService? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val autoSearchCache = ConcurrentHashMap<String, List<MediaItem>>()
     private lateinit var database: MusicGalleryDatabase
     private lateinit var smartQueueDb: SmartQueueDatabase
     private lateinit var sessionStore: SessionStore
@@ -255,6 +258,14 @@ class MusicPlaybackService : MediaLibraryService() {
                 updateHomeWidgets()
             }
 
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                runCatching { refreshCustomLayout() }
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                runCatching { refreshCustomLayout() }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("MusicPlaybackService", "Playback error (${error.errorCodeName}): ${error.message}", error)
             }
@@ -287,7 +298,9 @@ class MusicPlaybackService : MediaLibraryService() {
             ): MediaSession.ConnectionResult {
                 val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                     .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_START_DRIVE_RADIO, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_EQ_ENABLED, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_EQ_BAND, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SET_EQ_PRESET, Bundle.EMPTY))
@@ -318,6 +331,27 @@ class MusicPlaybackService : MediaLibraryService() {
                         val trackId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
                         if (trackId != null) {
                             database.toggleFavorite(trackId)
+                            refreshCustomLayout()
+                        }
+                    }
+                    CMD_TOGGLE_SHUFFLE -> {
+                        val p = session.player
+                        p.shuffleModeEnabled = !p.shuffleModeEnabled
+                        refreshCustomLayout()
+                    }
+                    CMD_START_DRIVE_RADIO -> {
+                        val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
+                        val actionItem = MediaItem.Builder()
+                            .setMediaId(AndroidAutoLibraryBrowser.ACTION_DRIVE_RADIO)
+                            .build()
+                        val (queue, startIdx, shuffle) = AndroidAutoLibraryBrowser.buildContextQueue(
+                            listOf(actionItem), tracks, favs, playlists
+                        )
+                        if (queue.isNotEmpty()) {
+                            session.player.shuffleModeEnabled = shuffle
+                            session.player.setMediaItems(queue, startIdx, 0L)
+                            session.player.prepare()
+                            session.player.play()
                             refreshCustomLayout()
                         }
                     }
@@ -389,8 +423,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 browser: MediaSession.ControllerInfo,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<MediaItem>> {
+                val isRecent = params?.isRecent == true
                 return Futures.immediateFuture(
-                    LibraryResult.ofItem(AndroidAutoLibraryBrowser.rootItem(), params)
+                    LibraryResult.ofItem(AndroidAutoLibraryBrowser.rootItem(isRecent = isRecent), params)
                 )
             }
 
@@ -402,8 +437,25 @@ class MusicPlaybackService : MediaLibraryService() {
                 pageSize: Int,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                if (AndroidAutoLibraryBrowser.isAsyncStreamingNode(parentId)) {
+                    val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+                    serviceScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val all = AndroidAutoLibraryBrowser.fetchStreamingChildren(applicationContext, parentId)
+                            val safePage = page.coerceAtLeast(0)
+                            val safeSize = pageSize.coerceIn(1, 50)
+                            val from = (safePage * safeSize).coerceAtMost(all.size)
+                            val to = (from + safeSize).coerceAtMost(all.size)
+                            future.set(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params))
+                        }.onFailure {
+                            future.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                        }
+                    }
+                    return future
+                }
                 val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
-                val all = AndroidAutoLibraryBrowser.getChildren(parentId, tracks, favs, playlists)
+                val recentIds = sessionStore.loadMusicSession()?.queueIds.orEmpty()
+                val all = AndroidAutoLibraryBrowser.getChildren(parentId, tracks, favs, playlists, recentIds)
                 val safePage = page.coerceAtLeast(0)
                 val safeSize = pageSize.coerceIn(1, 50)
                 val from = (safePage * safeSize).coerceAtMost(all.size)
@@ -430,10 +482,15 @@ class MusicPlaybackService : MediaLibraryService() {
                 query: String,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<Void>> {
-                val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
-                val count = AndroidAutoLibraryBrowser.search(query, tracks).size
-                session.notifySearchResultChanged(browser, query, count, params)
-                return Futures.immediateFuture(LibraryResult.ofVoid(params))
+                val future = SettableFuture.create<LibraryResult<Void>>()
+                serviceScope.launch(Dispatchers.IO) {
+                    val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                    val results = AndroidAutoLibraryBrowser.searchHybrid(applicationContext, query, tracks)
+                    autoSearchCache[query.trim().lowercase()] = results
+                    session.notifySearchResultChanged(browser, query, results.size, params)
+                    future.set(LibraryResult.ofVoid(params))
+                }
+                return future
             }
 
             override fun onGetSearchResult(
@@ -444,14 +501,78 @@ class MusicPlaybackService : MediaLibraryService() {
                 pageSize: Int,
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                val cached = autoSearchCache[query.trim().lowercase()]
+                if (cached != null) {
+                    val safePage = page.coerceAtLeast(0)
+                    val safeSize = pageSize.coerceIn(1, 50)
+                    val from = (safePage * safeSize).coerceAtMost(cached.size)
+                    val to = (from + safeSize).coerceAtMost(cached.size)
+                    return Futures.immediateFuture(
+                        LibraryResult.ofItemList(ImmutableList.copyOf(cached.subList(from, to)), params)
+                    )
+                }
+                val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+                serviceScope.launch(Dispatchers.IO) {
+                    val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                    val results = AndroidAutoLibraryBrowser.searchHybrid(applicationContext, query, tracks)
+                    autoSearchCache[query.trim().lowercase()] = results
+                    val safePage = page.coerceAtLeast(0)
+                    val safeSize = pageSize.coerceIn(1, 50)
+                    val from = (safePage * safeSize).coerceAtMost(results.size)
+                    val to = (from + safeSize).coerceAtMost(results.size)
+                    future.set(LibraryResult.ofItemList(ImmutableList.copyOf(results.subList(from, to)), params))
+                }
+                return future
+            }
+
+            override fun onSetMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>,
+                startIndex: Int,
+                startPositionMs: Long
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val first = mediaItems.firstOrNull()
+                val voiceQuery = first?.requestMetadata?.searchQuery?.trim().orEmpty()
+                if (voiceQuery.isNotBlank()) {
+                    // Hands-free Google Assistant voice playback ("Hey Google, play X on Music Gallery")
+                    val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+                    serviceScope.launch(Dispatchers.IO) {
+                        val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                        val hits = AndroidAutoLibraryBrowser.searchHybrid(applicationContext, voiceQuery, tracks)
+                        val finalQueue = hits.ifEmpty {
+                            tracks.shuffled().take(40).map { with(AndroidAutoLibraryBrowser) { it.toPlayableMediaItem() } }
+                        }
+                        future.set(MediaSession.MediaItemsWithStartPosition(finalQueue, 0, 0L))
+                    }
+                    return future
+                }
+
+                val isAutoActionOrContext = mediaItems.size == 1 && first != null && (
+                    first.mediaId.startsWith("mg_auto_action:") ||
+                        first.mediaMetadata.extras?.containsKey(AndroidAutoLibraryBrowser.EXTRA_QUEUE_CONTEXT) == true ||
+                        first.localConfiguration?.uri == null ||
+                        first.localConfiguration?.uri == Uri.EMPTY
+                    )
+
+                if (isAutoActionOrContext) {
+                    val (tracks, favs, playlists) = AndroidAutoLibraryBrowser.loadSnapshot(applicationContext, database)
+                    val (queue, resolvedStartIdx, enableShuffle) = AndroidAutoLibraryBrowser.buildContextQueue(
+                        mediaItems, tracks, favs, playlists
+                    )
+                    if (enableShuffle) {
+                        mainHandler.post { mediaSession.player.shuffleModeEnabled = true }
+                    }
+                    return Futures.immediateFuture(
+                        MediaSession.MediaItemsWithStartPosition(queue, resolvedStartIdx, 0L)
+                    )
+                }
+
                 val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
-                val results = AndroidAutoLibraryBrowser.search(query, tracks)
-                val safePage = page.coerceAtLeast(0)
-                val safeSize = pageSize.coerceIn(1, 50)
-                val from = (safePage * safeSize).coerceAtMost(results.size)
-                val to = (from + safeSize).coerceAtMost(results.size)
+                val resolved = AndroidAutoLibraryBrowser.resolvePlayableItems(mediaItems, tracks)
+                val safeIdx = if (startIndex in resolved.indices) startIndex else 0
                 return Futures.immediateFuture(
-                    LibraryResult.ofItemList(ImmutableList.copyOf(results.subList(from, to)), params)
+                    MediaSession.MediaItemsWithStartPosition(resolved, safeIdx, startPositionMs.coerceAtLeast(0L))
                 )
             }
 
@@ -460,6 +581,16 @@ class MusicPlaybackService : MediaLibraryService() {
                 controller: MediaSession.ControllerInfo,
                 mediaItems: MutableList<MediaItem>
             ): ListenableFuture<MutableList<MediaItem>> {
+                val firstQuery = mediaItems.firstOrNull()?.requestMetadata?.searchQuery?.trim().orEmpty()
+                if (firstQuery.isNotBlank()) {
+                    val future = SettableFuture.create<MutableList<MediaItem>>()
+                    serviceScope.launch(Dispatchers.IO) {
+                        val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
+                        val hits = AndroidAutoLibraryBrowser.searchHybrid(applicationContext, firstQuery, tracks)
+                        future.set(hits.toMutableList())
+                    }
+                    return future
+                }
                 val tracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
                 val resolved = AndroidAutoLibraryBrowser.resolvePlayableItems(mediaItems, tracks).toMutableList()
                 return Futures.immediateFuture(resolved)
@@ -524,8 +655,13 @@ class MusicPlaybackService : MediaLibraryService() {
         }
 
         val sessionPlayer = DualSpaceForwardingPlayer(player)
+        val sessionExtras = Bundle().apply {
+            putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
+            putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+        }
         mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, callback)
             .setSessionActivity(sessionActivity)
+            .setExtras(sessionExtras)
             .setBitmapLoader(ScopedArtworkBitmapLoader(executor))
             .build()
 
@@ -542,6 +678,9 @@ class MusicPlaybackService : MediaLibraryService() {
                             dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                             dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                             dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                            dev.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                            dev.type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+                            dev.type == AudioDeviceInfo.TYPE_AUX_LINE ||
                             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                                 dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
                         )
@@ -610,7 +749,24 @@ class MusicPlaybackService : MediaLibraryService() {
             .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
             .build()
 
-        return ImmutableList.of(favButton, repeatButton)
+        val shuffleOn = player.shuffleModeEnabled
+        val shuffleButton = CommandButton.Builder(
+            if (shuffleOn) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+        )
+            .setDisplayName(if (shuffleOn) "Shuffle On" else "Shuffle Off")
+            .setCustomIconResId(if (shuffleOn) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle_off)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setSessionCommand(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .build()
+
+        val radioButton = CommandButton.Builder(CommandButton.ICON_RADIO)
+            .setDisplayName("Drive Radio")
+            .setCustomIconResId(R.drawable.ic_notif_radio)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setSessionCommand(SessionCommand(CMD_START_DRIVE_RADIO, Bundle.EMPTY))
+            .build()
+
+        return ImmutableList.of(favButton, shuffleButton, repeatButton, radioButton)
     }
 
     private fun refreshCustomLayout() {
@@ -1033,7 +1189,9 @@ class MusicPlaybackService : MediaLibraryService() {
         const val ACTION_DISMISS_LOCK_SCREEN_PLAYER = "com.prathyushin.musicgallery.DISMISS_LOCK_SCREEN_PLAYER"
 
         const val CMD_TOGGLE_FAVORITE = "com.prathyushin.musicgallery.CMD_TOGGLE_FAVORITE"
+        const val CMD_TOGGLE_SHUFFLE = "com.prathyushin.musicgallery.CMD_TOGGLE_SHUFFLE"
         const val CMD_CYCLE_REPEAT = "com.prathyushin.musicgallery.CMD_CYCLE_REPEAT"
+        const val CMD_START_DRIVE_RADIO = "com.prathyushin.musicgallery.CMD_START_DRIVE_RADIO"
         const val CMD_SET_EQ_ENABLED = "com.prathyushin.musicgallery.CMD_SET_EQ_ENABLED"
         const val CMD_SET_EQ_BAND = "com.prathyushin.musicgallery.CMD_SET_EQ_BAND"
         const val CMD_SET_EQ_PRESET = "com.prathyushin.musicgallery.CMD_SET_EQ_PRESET"
