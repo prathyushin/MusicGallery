@@ -1,0 +1,137 @@
+name: MusicGallery Unified Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v6.0.0)"
+        required: true
+        default: "v6.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  android-phone-and-tv:
+    name: Android (Phone + Android TV Universal APK & AAB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Build Universal Release APK & AAB (Phone + Android TV)
+        run: |
+          gradle --no-daemon :app:assembleRelease :app:bundleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/MusicGallery-android-phone-tv-universal.apk
+          cp app/build/outputs/bundle/release/*.aab dist/MusicGallery-android-phone-tv-universal.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: dist/*
+
+  windows-desktop:
+    name: Windows (x64 MSI & EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Package Windows MSI & EXE (requires :desktop module)
+        shell: pwsh
+        run: |
+          gradle --no-daemon :desktop:packageMsi :desktop:packageExe
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item desktop/build/compose/binaries/main/msi/*.msi dist/MusicGallery-windows-x64.msi
+          Copy-Item desktop/build/compose/binaries/main/exe/*.exe dist/MusicGallery-windows-x64-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*
+
+  linux-ubuntu-mint-deb:
+    name: Linux (Ubuntu & Linux Mint .deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Package Ubuntu / Linux Mint .deb (requires :desktop module)
+        run: |
+          sudo apt-get update && sudo apt-get install -y fakeroot binutils
+          gradle --no-daemon :desktop:packageDeb
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/deb/*.deb dist/MusicGallery-ubuntu-mint-amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-deb
+          path: dist/*
+
+  linux-fedora-rpm:
+    name: Linux (Fedora .rpm)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    steps:
+      - name: Install build tools & JDK 17
+        run: dnf install -y git java-17-openjdk-devel rpm-build unzip which
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Package Fedora .rpm (requires :desktop module)
+        run: |
+          gradle --no-daemon :desktop:packageRpm
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/rpm/*.rpm dist/MusicGallery-fedora-x86_64.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-rpm
+          path: dist/*
+
+  publish-unified-release:
+    name: Publish Single Unified GitHub Release
+    needs:
+      - android-phone-and-tv
+      - windows-desktop
+      - linux-ubuntu-mint-deb
+      - linux-fedora-rpm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+      - name: Create or update unified GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Music Gallery $TAG — Android, Android TV, Windows & Linux" \
+              --notes "Unified release of Music Gallery for Android Phones, Android TV, Windows (.msi/.exe), Ubuntu & Linux Mint (.deb), and Fedora (.rpm)."
+          fi
+          gh release upload "$TAG" release-assets/* --clobber
