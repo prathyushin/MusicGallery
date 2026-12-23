@@ -17,6 +17,11 @@ import com.prathyushin.musicgallery.data.MusicGalleryDatabase
 import com.prathyushin.musicgallery.data.NetworkAudioStore
 import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.ServerProtocol
+import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.model.PodcastEpisode
+import com.prathyushin.musicgallery.podcast.PodcastCategory
+import com.prathyushin.musicgallery.podcast.PodcastDirectoryService
+import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
 import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.Playlist
@@ -58,6 +63,7 @@ object AndroidAutoLibraryBrowser {
     // Streaming sub-nodes
     const val NODE_STREAM_TRENDING = "mg_auto_stream_trending"
     const val NODE_STREAM_RADIO = "mg_auto_stream_radio"
+    const val NODE_STREAM_PODCASTS = "mg_auto_stream_podcasts"
     const val NODE_STREAM_SERVER = "mg_auto_stream_server"
     const val NODE_STREAM_PLUGINS = "mg_auto_stream_plugins"
 
@@ -65,6 +71,7 @@ object AndroidAutoLibraryBrowser {
     const val PREFIX_ALBUM = "mg_auto_album:"
     const val PREFIX_PLAYLIST = "mg_auto_playlist:"
     const val PREFIX_ARTIST = "mg_auto_artist:"
+    const val PREFIX_PODCAST_SHOW = "mg_auto_podshow:"
 
     // One-tap playable car actions
     const val ACTION_SHUFFLE_ALL = "mg_auto_action:shuffle_all"
@@ -79,6 +86,7 @@ object AndroidAutoLibraryBrowser {
     // In-memory cache of resolved streaming items so car taps & voice search play immediately
     private val cachedStreamQueues = ConcurrentHashMap<String, List<Track>>()
     private val cachedStreamTracksById = ConcurrentHashMap<String, Track>()
+    private val cachedPodcastEpisodesById = ConcurrentHashMap<String, MediaItem>()
 
     fun rootItem(isRecent: Boolean = false): MediaItem {
         val extras = Bundle().apply {
@@ -110,6 +118,8 @@ object AndroidAutoLibraryBrowser {
     fun isAsyncStreamingNode(parentId: String): Boolean =
         parentId == NODE_STREAM_TRENDING ||
             parentId == NODE_STREAM_RADIO ||
+            parentId == NODE_STREAM_PODCASTS ||
+            parentId.startsWith(PREFIX_PODCAST_SHOW) ||
             parentId == NODE_STREAM_SERVER ||
             parentId == NODE_STREAM_PLUGINS
 
@@ -200,6 +210,15 @@ object AndroidAutoLibraryBrowser {
                 )
                 add(
                     browsableFolder(
+                        id = NODE_STREAM_PODCASTS,
+                        title = "Podcasts",
+                        subtitle = "Subscribed shows & episodes (-15s/+30s)",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS,
+                        groupTitle = "Streaming World"
+                    )
+                )
+                add(
+                    browsableFolder(
                         id = NODE_STREAM_SERVER,
                         title = "My Server",
                         subtitle = "OpenSubsonic / Navidrome / Jellyfin",
@@ -262,6 +281,12 @@ object AndroidAutoLibraryBrowser {
                     title = "Live Radio",
                     subtitle = "High-bitrate music stations",
                     mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS
+                ),
+                browsableFolder(
+                    id = NODE_STREAM_PODCASTS,
+                    title = "Podcasts",
+                    subtitle = "Subscribed RSS shows & top podcasts",
+                    mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS
                 ),
                 browsableFolder(
                     id = NODE_STREAM_SERVER,
@@ -390,6 +415,42 @@ object AndroidAutoLibraryBrowser {
                         .getOrDefault(emptyList())
                         .map { RadioBrowserClient.toTrack(it) }
                 }
+                NODE_STREAM_PODCASTS -> {
+                    val savedFeeds = runCatching { SessionStore(context).getSavedPodcastFeeds() }.getOrDefault(emptyList())
+                    val showItems = mutableListOf<MediaItem>()
+                    if (savedFeeds.isNotEmpty()) {
+                        savedFeeds.take(12).forEach { feedUrl ->
+                            val feed = PodcastFeedRepository().load(feedUrl).getOrNull()
+                            if (feed != null) {
+                                showItems += browsableFolder(
+                                    id = "$PREFIX_PODCAST_SHOW$feedUrl",
+                                    title = feed.show.title,
+                                    subtitle = "${feed.episodes.size} episodes · ${feed.show.author}",
+                                    mediaType = MediaMetadata.MEDIA_TYPE_PODCAST,
+                                    artworkUri = feed.show.artworkUrl
+                                )
+                            }
+                        }
+                    }
+                    if (showItems.isEmpty()) {
+                        val topShows = runCatching {
+                            PodcastDirectoryService.browseCategory(PodcastCategory.TRENDING, limit = 16)
+                        }.getOrDefault(emptyList())
+                        topShows.forEach { item ->
+                            val feedUrl = item.feedUrl.orEmpty()
+                            if (feedUrl.isNotBlank()) {
+                                showItems += browsableFolder(
+                                    id = "$PREFIX_PODCAST_SHOW$feedUrl",
+                                    title = item.title,
+                                    subtitle = item.author.ifBlank { item.genre },
+                                    mediaType = MediaMetadata.MEDIA_TYPE_PODCAST,
+                                    artworkUri = item.artworkUrl
+                                )
+                            }
+                        }
+                    }
+                    return@withContext showItems
+                }
                 NODE_STREAM_SERVER -> {
                     val cfg = NetworkAudioStore(context).loadServerConfig()
                     if (!cfg.isConfigured) {
@@ -406,7 +467,22 @@ object AndroidAutoLibraryBrowser {
                         .flatMap { it.browse(context, "featured", 15).getOrNull().orEmpty() }
                         .distinctBy { it.resolvedStableKey() }
                 }
-                else -> emptyList()
+                else -> if (parentId.startsWith(PREFIX_PODCAST_SHOW)) {
+                    val feedUrl = parentId.removePrefix(PREFIX_PODCAST_SHOW)
+                    val feed = PodcastFeedRepository().load(feedUrl).getOrNull() ?: return@withContext emptyList()
+                    val epItems = feed.episodes.take(25).mapNotNull { ep ->
+                        val url = ep.audioUrl?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        ep.toPlayablePodcastMediaItem(
+                            showTitle = feed.show.title,
+                            audioUrl = url,
+                            fallbackArtwork = feed.show.artworkUrl,
+                            contextTag = parentId
+                        ).also { cachedPodcastEpisodesById[it.mediaId] = it }
+                    }
+                    return@withContext epItems
+                } else {
+                    emptyList()
+                }
             }
 
             if (tracks.isNotEmpty()) {
@@ -426,6 +502,8 @@ object AndroidAutoLibraryBrowser {
         if (mediaId == RECENT_ROOT_ID) return rootItem(true)
         val topLevel = getChildren(ROOT_ID, tracks, favoriteIds, playlists).firstOrNull { it.mediaId == mediaId }
         if (topLevel != null) return topLevel
+        val cachedPod = cachedPodcastEpisodesById[mediaId]
+        if (cachedPod != null) return cachedPod
         val cachedStream = cachedStreamTracksById[mediaId]
         if (cachedStream != null) return cachedStream.toPlayableMediaItem()
         val trackId = mediaId.toLongOrNull()
@@ -585,7 +663,8 @@ object AndroidAutoLibraryBrowser {
             if (item.localConfiguration?.uri != null && item.localConfiguration?.uri != Uri.EMPTY) {
                 item
             } else {
-                byId[item.mediaId]?.toPlayableMediaItem()
+                cachedPodcastEpisodesById[item.mediaId]
+                    ?: byId[item.mediaId]?.toPlayableMediaItem()
                     ?: cachedStreamTracksById[item.mediaId]?.toPlayableMediaItem()
                     ?: item
             }
@@ -780,6 +859,33 @@ object AndroidAutoLibraryBrowser {
                     .setExtras(extras)
                     .build()
             )
+            .build()
+    }
+
+    internal fun PodcastEpisode.toPlayablePodcastMediaItem(
+        showTitle: String,
+        audioUrl: String,
+        fallbackArtwork: String? = null,
+        contextTag: String? = null
+    ): MediaItem {
+        val extras = Bundle().apply {
+            if (!contextTag.isNullOrBlank()) putString(EXTRA_QUEUE_CONTEXT, contextTag)
+        }
+        val art = artworkUrl?.takeIf { it.isNotBlank() } ?: fallbackArtwork
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(showTitle)
+            .setAlbumTitle(showTitle)
+            .setArtworkUri(art?.let { runCatching { Uri.parse(it) }.getOrNull() })
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+            .setExtras(extras)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId("episode:$id")
+            .setUri(audioUrl)
+            .setMediaMetadata(metadata)
             .build()
     }
 }

@@ -154,4 +154,39 @@ class AndroidAutoLibraryTest {
         assertNotNull(resolved.first().localConfiguration?.uri)
         assertEquals("Dawn Dew", resolved.first().mediaMetadata.title.toString())
     }
+
+    @Test
+    fun homeAndStreamingExposePodcastsWithEpisodeControlPrefix() {
+        val homeChildren = AndroidAutoLibraryBrowser.getChildren(
+            parentId = AndroidAutoLibraryBrowser.NODE_HOME,
+            tracks = sampleTracks,
+            favoriteIds = setOf(2L),
+            playlists = samplePlaylists
+        )
+        assertTrue(homeChildren.any { it.mediaId == AndroidAutoLibraryBrowser.NODE_STREAM_PODCASTS })
+
+        val streamingChildren = AndroidAutoLibraryBrowser.getChildren(
+            parentId = AndroidAutoLibraryBrowser.NODE_STREAMING,
+            tracks = sampleTracks,
+            favoriteIds = setOf(2L),
+            playlists = samplePlaylists
+        )
+        assertTrue(streamingChildren.any { it.mediaId == AndroidAutoLibraryBrowser.NODE_STREAM_PODCASTS })
+        assertTrue(streamingChildren.any { it.mediaId == AndroidAutoLibraryBrowser.NODE_STREAM_RADIO })
+
+        assertTrue(AndroidAutoLibraryBrowser.isAsyncStreamingNode(AndroidAutoLibraryBrowser.NODE_STREAM_PODCASTS))
+        assertTrue(AndroidAutoLibraryBrowser.isAsyncStreamingNode("${AndroidAutoLibraryBrowser.PREFIX_PODCAST_SHOW}https://example.com/feed.xml"))
+
+        val ep = com.prathyushin.musicgallery.model.PodcastEpisode(
+            id = "ep42",
+            showId = "show1",
+            title = "Sound Design Deep Dive",
+            audioUrl = "https://example.com/ep42.mp3"
+        )
+        val item = with(AndroidAutoLibraryBrowser) {
+            ep.toPlayablePodcastMediaItem(showTitle = "Audio Craft", audioUrl = "https://example.com/ep42.mp3")
+        }
+        assertEquals("episode:ep42", item.mediaId)
+        assertTrue(item.mediaMetadata.isPlayable == true)
+    }
 }
