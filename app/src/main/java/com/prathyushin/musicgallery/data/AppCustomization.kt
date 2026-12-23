@@ -127,5 +127,6 @@ data class AppCustomization(
     val glassShaderPreset: GlassShaderPreset = GlassShaderPreset.AURORA_SILK,
     val glassIntensity: Float = 0.72f,
     val typographyConfig: TypographyConfig = TypographyConfig(),
-    val bottomNavConfig: BottomNavConfig = BottomNavConfig()
+    val bottomNavConfig: BottomNavConfig = BottomNavConfig(),
+    val elasticOverscrollEnabled: Boolean = true
 )

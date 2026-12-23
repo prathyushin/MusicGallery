@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -214,8 +215,10 @@ fun HomeScreen(
         val listenNowRecents = remember(recentlyPlayed, recentlyAdded, tracks) {
             (recentlyPlayed + recentlyAdded + tracks).distinctBy { it.id }.take(10)
         }
+        val studioListState = rememberLazyListState()
         LazyColumn(
-            modifier = modifier.fillMaxSize().elasticOverscroll().padding(horizontal = 20.dp),
+            state = studioListState,
+            modifier = modifier.fillMaxSize().elasticOverscroll(studioListState).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
         ) {
@@ -369,8 +372,10 @@ fun HomeScreen(
         return
     }
 
+    val homeListState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().elasticOverscroll().padding(horizontal = 20.dp),
+        state = homeListState,
+        modifier = modifier.fillMaxSize().elasticOverscroll(homeListState).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {

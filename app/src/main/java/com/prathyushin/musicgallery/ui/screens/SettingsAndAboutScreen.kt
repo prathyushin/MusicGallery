@@ -137,7 +137,6 @@ import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.RadioEngineMode
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.LiquidColors
-import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
@@ -401,7 +400,6 @@ private fun SettingsHomeList(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .elasticOverscroll()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
@@ -883,6 +881,23 @@ private fun AppearanceSettingsPage(
                 ToggleRow("Recently Added", customization.showRecentlyAdded) {
                     onUpdateCustomization(customization.copy(showRecentlyAdded = it))
                 }
+            }
+        }
+
+        item {
+            SettingsGroupCard("Scrolling & Motion", accentColor) {
+                ToggleRow(
+                    label = "Rubber-Band Scroll Bounce",
+                    checked = customization.elasticOverscrollEnabled,
+                    onCheckedChange = {
+                        onUpdateCustomization(customization.copy(elasticOverscrollEnabled = it))
+                    }
+                )
+                Text(
+                    text = "Apple-style elastic bounce at the top and bottom of long scrollable music lists. Automatically stays still on short lists that fit on one screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
             }
         }
     }

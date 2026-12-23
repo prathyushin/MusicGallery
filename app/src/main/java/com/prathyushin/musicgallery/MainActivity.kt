@@ -156,6 +156,7 @@ import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.LocalGlassIntensity
+import com.prathyushin.musicgallery.ui.motion.LocalElasticOverscrollEnabled
 import com.prathyushin.musicgallery.ui.components.ThemeSpreadTransitionOverlay
 import com.prathyushin.musicgallery.ui.components.LiquidBottomNav
 import com.prathyushin.musicgallery.ui.components.destinationsForMode
@@ -1175,7 +1176,10 @@ fun MusicGalleryApp(
 
     val isTelevision = rememberIsTelevision()
     MusicGalleryTheme(isLightMode = customization.isLightMode, typographyConfig = customization.typographyConfig) {
-        CompositionLocalProvider(LocalGlassIntensity provides customization.glassIntensity) {
+        CompositionLocalProvider(
+            LocalGlassIntensity provides customization.glassIntensity,
+            LocalElasticOverscrollEnabled provides customization.elasticOverscrollEnabled
+        ) {
         if (isTelevision) {
             val favoriteTracks = remember(tracks, favorites) { tracks.filter { it.id in favorites } }
             TvAppScaffold(

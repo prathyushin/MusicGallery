@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.core.content.ContextCompat
-import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.data.CommercialRemotesStore
 import com.prathyushin.musicgallery.data.ListenBrainzOfficialClient
 import com.prathyushin.musicgallery.data.OfficialOAuthStore
@@ -150,7 +149,6 @@ fun CommercialRemotesSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .background(LiquidColors.Background)
-            .elasticOverscroll()
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),

@@ -6,6 +6,7 @@ import com.prathyushin.musicgallery.ui.motion.MotionCraft
 import com.prathyushin.musicgallery.ui.motion.SmoothSignalFilter
 import com.prathyushin.musicgallery.ui.motion.concentricInnerRadius
 import com.prathyushin.musicgallery.ui.motion.rubberBandOffset
+import com.prathyushin.musicgallery.ui.motion.shouldEnableElasticOverscroll
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,5 +77,16 @@ class MotionCraftTest {
             rubberBandOffset(-200f, maxPull),
             0.001f
         )
+    }
+
+    @Test
+    fun elasticOverscroll_staysStillWhenListFitsOnScreenAndActivatesWhenScrollable() {
+        // Short list (e.g., 2 songs) fits on screen: neither direction scrollable -> no bounce
+        assertFalse(shouldEnableElasticOverscroll(canScrollForward = false, canScrollBackward = false))
+
+        // Long list (e.g., 1,000 songs) at top, middle, or bottom -> bounce active
+        assertTrue(shouldEnableElasticOverscroll(canScrollForward = true, canScrollBackward = false))
+        assertTrue(shouldEnableElasticOverscroll(canScrollForward = false, canScrollBackward = true))
+        assertTrue(shouldEnableElasticOverscroll(canScrollForward = true, canScrollBackward = true))
     }
 }

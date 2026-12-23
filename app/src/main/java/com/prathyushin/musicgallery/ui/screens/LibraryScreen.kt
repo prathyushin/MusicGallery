@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -182,8 +183,10 @@ fun LibraryScreen(
                 if (tracks.isEmpty()) {
                     EmptyLibraryState()
                 } else {
+                    val songsListState = rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier.elasticOverscroll(),
+                        state = songsListState,
+                        modifier = Modifier.elasticOverscroll(songsListState),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -212,8 +215,10 @@ fun LibraryScreen(
                 if (albums.isEmpty()) {
                     EmptyLibraryState("No albums found", "Local albums will appear here after scanning.")
                 } else {
+                    val albumsListState = rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier.elasticOverscroll(),
+                        state = albumsListState,
+                        modifier = Modifier.elasticOverscroll(albumsListState),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -253,8 +258,10 @@ fun LibraryScreen(
                 if (artists.isEmpty()) {
                     EmptyLibraryState("No artists found", "Artists from your device library will appear here.")
                 } else {
+                    val artistsListState = rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier.elasticOverscroll(),
+                        state = artistsListState,
+                        modifier = Modifier.elasticOverscroll(artistsListState),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -297,8 +304,10 @@ fun LibraryScreen(
                 if (folders.isEmpty()) {
                     EmptyLibraryState("No music folders found", "Folders containing local audio files will appear here.")
                 } else {
+                    val foldersListState = rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier.elasticOverscroll(),
+                        state = foldersListState,
+                        modifier = Modifier.elasticOverscroll(foldersListState),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
@@ -355,8 +364,10 @@ fun LibraryScreen(
             LibraryTab.PLAYLISTS -> {
                 val tracksById = remember(tracks) { tracks.associateBy { it.id } }
                 val actionBg = if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.055f)
+                val playlistsListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.elasticOverscroll(),
+                    state = playlistsListState,
+                    modifier = Modifier.elasticOverscroll(playlistsListState),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {

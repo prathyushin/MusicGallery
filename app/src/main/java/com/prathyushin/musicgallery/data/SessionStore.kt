@@ -91,6 +91,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_BOTTOM_NAV_ICON_ONLY, c.bottomNavConfig.iconOnly)
             .putBoolean(KEY_BOTTOM_NAV_CUSTOMIZED, c.bottomNavConfig.isCustomized)
             .putString(KEY_BOTTOM_NAV_STYLE, c.bottomNavConfig.navStyle.name)
+            .putBoolean(KEY_ELASTIC_OVERSCROLL, c.elasticOverscrollEnabled)
             .apply()
     }
 
@@ -154,7 +155,8 @@ class SessionStore(context: Context) {
                         prefs.getString(KEY_BOTTOM_NAV_STYLE, LiquidNavStyle.GLASS_LENS.name)!!
                     )
                 }.getOrDefault(LiquidNavStyle.GLASS_LENS)
-            )
+            ),
+            elasticOverscrollEnabled = prefs.getBoolean(KEY_ELASTIC_OVERSCROLL, true)
         )
     }
 
@@ -513,6 +515,7 @@ class SessionStore(context: Context) {
         private const val KEY_EXPERIENCE_MODE = "cust_experience_mode"
         private const val KEY_GLASS_SHADER_PRESET = "custom_glass_shader_preset"
         private const val KEY_GLASS_INTENSITY = "custom_glass_intensity"
+        private const val KEY_ELASTIC_OVERSCROLL = "custom_elastic_overscroll"
         private const val KEY_TYPO_FAMILY = "cust_typo_family"
         private const val KEY_TYPO_EDITORIAL_SERIF = "cust_typo_editorial_serif"
         private const val KEY_TYPO_DISPLAY_WEIGHT = "cust_typo_display_weight"

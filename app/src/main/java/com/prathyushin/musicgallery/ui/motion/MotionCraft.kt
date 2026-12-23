@@ -23,7 +23,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -236,26 +238,63 @@ fun rubberBandOffset(
 }
 
 /**
+ * Global toggle for Apple-style rubber-band overscroll, driven by Settings → Appearance & Player.
+ */
+val LocalElasticOverscrollEnabled = compositionLocalOf { true }
+
+/**
+ * Pure check for whether a scrollable list actually overflows the viewport.
+ * Short lists (e.g., 2 songs that fit on screen without scrolling) stay completely still
+ * instead of bouncing unnecessarily.
+ */
+fun shouldEnableElasticOverscroll(
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean
+): Boolean = canScrollForward || canScrollBackward
+
+/**
+ * Convenience overload for [LazyListState]: automatically activates rubber-band bounce
+ * ONLY when the list actually overflows the screen (e.g., scrolling a long song library),
+ * and stays completely still on short lists that fit on one screen.
+ */
+fun Modifier.elasticOverscroll(
+    listState: LazyListState,
+    maxPull: Dp = 72.dp,
+    enabled: Boolean = true
+): Modifier = elasticOverscroll(
+    maxPull = maxPull,
+    enabled = enabled,
+    canScroll = {
+        shouldEnableElasticOverscroll(
+            canScrollForward = listState.canScrollForward,
+            canScrollBackward = listState.canScrollBackward
+        )
+    }
+)
+
+/**
  * GPU-only Apple-style elastic overscroll bounce ("rubber-banding") for scrollable lists.
  *
  * Intercepts leftover drag/fling past the top or bottom edge via [NestedScrollConnection],
  * translates the content smoothly with progressive rubber-band resistance on the render thread
- * (`graphicsLayer`), and springs back cleanly on release. Automatically disables itself when
- * the system Reduced Motion preference is active.
+ * (`graphicsLayer`), and springs back cleanly on release. Respects [LocalElasticOverscrollEnabled],
+ * [canScroll], and the system Reduced Motion preference.
  */
 fun Modifier.elasticOverscroll(
     maxPull: Dp = 72.dp,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    canScroll: () -> Boolean = { true }
 ): Modifier = composed {
     val reducedMotion = rememberReducedMotion()
-    if (!enabled || reducedMotion) return@composed this
+    val globallyEnabled = LocalElasticOverscrollEnabled.current
+    if (!enabled || !globallyEnabled || reducedMotion) return@composed this
 
     val scope = rememberCoroutineScope()
     val maxPullPx = with(LocalDensity.current) { maxPull.toPx() }
     val visualOffset = remember { Animatable(0f) }
     var rawOverscroll by remember { mutableFloatStateOf(0f) }
 
-    val connection = remember(maxPullPx) {
+    val connection = remember(maxPullPx, canScroll) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || rawOverscroll == 0f || available.y == 0f) {
@@ -285,7 +324,7 @@ fun Modifier.elasticOverscroll(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (source != NestedScrollSource.UserInput || available.y == 0f) {
+                if (source != NestedScrollSource.UserInput || available.y == 0f || !canScroll()) {
                     return Offset.Zero
                 }
                 rawOverscroll += available.y
@@ -319,7 +358,7 @@ fun Modifier.elasticOverscroll(
                     }
                     return Velocity(0f, available.y)
                 }
-                if (abs(available.y) > 250f) {
+                if (abs(available.y) > 250f && canScroll()) {
                     val bump = (available.y * 0.016f).coerceIn(-maxPullPx * 0.42f, maxPullPx * 0.42f)
                     scope.launch {
                         visualOffset.animateTo(
