@@ -579,7 +579,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     fun selectRecapMonth(year: Int, month: Int) {
         _selectedRecapMonth.value = year to month
         viewModelScope.launch(Dispatchers.IO) {
-            val byId = _tracks.value.associateBy { it.id }
+            val byId = sessionStore.loadSavedStreamTracks() + db.getStreamTrackHistory() + _tracks.value.associateBy { it.id }
             val (startMs, endMs) = RecapEngine.monthRangeMs(year, month)
             val events = db.getPlayEventsInRange(startMs, endMs)
             _monthlyRecap.value = RecapEngine.buildMonthlyRecap(year, month, events, byId)
@@ -587,7 +587,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun refreshUserData(scanned: List<Track>) {
-        val byId = db.getStreamTrackHistory() + scanned.associateBy { it.id }
+        val byId = sessionStore.loadSavedStreamTracks() + db.getStreamTrackHistory() + scanned.associateBy { it.id }
         _favorites.value = db.getFavoriteIds()
         _playlists.value = db.getPlaylists()
         _weeklyStats.value = db.getWeeklyStats(byId)

@@ -4,6 +4,7 @@ import com.prathyushin.musicgallery.data.InputSanitizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 data class PodcastDirectoryItem(
     val id: String,
@@ -33,6 +34,8 @@ enum class PodcastCategory(val label: String, val searchTerm: String) {
  * backed by a verified curated starter catalog so Podcast Studio is never empty.
  */
 object PodcastDirectoryService {
+    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+    private val searchCache = ConcurrentHashMap<String, Pair<Long, List<PodcastDirectoryItem>>>()
 
     val curatedStarterShows: List<PodcastDirectoryItem> = listOf(
         PodcastDirectoryItem(
@@ -117,6 +120,11 @@ object PodcastDirectoryService {
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext curatedStarterShows
+            val cacheKey = "${trimmed.lowercase()}|$limit"
+            val now = System.currentTimeMillis()
+            searchCache[cacheKey]?.let { (ts, cached) ->
+                if (now - ts < CACHE_TTL_MS && cached.isNotEmpty()) return@withContext cached
+            }
             runCatching {
                 val encoded = URLEncoder.encode(trimmed, "UTF-8")
                 val safeLimit = limit.coerceIn(1, 30)
@@ -124,8 +132,8 @@ object PodcastDirectoryService {
                 val conn = InputSanitizer.openSafePublicHttpsConnection(
                     rawUrl = url,
                     allowHttpStream = false,
-                    connectTimeoutMs = 10_000,
-                    readTimeoutMs = 12_000,
+                    connectTimeoutMs = 4_500,
+                    readTimeoutMs = 5_500,
                     headers = mapOf("User-Agent" to "MusicGallery/6.1")
                 )
                 try {
@@ -133,7 +141,9 @@ object PodcastDirectoryService {
                     val body = conn.inputStream.use { input ->
                         InputSanitizer.readBoundedUtf8(input, maxBytes = 2 * 1024 * 1024)
                     }
-                    parseItunesSearchResponse(body)
+                    parseItunesSearchResponse(body).also { parsed ->
+                        if (parsed.isNotEmpty()) searchCache[cacheKey] = now to parsed
+                    }
                 } finally {
                     conn.disconnect()
                 }

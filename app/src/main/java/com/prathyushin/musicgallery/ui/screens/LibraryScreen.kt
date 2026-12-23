@@ -101,6 +101,7 @@ fun LibraryScreen(
     onImportFolderAsPlaylist: (() -> Unit)? = null,
     onImportM3u8AsPlaylist: (() -> Unit)? = null,
     onSaveFolderAsPlaylist: ((FolderGroup) -> Unit)? = null,
+    savedStreamTracks: List<Track> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -362,7 +363,12 @@ fun LibraryScreen(
             }
 
             LibraryTab.PLAYLISTS -> {
-                val tracksById = remember(tracks) { tracks.associateBy { it.id } }
+                val tracksById = remember(tracks, savedStreamTracks) {
+                    tracks.associateBy { it.id } + savedStreamTracks.associateBy { it.id }
+                }
+                val resolvedFavoriteCount = remember(favorites, tracksById) {
+                    favorites.count { it in tracksById }
+                }
                 val actionBg = if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.055f)
                 val playlistsListState = rememberLazyListState()
                 LazyColumn(
@@ -464,7 +470,7 @@ fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${favorites.size} songs",
+                                        text = "$resolvedFavoriteCount songs",
                                         color = LiquidColors.TextSecondary,
                                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                                     )

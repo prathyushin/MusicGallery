@@ -1567,6 +1567,7 @@ fun MusicGalleryApp(
                                     )
 
                                     AppDestination.LIBRARY -> LibraryScreen(
+                                        savedStreamTracks = streamTracksById.values.toList(),
                                         tracks = tracks,
                                         albums = albums,
                                         artists = artists,

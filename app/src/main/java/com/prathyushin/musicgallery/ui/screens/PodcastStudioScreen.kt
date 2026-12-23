@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +107,10 @@ import com.prathyushin.musicgallery.podcast.PodcastFeed
 import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.formatDuration
+import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.sin
@@ -174,18 +179,23 @@ fun PodcastStudioScreen(
 
     var downloadedIds by remember { mutableStateOf(repository.getDownloadedEpisodeIds(context)) }
     var downloadingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var extraDownloadedEpisodes by remember { mutableStateOf<Map<String, Pair<PodcastEpisode, String>>>(emptyMap()) }
 
-    fun toggleDownload(episode: PodcastEpisode) {
+    fun toggleDownload(episode: PodcastEpisode, showTitleHint: String = "Podcast") {
         if (episode.id in downloadingIds) return
         if (episode.id in downloadedIds) {
             repository.deleteDownload(context, episode)
+            extraDownloadedEpisodes = extraDownloadedEpisodes - episode.id
             downloadedIds = repository.getDownloadedEpisodeIds(context)
         } else {
             downloadingIds = downloadingIds + episode.id
             scope.launch {
-                repository.downloadEpisode(context, episode)
+                val res = repository.downloadEpisode(context, episode)
                 downloadingIds = downloadingIds - episode.id
                 downloadedIds = repository.getDownloadedEpisodeIds(context)
+                if (res.isSuccess || episode.id in downloadedIds) {
+                    extraDownloadedEpisodes = extraDownloadedEpisodes + (episode.id to (episode to showTitleHint))
+                }
             }
         }
     }
@@ -216,9 +226,10 @@ fun PodcastStudioScreen(
             return@LaunchedEffect
         }
         loading = true
-        val loaded = mutableListOf<PodcastFeed>()
-        feedUrls.forEach { url ->
-            repository.load(url).onSuccess { loaded += it }
+        val loaded = coroutineScope {
+            feedUrls.map { url ->
+                async { repository.load(url).getOrNull() }
+            }.awaitAll().filterNotNull()
         }
         feeds = loaded
         loading = false
@@ -311,7 +322,7 @@ fun PodcastStudioScreen(
                 playbackSpeed = playbackSpeed,
                 isDownloaded = episode.id in downloadedIds,
                 isDownloading = episode.id in downloadingIds,
-                onToggleDownload = { toggleDownload(episode) },
+                onToggleDownload = { toggleDownload(episode, showTitle) },
                 onClose = { showPodcastPlayer = false },
                 onPlayPause = {
                     if (currentMediaId == "podcast:${episode.id}") {
@@ -342,7 +353,7 @@ fun PodcastStudioScreen(
                         feedUrls = sessionStore.getSavedPodcastFeeds()
                     }
                 },
-                onToggleDownload = ::toggleDownload,
+                onToggleDownload = { ep -> toggleDownload(ep, feed.show.title) },
                 onPlayEpisode = { episode ->
                     activeEpisode = episode to feed.show.title
                     val resumeAt = sessionStore.getEpisodeProgress(episode.id)
@@ -352,19 +363,26 @@ fun PodcastStudioScreen(
             )
         } else {
             // Edge-to-edge scrolling feed that flows visibly underneath both the floating Liquid Glass top bar and bottom dock
-            val continueEpisodes = remember(feeds) {
-                feeds.flatMap { feed -> feed.episodes.take(3).map { it to feed.show.title } }
+            val continueEpisodes = remember(feeds, positionMs) {
+                feeds
+                    .flatMap { feed -> feed.episodes.take(4).map { it to feed.show.title } }
+                    .sortedByDescending { (ep, _) -> sessionStore.getEpisodeProgress(ep.id) }
             }
-            val offlineEpisodes = remember(feeds, downloadedIds) {
-                feeds.flatMap { feed ->
+            val offlineEpisodes = remember(feeds, downloadedIds, extraDownloadedEpisodes) {
+                val fromFeeds = feeds.flatMap { feed ->
                     feed.episodes.filter { it.id in downloadedIds }.map { it to feed.show.title }
                 }
+                val fromExtras = extraDownloadedEpisodes.values.filter { (ep, _) -> ep.id in downloadedIds }
+                (fromFeeds + fromExtras).distinctBy { (ep, _) -> ep.id }
             }
             val bottomContentPad = if (activeEpisode != null) 186.dp else 118.dp
+            val podcastListState = rememberLazyListState()
 
             LazyColumn(
+                state = podcastListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .elasticOverscroll(podcastListState)
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(top = 116.dp, bottom = bottomContentPad)
