@@ -79,6 +79,10 @@ import com.prathyushin.musicgallery.ui.components.rememberCurrentHourOfDay
 
 private enum class HomeFilterChip(val label: String) {
     ALL("All"),
+    PODCASTS("Podcasts"),
+    ROMANCE("Romance"),
+    SAD("Sad"),
+    PARTY("Party"),
     RECENT("Recent"),
     FAVORITES("Favorites"),
     ALBUMS("Albums")
@@ -126,6 +130,7 @@ fun HomeScreen(
     onOpenMix: (String, String, List<Track>) -> Unit,
     listeningFocus: ListeningFocus = ListeningFocus.BOTH,
     onOpenExplore: () -> Unit = {},
+    onOpenPodcasts: (() -> Unit)? = null,
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -536,7 +541,13 @@ fun HomeScreen(
                                 .clip(CircleShape)
                                 .background(chipBg)
                                 .border(1.dp, chipBorder, CircleShape)
-                                .clickable { selectedFilter = chip }
+                                .clickable {
+                                    if (chip == HomeFilterChip.PODCASTS && onOpenPodcasts != null) {
+                                        onOpenPodcasts()
+                                    } else {
+                                        selectedFilter = chip
+                                    }
+                                }
                                 .padding(horizontal = 16.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -555,6 +566,71 @@ fun HomeScreen(
 
         if (tracks.isEmpty()) {
             item { EmptyLibraryState() }
+        } else if (selectedFilter == HomeFilterChip.ROMANCE ||
+            selectedFilter == HomeFilterChip.SAD ||
+            selectedFilter == HomeFilterChip.PARTY
+        ) {
+            val (moodEnum, moodKeywords, moodSubtitle) = when (selectedFilter) {
+                HomeFilterChip.ROMANCE -> Triple(
+                    MusicMood.CHILL,
+                    listOf("love", "romance", "romantic", "heart", "sweet", "ishq", "prem", "pyar", "soft", "acoustic", "soul"),
+                    "Warm, intimate & melodic picks"
+                )
+                HomeFilterChip.SAD -> Triple(
+                    MusicMood.MELANCHOLY,
+                    MusicMood.MELANCHOLY.keywords,
+                    "Reflective, soulful & late-night tracks"
+                )
+                else -> Triple(
+                    MusicMood.HAPPY,
+                    listOf("party", "dance", "club", "dj", "remix", "beat", "happy", "pop", "electro", "energy", "hype"),
+                    "Upbeat grooves & high-energy tracks"
+                )
+            }
+            val moodMatches = tracks.filter { t ->
+                val hay = "${t.title} ${t.artist} ${t.album}".lowercase()
+                moodKeywords.any { kw -> hay.contains(kw) }
+            }.ifEmpty { tracks.take(16) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader(selectedFilter.label, moodSubtitle)
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.18f))
+                            .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+                            .clickable { onSelectMood(moodEnum) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Start Radio",
+                            color = labelAccent,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+            items(moodMatches.take(24), key = { "filter-mood-${selectedFilter.name}-${it.id}" }) { track ->
+                TrackRow(
+                    track = track,
+                    isPlayingCurrent = track.id == currentTrackId,
+                    isFavorite = track.id in favorites,
+                    onClick = {
+                        val idx = moodMatches.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        onPlayTracks(moodMatches, idx)
+                    },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    onStartRadio = { onStartRadio(track) },
+                    onPlayNext = { onPlayNext(track) },
+                    onAddToQueue = { onAddToQueue(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onInspectTrack = { onInspectTrack(track) }
+                )
+            }
         } else if (selectedFilter == HomeFilterChip.RECENT) {
             val recentList = (recentlyPlayed + recentlyAdded).distinctBy { it.id }
             item {
@@ -662,6 +738,22 @@ fun HomeScreen(
                 }
             }
         } else {
+            // Compact 2x3 "Listen Again" artwork grid with 18dp soft corners and subtle palette glow
+            val listenAgainItems = (recentlyPlayed + mostPlayed + tracks).distinctBy { it.id }.take(6)
+            if (listenAgainItems.isNotEmpty()) {
+                item {
+                    SectionHeader("Listen Again", "Quick return to your rotation")
+                }
+                item {
+                    ListenAgainGrid(
+                        tracks = listenAgainItems,
+                        currentTrackId = currentTrackId,
+                        accentColor = accentColor,
+                        onPlay = { idx -> onPlayTracks(listenAgainItems, idx) }
+                    )
+                }
+            }
+
             // Featured editorial "Soundtrack of Today" hero card (inspired by 1000075091.jpg)
             if (featuredTrack != null) {
                 item {
@@ -1441,5 +1533,98 @@ internal fun formatWeatherWhisper(
         in 12..16 -> "Keeping the afternoon flowing?"
         in 17..20 -> "Unwinding for the evening?"
         else -> "Quiet night — ready for late-night tracks?"
+    }
+}
+
+
+@Composable
+private fun ListenAgainGrid(
+    tracks: List<Track>,
+    currentTrackId: Long?,
+    accentColor: Color,
+    onPlay: (Int) -> Unit
+) {
+    val rows = remember(tracks) { tracks.chunked(3) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        rows.forEachIndexed { rowIdx, rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowItems.forEachIndexed { colIdx, track ->
+                    val flatIndex = rowIdx * 3 + colIdx
+                    ListenAgainCard(
+                        track = track,
+                        isPlaying = track.id == currentTrackId,
+                        glowColor = accentColor.copy(alpha = 0.18f),
+                        onClick = { onPlay(flatIndex) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - rowItems.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListenAgainCard(
+    track: Track,
+    isPlaying: Boolean,
+    glowColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val isLight = LiquidColors.isLightMode
+    val surfaceColor = if (isLight) Color(0x140F172A) else Color.White.copy(alpha = 0.055f)
+    val borderColor = if (isPlaying) glowColor.copy(alpha = 0.75f) else LiquidColors.GlassBorder.copy(alpha = 0.65f)
+
+    Box(
+        modifier = modifier
+            .clip(cardShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(glowColor, surfaceColor)
+                )
+            )
+            .border(if (isPlaying) 1.25.dp else 0.75.dp, borderColor, cardShape)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                TrackArtwork(
+                    track = track,
+                    size = 96.dp,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = track.title,
+                color = LiquidColors.TextPrimary,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                color = LiquidColors.TextSecondary.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

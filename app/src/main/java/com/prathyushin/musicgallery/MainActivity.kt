@@ -21,6 +21,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -99,6 +101,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1539,6 +1542,7 @@ fun MusicGalleryApp(
                                         },
                                         listeningFocus = listeningFocus,
                                         onOpenExplore = { destination = AppDestination.DISCOVER },
+                                        onOpenPodcasts = { switchMode(true) },
                                         modifier = screenModifier
                                     )
 
@@ -1758,14 +1762,34 @@ fun MusicGalleryApp(
 
                         AnimatedVisibility(
                             visible = showPlayer && currentTrack != null,
-                            enter = fadeIn() + slideInVertically(
-                                initialOffsetY = { it },
-                                animationSpec = spring(stiffness = Spring.StiffnessLow)
-                            ),
-                            exit = fadeOut() + slideOutVertically(
-                                targetOffsetY = { it },
-                                animationSpec = spring(stiffness = Spring.StiffnessLow)
-                            )
+                            enter = scaleIn(
+                                initialScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + slideInVertically(
+                                initialOffsetY = { it / 5 },
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeIn(animationSpec = tween(220)),
+                            exit = scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + slideOutVertically(
+                                targetOffsetY = { it / 5 },
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeOut(animationSpec = tween(170))
                         ) {
                             currentTrack?.let { track ->
                                 val effectiveQueue = if (queueTracks.isNotEmpty()) queueTracks else listOf(track)

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -315,17 +316,34 @@ fun NowPlayingScreen(
             )
         }
         if (backdropBitmap != null) {
+            // Full-bleed atmospheric artwork wash that softly melts into the glass transport dock
             Image(
                 bitmap = backdropBitmap!!.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(110.dp)
+                    .blur(72.dp)
                     .graphicsLayer {
-                        alpha = 0.62f
-                        scaleX = 1.28f
-                        scaleY = 1.28f
+                        alpha = 0.68f
+                        scaleX = 1.22f
+                        scaleY = 1.22f
+                    }
+            )
+            // Soft upper full-bleed artwork header halo
+            Image(
+                bitmap = backdropBitmap!!.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.56f)
+                    .align(Alignment.TopCenter)
+                    .blur(18.dp)
+                    .graphicsLayer {
+                        alpha = 0.34f
+                        scaleX = 1.08f
+                        scaleY = 1.08f
                     }
             )
         } else {
@@ -334,22 +352,24 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            listOf(palette.primaryGlow.copy(alpha = 0.42f), LiquidColors.Background)
+                            listOf(palette.primaryGlow.copy(alpha = 0.46f), LiquidColors.Background)
                         )
                     )
             )
         }
 
+        // Palette-tinted soft vertical scrim melting into the dark glass dock
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.22f),
-                            0.45f to Color(0xFF0A0B10).copy(alpha = 0.52f),
-                            0.78f to Color(0xFF08090D).copy(alpha = 0.88f),
-                            1.0f to Color(0xFF06070A).copy(alpha = 0.98f)
+                            0.0f to Color.Black.copy(alpha = 0.26f),
+                            0.36f to palette.primaryGlow.copy(alpha = 0.16f),
+                            0.64f to Color(0xFF090B10).copy(alpha = 0.78f),
+                            0.84f to Color(0xFF07080C).copy(alpha = 0.94f),
+                            1.0f to Color(0xFF050609).copy(alpha = 0.99f)
                         )
                     )
                 )

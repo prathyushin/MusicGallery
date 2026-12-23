@@ -79,12 +79,12 @@ fun LiquidMiniPlayer(
     val context = LocalContext.current
     val typeTokens = LocalMusicGalleryType.current
     val minHeight by animateDpAsState(
-        targetValue = if (playing) 70.dp else 66.dp,
+        targetValue = if (playing) 64.dp else 60.dp,
         animationSpec = MotionCraft.Springs.smooth(),
         label = "miniPlayerHeight"
     )
     val smoothProgress = rememberSmoothFloat(progress.coerceIn(0f, 1f), label = "miniPlayerProgress")
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
     val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
     var backdropBitmap by remember(track.id, track.albumId, coverVersion) { mutableStateOf<Bitmap?>(null) }
 
@@ -161,11 +161,11 @@ fun LiquidMiniPlayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
-                .padding(start = 9.dp, end = 4.dp, top = 4.dp, bottom = 7.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            TrackArtwork(track = track, size = 44.dp, cornerRadius = 13.dp)
+            TrackArtwork(track = track, size = 42.dp, cornerRadius = 12.dp)
             AnimatedContent(
                 targetState = track.id to (track.title to track.artist),
                 transitionSpec = {
