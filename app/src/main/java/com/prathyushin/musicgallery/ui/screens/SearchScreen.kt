@@ -47,7 +47,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
+import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
 import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.data.LyricsSearchHit
@@ -67,8 +75,10 @@ private val SearchFlushOrange = Color(0xFFFF6D04)
 private enum class SearchScope(val label: String) {
     ALL("All"),
     LOCAL("Local"),
+    STREAMING("Streaming"),
+    SERVERS("My Server"),
+    PLUGINS("Plugins"),
     LIVE_RADIO("Live Radio"),
-    OPEN_MUSIC("Open Music"),
     AUDIOBOOKS("Audiobooks")
 }
 
@@ -98,6 +108,8 @@ fun SearchScreen(
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
     onPlayTrackAtTimestamp: ((Track, Long) -> Unit)? = null,
+    onPlayStreamTrack: ((Track) -> Unit)? = null,
+    onOpenStreamingHub: ((Int) -> Unit)? = null,
     onSearchTracks: ((String) -> List<Track>)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -107,6 +119,7 @@ fun SearchScreen(
     var lyricHits by remember { mutableStateOf<List<LyricsSearchHit>>(emptyList()) }
     var onlineRadioHits by remember { mutableStateOf<List<RadioStation>>(emptyList()) }
     var onlineOpenHits by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
+    var registryStreamHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var loadingOnline by remember { mutableStateOf(false) }
 
     val effectiveQuery = remember(query, selectedLang) {
@@ -129,24 +142,57 @@ fun SearchScreen(
         if (effectiveQuery.length < 2 || selectedScope == SearchScope.LOCAL) {
             onlineRadioHits = emptyList()
             onlineOpenHits = emptyList()
+            registryStreamHits = emptyList()
             loadingOnline = false
             return@LaunchedEffect
         }
         loadingOnline = true
-        delay(320L)
-        if (selectedScope == SearchScope.ALL || selectedScope == SearchScope.LIVE_RADIO) {
-            onlineRadioHits = RadioBrowserClient.searchStations(query = effectiveQuery, limit = 6)
-                .getOrDefault(emptyList())
-        } else {
-            onlineRadioHits = emptyList()
-        }
-        onlineOpenHits = when (selectedScope) {
-            SearchScope.ALL, SearchScope.OPEN_MUSIC -> OpenverseAudioClient.searchAudio(effectiveQuery, pageSize = 8)
-                .getOrDefault(emptyList())
-                .map { it.toLegalCatalogTrack() }
-            SearchScope.AUDIOBOOKS -> LibriVoxCatalogClient.searchAudiobooks(effectiveQuery, limit = 8)
-                .getOrDefault(emptyList())
-            else -> emptyList()
+        delay(280L)
+        PluginStore(context).syncEnabledPluginsToRegistry()
+        coroutineScope {
+            val radioDef = async {
+                if (selectedScope == SearchScope.ALL || selectedScope == SearchScope.LIVE_RADIO) {
+                    RadioBrowserClient.searchStations(query = effectiveQuery, limit = 6)
+                        .getOrDefault(emptyList())
+                } else emptyList()
+            }
+            val openDef = async {
+                when (selectedScope) {
+                    SearchScope.ALL, SearchScope.STREAMING -> FreeMusicMegaAggregator.fetchUnifiedPage(
+                        query = effectiveQuery,
+                        pageIndex = 1,
+                        limitPerSource = 6
+                    ).getOrDefault(emptyList())
+                    SearchScope.AUDIOBOOKS -> LibriVoxCatalogClient.searchAudiobooks(effectiveQuery, limit = 8)
+                        .getOrDefault(emptyList())
+                    else -> emptyList()
+                }
+            }
+            val registryDef = async {
+                when (selectedScope) {
+                    SearchScope.ALL, SearchScope.STREAMING -> {
+                        MusicSourceRegistry.allProviders()
+                            .filter { it.sourceId != "audius" }
+                            .flatMap { it.search(context, effectiveQuery, 5).getOrNull().orEmpty() }
+                            .distinctBy { it.resolvedStableKey() }
+                    }
+                    SearchScope.SERVERS -> {
+                        val sub = MusicSourceRegistry.get("opensubsonic")?.search(context, effectiveQuery, 12)?.getOrNull().orEmpty()
+                        val jf = MusicSourceRegistry.get("jellyfin")?.search(context, effectiveQuery, 12)?.getOrNull().orEmpty()
+                        (sub + jf).distinctBy { it.resolvedStableKey() }
+                    }
+                    SearchScope.PLUGINS -> {
+                        MusicSourceRegistry.allProviders()
+                            .filter { it.sourceId.startsWith("plugin:") }
+                            .flatMap { it.search(context, effectiveQuery, 10).getOrNull().orEmpty() }
+                            .distinctBy { it.resolvedStableKey() }
+                    }
+                    else -> emptyList()
+                }
+            }
+            onlineRadioHits = radioDef.await()
+            onlineOpenHits = openDef.await()
+            registryStreamHits = registryDef.await()
         }
         loadingOnline = false
     }
@@ -166,11 +212,35 @@ fun SearchScreen(
 
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(12.dp))
-        Text(
-            text = "Search",
-            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-            color = LiquidColors.TextPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary
+            )
+            if (onOpenStreamingHub != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(LiquidColors.Accent.copy(alpha = 0.18f))
+                        .clickable { onOpenStreamingHub(1) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Hub, "Streaming Sources", tint = LiquidColors.Accent, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Sources",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.Accent
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
@@ -186,7 +256,7 @@ fun SearchScreen(
                     }
                 }
             },
-            placeholder = { Text("Local songs, lyrics, live radio, open music…") }
+            placeholder = { Text("Local, Audius, Jamendo, Servers, SoundCloud, Plugins…") }
         )
         Spacer(Modifier.height(10.dp))
 
@@ -235,12 +305,12 @@ fun SearchScreen(
         when {
             effectiveQuery.isBlank() -> {
                 Text(
-                    text = "Instant Indic & multilingual search across ${tracks.size} local tracks, offline lyrics, live radio, and Openverse.",
+                    text = "Unified search across ${tracks.size} local tracks, offline lyrics, Audius, Internet Archive, OpenSubsonic, Jellyfin, SoundCloud HLS, live radio, and JS plugins.",
                     color = LiquidColors.TextSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && !loadingOnline -> {
+            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && registryStreamHits.isEmpty() && !loadingOnline -> {
                 Box(Modifier.fillMaxWidth().padding(vertical = 72.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.SearchOff, null, tint = LiquidColors.TextSecondary, modifier = Modifier.size(44.dp))
@@ -338,7 +408,7 @@ fun SearchScreen(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = LiquidColors.Accent)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Searching live radio & open catalogs…", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                Text("Searching streaming catalogs, servers & plugins…", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                             }
                         }
                     }
@@ -392,10 +462,67 @@ fun SearchScreen(
                         }
                     }
 
+                    if (registryStreamHits.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "CONNECTED SERVERS, SOUNDCLOUD & PLUGINS (${registryStreamHits.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.Accent,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(registryStreamHits, key = { "reg_${it.resolvedStableKey()}" }) { rTrack ->
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        if (onPlayStreamTrack != null) onPlayStreamTrack(rTrack)
+                                        else onPlayTracks(listOf(rTrack), 0)
+                                    },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!rTrack.artworkUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = rTrack.artworkUri,
+                                            contentDescription = rTrack.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Hub, null, tint = LiquidColors.Accent, modifier = Modifier.size(22.dp))
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = rTrack.title,
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${rTrack.artist} · ${rTrack.folderName.ifBlank { rTrack.album }}",
+                                            color = LiquidColors.TextSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(Icons.Rounded.PlayArrow, "Stream track", tint = LiquidColors.Accent)
+                                }
+                            }
+                        }
+                    }
+
                     if (onlineOpenHits.isNotEmpty()) {
                         item {
                             Text(
-                                text = if (selectedScope == SearchScope.AUDIOBOOKS) "OPEN AUDIOBOOKS" else "OPEN MUSIC (CREATIVE COMMONS)",
+                                text = if (selectedScope == SearchScope.AUDIOBOOKS) "OPEN AUDIOBOOKS" else "STREAMING CATALOGS (${onlineOpenHits.size})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = SearchTurquoise,
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
@@ -407,7 +534,7 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onPlayTracks(listOf(trackObj), 0) },
+                                    .clickable { if (onPlayStreamTrack != null) onPlayStreamTrack(trackObj) else onPlayTracks(listOf(trackObj), 0) },
                                 shape = RoundedCornerShape(18.dp)
                             ) {
                                 Row(

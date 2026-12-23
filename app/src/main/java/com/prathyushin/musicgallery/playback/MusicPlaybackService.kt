@@ -65,6 +65,15 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.MainActivity
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.data.SelfHostedMusicClient
+import com.prathyushin.musicgallery.data.ServerProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import com.prathyushin.musicgallery.data.NetworkAudioStore
+import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.radio.SmartQueueDatabase
 import com.prathyushin.musicgallery.widget.WidgetUpdater
@@ -77,6 +86,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var bitmapExecutor: ListeningExecutorService? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var database: MusicGalleryDatabase
     private lateinit var smartQueueDb: SmartQueueDatabase
     private lateinit var sessionStore: SessionStore
@@ -154,6 +164,10 @@ class MusicPlaybackService : MediaLibraryService() {
             upstreamFactory,
             MgStreamUriResolver(applicationContext)
         )
+        DualAudioCacheManager.warmUpAsync(applicationContext)
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { PluginStore(applicationContext).syncEnabledPluginsToRegistry() }
+        }
         val cachedStreamFactory = DualAudioCacheManager.buildPlaybackCacheDataSourceFactory(
             applicationContext,
             resolvingFactory
@@ -223,7 +237,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 latestIcyTitle = null
                 PlaybackTelemetryBus.updateIcyTitle(null)
                 runCatching { refreshCustomLayout() }
-                targetTrackVolume = computeNormalizedVolume(mediaItem?.mediaId?.toLongOrNull())
+                targetTrackVolume = computeNormalizedVolume(mediaItem)
+                dispatchSelfHostedTelemetry(mediaItem)
                 fadeInIfNeeded(player)
                 updateHomeWidgets()
             }
@@ -604,10 +619,84 @@ class MusicPlaybackService : MediaLibraryService() {
         session.setMediaButtonPreferences(buttons)
     }
 
-    private fun computeNormalizedVolume(trackId: Long?): Float {
-        if (trackId == null || !sessionStore.isVolumeNormalizationEnabled()) return 1.0f
-        val rms = runCatching { smartQueueDb.getTrackByMediaStoreId(trackId)?.rmsDb }.getOrNull()
-        return VolumeNormalizer.computeGainForRmsDb(rms)
+    private var lastSubsonicRemoteId: String? = null
+    private var lastSubsonicTitle: String = ""
+    private var lastSubsonicArtist: String = ""
+    private var lastSubsonicAlbum: String = ""
+    private var lastSubsonicDurationMs: Long = 0L
+    private var lastSubsonicStartedAtMs: Long = 0L
+
+    private fun dispatchSelfHostedTelemetry(mediaItem: MediaItem?) {
+        val prevId = lastSubsonicRemoteId
+        val prevTitle = lastSubsonicTitle
+        val prevArtist = lastSubsonicArtist
+        val prevAlbum = lastSubsonicAlbum
+        val prevDur = lastSubsonicDurationMs
+        val prevStart = lastSubsonicStartedAtMs
+        val now = System.currentTimeMillis()
+        if (!prevId.isNullOrBlank() && now - prevStart >= 30_000L) {
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val cfg = NetworkAudioStore(applicationContext).loadServerConfig()
+                    if (cfg.isConfigured && cfg.protocol == ServerProtocol.SUBSONIC) {
+                        database.enqueueScrobbleOutbox(
+                            provider = "opensubsonic",
+                            remoteItemId = prevId,
+                            title = prevTitle,
+                            artist = prevArtist,
+                            album = prevAlbum,
+                            durationMs = prevDur,
+                            playedAtEpochSec = now / 1000L
+                        )
+                        SelfHostedMusicClient.syncOpenSubsonicOutbox(applicationContext, cfg)
+                    }
+                }
+            }
+        }
+        val extras = mediaItem?.mediaMetadata?.extras
+        val sourceType = extras?.getString("mg_source_type").orEmpty()
+        val protocol = extras?.getString("mg_server_protocol").orEmpty()
+        val remoteId = extras?.getString("mg_remote_item_id").orEmpty()
+        if (sourceType == "SELF_HOSTED" && protocol.equals("OPENSUBSONIC", ignoreCase = true) && remoteId.isNotBlank()) {
+            lastSubsonicRemoteId = remoteId
+            lastSubsonicTitle = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+            lastSubsonicArtist = mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+            lastSubsonicAlbum = mediaItem?.mediaMetadata?.albumTitle?.toString().orEmpty()
+            lastSubsonicDurationMs = exoPlayer?.duration?.takeIf { it > 0L } ?: 0L
+            lastSubsonicStartedAtMs = now
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val cfg = NetworkAudioStore(applicationContext).loadServerConfig()
+                    if (cfg.isConfigured) {
+                        SelfHostedMusicClient.reportOpenSubsonicNowPlaying(cfg, remoteId)
+                        SelfHostedMusicClient.syncOpenSubsonicOutbox(applicationContext, cfg)
+                    }
+                }
+            }
+        } else {
+            lastSubsonicRemoteId = null
+            lastSubsonicStartedAtMs = 0L
+        }
+    }
+
+    private fun computeNormalizedVolume(mediaItem: MediaItem?): Float {
+        if (mediaItem == null || !sessionStore.isVolumeNormalizationEnabled()) return 1.0f
+        // Tier 1: Local acoustic RMS from Room smartQueueDb
+        val trackId = mediaItem.mediaId.toLongOrNull()
+        val localRms = if (trackId != null && trackId > 0L) {
+            runCatching { smartQueueDb.getTrackByMediaStoreId(trackId)?.rmsDb }.getOrNull()
+        } else null
+        if (localRms != null) return VolumeNormalizer.computeGainForRmsDb(localRms)
+        // Tier 2: Server-supplied loudness / ReplayGain dB metadata
+        val extras = mediaItem.mediaMetadata.extras
+        if (extras != null && extras.containsKey("mg_server_loudness_db")) {
+            val serverDb = extras.getFloat("mg_server_loudness_db", Float.NaN)
+            if (serverDb.isFinite()) {
+                return VolumeNormalizer.computeGainForRmsDb(serverDb)
+            }
+        }
+        // Tier 3: Hardware LoudnessCodecController (API 35+) / unity gain fallback
+        return 1.0f
     }
 
     private fun equalPowerGain(progress: Float): Float {
@@ -821,6 +910,7 @@ class MusicPlaybackService : MediaLibraryService() {
         exoPlayer = null
         bitmapExecutor?.shutdownNow()
         bitmapExecutor = null
+        serviceScope.cancel()
         super.onDestroy()
     }
 

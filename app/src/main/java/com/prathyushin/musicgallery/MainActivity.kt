@@ -170,6 +170,9 @@ import com.prathyushin.musicgallery.ui.screens.HomeScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryScreen
 import com.prathyushin.musicgallery.ui.screens.LibraryTab
 import com.prathyushin.musicgallery.ui.screens.NowPlayingScreen
+import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.playback.DualAudioCacheManager
+import com.prathyushin.musicgallery.ui.screens.NetworkAudioSettingsPage
 import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
@@ -333,6 +336,15 @@ fun MusicGalleryApp(
     var showOpeningAnimation by rememberSaveable { mutableStateOf(true) }
     var showAbout by remember { mutableStateOf(false) }
     var showStudioHub by remember { mutableStateOf(false) }
+    var showStreamingHub by remember { mutableStateOf(false) }
+    var streamingHubTab by remember { mutableStateOf(1) }
+
+    LaunchedEffect(Unit) {
+        DualAudioCacheManager.warmUpAsync(context.applicationContext)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { PluginStore(context.applicationContext).syncEnabledPluginsToRegistry() }
+        }
+    }
     var showDesignLab by remember { mutableStateOf(false) }
     var livingAtmosphereConfig by remember { mutableStateOf(LivingAtmosphereConfig()) }
     var glassLabConfig by remember { mutableStateOf(GlassLabConfig()) }
@@ -1039,10 +1051,11 @@ fun MusicGalleryApp(
         }
     }
 
-    BackHandler(enabled = showProfile || showDesignLab || showStudioHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
+    BackHandler(enabled = showProfile || showDesignLab || showStudioHub || showStreamingHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
         when {
             showProfile -> showProfile = false
             showDesignLab -> showDesignLab = false
+            showStreamingHub -> showStreamingHub = false
             showStudioHub -> showStudioHub = false
             showAbout -> showAbout = false
             showSettings -> showSettings = false
@@ -1597,6 +1610,10 @@ fun MusicGalleryApp(
                                                 }
                                             }
                                         },
+                                        onOpenStreamingHub = { tabIdx ->
+                                            streamingHubTab = tabIdx
+                                            showStreamingHub = true
+                                        },
                                         onDownloadStreamTrack = { streamTrack ->
                                             Toast.makeText(context, "Saving '${streamTrack.title}' offline…", Toast.LENGTH_SHORT).show()
                                             appScope.launch {
@@ -1691,6 +1708,14 @@ fun MusicGalleryApp(
                                         onPlayTrackAtTimestamp = { track, tsMs ->
                                             playList(listOf(track), 0)
                                             controller.seekTo(tsMs)
+                                        },
+                                        onPlayStreamTrack = { streamTrack ->
+                                            streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
+                                            playList(listOf(streamTrack), 0)
+                                        },
+                                        onOpenStreamingHub = { tabIdx ->
+                                            streamingHubTab = tabIdx
+                                            showStreamingHub = true
                                         },
                                         modifier = screenModifier
                                     )
@@ -1856,6 +1881,26 @@ fun MusicGalleryApp(
                         if (idx >= 0) playList(tracks, idx) else playList(listOf(target), 0)
                     },
                     onBack = { showStudioHub = false }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showStreamingHub,
+                enter = fadeIn() + slideInVertically { it / 8 },
+                exit = fadeOut() + slideOutVertically { it / 8 }
+            ) {
+                NetworkAudioSettingsPage(
+                    accentColor = activePalette.accent,
+                    initialTabIndex = streamingHubTab,
+                    onPlayTracks = { list, idx ->
+                        val onlineMap = list.filter { it.isRemoteStream || it.contentUri?.startsWith("http") == true || it.contentUri?.startsWith("mg") == true }
+                            .associateBy { it.id }
+                        if (onlineMap.isNotEmpty()) {
+                            streamTracksById = streamTracksById + onlineMap
+                        }
+                        playList(list, idx)
+                    },
+                    onBack = { showStreamingHub = false }
                 )
             }
 

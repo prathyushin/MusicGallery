@@ -27,7 +27,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -76,6 +78,11 @@ import com.prathyushin.musicgallery.data.OpenMusicItem
 import com.prathyushin.musicgallery.data.OpenverseAudioClient
 import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
+import com.prathyushin.musicgallery.data.NetworkAudioStore
+import com.prathyushin.musicgallery.data.ServerProtocol
+import com.prathyushin.musicgallery.data.LegalCatalogCredStore
+import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
@@ -89,13 +96,16 @@ private val ElectricCobalt = Color(0xFF3781FC)
 
 private enum class OpenCatalogProvider(val label: String) {
     SONGS("All Songs"),
+    SELF_HOSTED("My Server"),
+    SOUNDCLOUD("SoundCloud"),
+    PLUGINS("Plugins"),
+    JAMENDO("Jamendo"),
     LIVE_RADIO("Live Radio"),
     ARCHIVE("Archive & Live"),
     CCMIXTER("ccMixter"),
     MUSOPEN("Classical"),
     LIBRIVOX("Audiobooks"),
     OPENVERSE("Sounds & SFX"),
-    JAMENDO("Jamendo"),
     PODCASTS("Podcasts")
 }
 
@@ -135,6 +145,7 @@ fun OpenMusicScreen(
     currentTrackId: Long?,
     onPlayStreamTrack: (Track) -> Unit,
     onDownloadStreamTrack: (Track) -> Unit,
+    onOpenStreamingHub: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -147,6 +158,8 @@ fun OpenMusicScreen(
     var activeQuery by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
     var directTracks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
+    var registryTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var setupCtaTab by remember { mutableStateOf<Int?>(null) }
     var hiddenKeys by remember { mutableStateOf(reportStore.getHiddenIds()) }
     val listState = rememberLazyListState()
     var loading by remember { mutableStateOf(true) }
@@ -191,6 +204,9 @@ fun OpenMusicScreen(
             OpenCatalogProvider.LIBRIVOX -> LibriVoxCatalogClient.searchAudiobooks(songQuery, 15, offset)
             OpenCatalogProvider.JAMENDO -> JamendoCatalogClient.searchTracks(context, songQuery, pageSize, offset)
             OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
+            OpenCatalogProvider.SELF_HOSTED,
+            OpenCatalogProvider.SOUNDCLOUD,
+            OpenCatalogProvider.PLUGINS,
             OpenCatalogProvider.ARCHIVE -> Result.success(emptyList())
         }
     }
@@ -208,9 +224,101 @@ fun OpenMusicScreen(
         currentPage = 1
         rotationStep = 0
         errorText = null
+        setupCtaTab = null
         scope.launch {
-            if (provider == OpenCatalogProvider.ARCHIVE) {
+            if (provider == OpenCatalogProvider.SELF_HOSTED ||
+                provider == OpenCatalogProvider.SOUNDCLOUD ||
+                provider == OpenCatalogProvider.PLUGINS
+            ) {
+                items = emptyList()
                 directTracks = emptyList()
+                val effectiveQ = query.ifBlank { quickFilter.songQuery }
+                when (provider) {
+                    OpenCatalogProvider.SELF_HOSTED -> {
+                        val cfg = NetworkAudioStore(context).loadServerConfig()
+                        if (!cfg.isConfigured) {
+                            registryTracks = emptyList()
+                            loading = false
+                            setupCtaTab = 1
+                            errorText = "Connect your Navidrome, OpenSubsonic, or Jellyfin server (LAN auto-discovery & Quick Connect supported) to stream your personal cloud library here."
+                            return@launch
+                        }
+                        val sourceId = if (cfg.protocol == ServerProtocol.JELLYFIN) "jellyfin" else "opensubsonic"
+                        val prov = MusicSourceRegistry.get(sourceId)
+                        val res = if (effectiveQ.isBlank()) {
+                            prov?.browse(context, "recent", 30)
+                        } else {
+                            prov?.search(context, effectiveQ, 30)
+                        } ?: Result.failure(IllegalStateException("Server source unavailable"))
+                        res.onSuccess { list ->
+                            if (feedSessionId != session) return@onSuccess
+                            registryTracks = list
+                            loading = false
+                            if (list.isEmpty()) {
+                                errorText = "Connected to ${cfg.protocol.label}, but no tracks matched '$effectiveQ'. Try another search or check your server library."
+                            }
+                        }.onFailure { err ->
+                            if (feedSessionId != session) return@onFailure
+                            registryTracks = emptyList()
+                            loading = false
+                            setupCtaTab = 1
+                            errorText = "Couldn't reach ${cfg.protocol.label} (${err.message ?: "offline"}). Check server settings."
+                        }
+                    }
+                    OpenCatalogProvider.SOUNDCLOUD -> {
+                        val token = LegalCatalogCredStore(context).getSoundCloudToken()
+                        if (token.isBlank()) {
+                            registryTracks = emptyList()
+                            loading = false
+                            setupCtaTab = 2
+                            errorText = "Add your SoundCloud OAuth token in Sources → Keys to stream official SoundCloud HLS tracks."
+                            return@launch
+                        }
+                        val prov = MusicSourceRegistry.get("soundcloud")
+                        val res = prov?.search(context, effectiveQ.ifBlank { "electronic" }, 24)
+                            ?: Result.failure(IllegalStateException("SoundCloud source unavailable"))
+                        res.onSuccess { list ->
+                            if (feedSessionId != session) return@onSuccess
+                            registryTracks = list
+                            loading = false
+                            if (list.isEmpty()) {
+                                errorText = "No SoundCloud HLS tracks matched '$effectiveQ'."
+                            }
+                        }.onFailure { err ->
+                            if (feedSessionId != session) return@onFailure
+                            registryTracks = emptyList()
+                            loading = false
+                            setupCtaTab = 2
+                            errorText = "SoundCloud HLS error: ${err.message ?: "check token"}"
+                        }
+                    }
+                    OpenCatalogProvider.PLUGINS -> {
+                        PluginStore(context).syncEnabledPluginsToRegistry()
+                        val pluginProviders = MusicSourceRegistry.allProviders().filter { it.sourceId.startsWith("plugin:") }
+                        if (pluginProviders.isEmpty()) {
+                            registryTracks = emptyList()
+                            loading = false
+                            setupCtaTab = 3
+                            errorText = "No sandboxed JS source plugins installed yet. Music Gallery ships with zero bundled repositories — import an RSA-signed plugin JSON in Sources → Plugins."
+                            return@launch
+                        }
+                        val gathered = mutableListOf<Track>()
+                        pluginProviders.forEach { p ->
+                            val r = if (effectiveQ.isBlank()) p.browse(context, "featured", 16) else p.search(context, effectiveQ, 16)
+                            r.getOrNull()?.let { gathered.addAll(it) }
+                        }
+                        if (feedSessionId != session) return@launch
+                        registryTracks = gathered.distinctBy { it.resolvedStableKey() }
+                        loading = false
+                        if (registryTracks.isEmpty()) {
+                            errorText = "Installed plugins returned no tracks for '$effectiveQ'."
+                        }
+                    }
+                    else -> Unit
+                }
+            } else if (provider == OpenCatalogProvider.ARCHIVE) {
+                directTracks = emptyList()
+                registryTracks = emptyList()
                 val archiveQuery = query.ifBlank { quickFilter.songQuery }
                 OpenMusicCatalog.fetchCatalog(category = cat, userQuery = archiveQuery, limit = 24, page = 1)
                     .onSuccess { list ->
@@ -228,6 +336,7 @@ fun OpenMusicScreen(
                     }
             } else {
                 items = emptyList()
+                registryTracks = emptyList()
                 val effectiveSongQuery = query.ifBlank { quickFilter.songQuery }
                 val effectiveRadioQuery = query.ifBlank { quickFilter.radioQuery }
                 val res = fetchDirectPage(provider, effectiveSongQuery, effectiveRadioQuery, pageIndex = 1)
@@ -251,6 +360,10 @@ fun OpenMusicScreen(
 
     fun loadMoreCatalog() {
         if (loading || loadingMore || errorText != null) return
+        if (selectedProvider == OpenCatalogProvider.SELF_HOSTED ||
+            selectedProvider == OpenCatalogProvider.SOUNDCLOUD ||
+            selectedProvider == OpenCatalogProvider.PLUGINS
+        ) return
         val session = feedSessionId
         loadingMore = true
         val nextPage = currentPage + 1
@@ -421,7 +534,7 @@ fun OpenMusicScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "OPEN MUSIC · SONGS, RADIO & CREATIVE COMMONS",
+                            text = "HYBRID STREAMING · OPEN CATALOGS, SERVERS & PLUGINS",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.2.sp
@@ -431,18 +544,49 @@ fun OpenMusicScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Free Internet Music",
+                        text = "Streaming World",
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = LiquidColors.TextPrimary
                     )
                     Text(
-                        text = "Stream Malayalam, Hindi, Tamil, English, Hip Hop, Jazz & live radio — ad-free.",
+                        text = "Audius, Jamendo FLAC, Internet Archive, OpenSubsonic, Jellyfin, SoundCloud HLS & JS Plugins.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
                 }
-                IconButton(onClick = { loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter) }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = LiquidColors.TextPrimary)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(accentColor.copy(alpha = 0.18f))
+                            .tactilePress(pressedScale = 0.94f) {
+                                val targetTab = when (selectedProvider) {
+                                    OpenCatalogProvider.SELF_HOSTED -> 1
+                                    OpenCatalogProvider.SOUNDCLOUD, OpenCatalogProvider.JAMENDO -> 2
+                                    OpenCatalogProvider.PLUGINS -> 3
+                                    else -> 1
+                                }
+                                onOpenStreamingHub(targetTab)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Hub,
+                            contentDescription = "Sources & Servers",
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Sources",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor
+                        )
+                    }
+                    IconButton(onClick = { loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter) }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = LiquidColors.TextPrimary)
+                    }
                 }
             }
         }
@@ -620,14 +764,112 @@ fun OpenMusicScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = LiquidColors.TextPrimary
                         )
-                        Text(
-                            text = "Tap to retry",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = accentColor,
-                            modifier = Modifier.clickable {
-                                loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            setupCtaTab?.let { tabIdx ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(accentColor)
+                                        .tactilePress(pressedScale = 0.95f) { onOpenStreamingHub(tabIdx) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = when (tabIdx) {
+                                            1 -> "Connect Server"
+                                            2 -> "Add API / OAuth Key"
+                                            3 -> "Open Plugin Manager"
+                                            else -> "Open Sources Hub"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.Background
+                                    )
+                                }
                             }
-                        )
+                            Text(
+                                text = "Tap to retry",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = accentColor,
+                                modifier = Modifier.clickable {
+                                    loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (selectedProvider == OpenCatalogProvider.SELF_HOSTED ||
+            selectedProvider == OpenCatalogProvider.SOUNDCLOUD ||
+            selectedProvider == OpenCatalogProvider.PLUGINS
+        ) {
+            items(registryTracks, key = { it.resolvedStableKey() }) { rTrack ->
+                val isPlayingThis = currentTrackId == rTrack.id
+                val durationLabel = remember(rTrack.durationMs) { formatCatalogDuration(rTrack.durationMs) }
+                CalmSurfaceCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .tactilePress(pressedScale = 0.985f) { onPlayStreamTrack(rTrack) },
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!rTrack.artworkUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = rTrack.artworkUri,
+                                    contentDescription = rTrack.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Rounded.LibraryMusic, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = rTrack.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isPlayingThis) accentColor else LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    rTrack.artist.takeIf { it.isNotBlank() },
+                                    rTrack.folderName.takeIf { it.isNotBlank() },
+                                    durationLabel.takeIf { it.isNotBlank() }
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (isPlayingThis) accentColor else accentColor.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play",
+                                tint = if (isPlayingThis) LiquidColors.Background else accentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }

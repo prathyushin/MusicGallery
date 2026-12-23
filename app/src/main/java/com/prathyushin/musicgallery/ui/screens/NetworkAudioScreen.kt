@@ -95,7 +95,8 @@ private enum class NetworkAudioTab(val label: String) {
 fun NetworkAudioSettingsPage(
     accentColor: Color,
     onPlayTracks: (List<Track>, Int) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialTabIndex: Int = 0
 ) {
     val context = LocalContext.current
     val store = remember(context) { NetworkAudioStore(context) }
@@ -104,7 +105,9 @@ fun NetworkAudioSettingsPage(
     val labelAccent = LiquidColors.readableAccent(accentColor)
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
 
-    var selectedTab by rememberSaveable { mutableStateOf(NetworkAudioTab.INTERNET_RADIO) }
+    var selectedTab by rememberSaveable(initialTabIndex) {
+        mutableStateOf(NetworkAudioTab.entries.getOrElse(initialTabIndex) { NetworkAudioTab.INTERNET_RADIO })
+    }
 
     // Internet Radio state
     var selectedGenre by rememberSaveable { mutableStateOf(RadioGenre.LOFI) }

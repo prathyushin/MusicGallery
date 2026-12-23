@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import com.prathyushin.musicgallery.model.TrackSource
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -239,26 +241,59 @@ class PlaybackController(
         _currentQueueIndex.value = active.currentMediaItemIndex
     }
 
-    private fun toMediaItem(track: Track): MediaItem = MediaItem.Builder()
-        .setMediaId(track.id.toString())
-        .setUri(track.contentUri)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album)
-                .setArtworkUri(
-                    if (track.contentUri?.startsWith("http", ignoreCase = true) == true) {
-                        track.artworkUri?.let(Uri::parse)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
-                        Uri.parse(track.contentUri)
-                    } else {
-                        track.artworkUri?.let(Uri::parse)
-                    }
-                )
-                .build()
-        )
-        .build()
+    private fun toMediaItem(track: Track): MediaItem {
+        val rawUri = track.contentUri.orEmpty()
+        val isRemote = track.isRemoteStream ||
+            rawUri.startsWith("http", ignoreCase = true) ||
+            rawUri.startsWith("mg-stream://", ignoreCase = true) ||
+            rawUri.startsWith("mg://", ignoreCase = true)
+        val isHls = rawUri.contains(".m3u8", ignoreCase = true) ||
+            rawUri.startsWith("mg-stream://soundcloud/", ignoreCase = true) ||
+            rawUri.startsWith("mg://soundcloud/", ignoreCase = true)
+        val resolvedSource = track.resolvedSource()
+        val extras = Bundle().apply {
+            putString("mg_stable_track_key", track.resolvedStableKey())
+            putString("mg_source_type", resolvedSource.sourceType)
+            when (resolvedSource) {
+                is TrackSource.SelfHosted -> {
+                    putString("mg_remote_item_id", resolvedSource.remoteItemId)
+                    putString("mg_server_protocol", resolvedSource.protocol)
+                }
+                is TrackSource.OpenCatalog -> putString("mg_remote_item_id", resolvedSource.remoteItemId)
+                is TrackSource.PluginStream -> putString("mg_remote_item_id", resolvedSource.remoteItemId)
+                else -> Unit
+            }
+            track.serverLoudnessDb?.let { putFloat("mg_server_loudness_db", it) }
+        }
+
+        val builder = MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(track.contentUri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .setArtworkUri(
+                        if (isRemote) {
+                            track.artworkUri?.let(Uri::parse)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
+                            Uri.parse(track.contentUri)
+                        } else {
+                            track.artworkUri?.let(Uri::parse)
+                        }
+                    )
+                    .setExtras(extras)
+                    .build()
+            )
+        if (isRemote) {
+            builder.setCustomCacheKey(track.resolvedStableKey())
+        }
+        if (isHls) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        return builder.build()
+    }
 
     private fun enqueueOrRun(command: () -> Unit) {
         if (released) return
