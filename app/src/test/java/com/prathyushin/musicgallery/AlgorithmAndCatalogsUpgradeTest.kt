@@ -7,7 +7,9 @@ import com.prathyushin.musicgallery.data.SpotifyOfficialClient
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.radio.AlgorithmConfig
 import com.prathyushin.musicgallery.radio.HybridEndlessQueueEngine
+import com.prathyushin.musicgallery.radio.MoodCluster
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,5 +165,143 @@ class AlgorithmAndCatalogsUpgradeTest {
         assertEquals("Duplicate song across online + local should be deduplicated", keys.size, keys.toSet().size)
         assertNotEquals(0, blended.size)
         HybridEndlessQueueEngine.resetSessionFeedback()
+    }
+
+    @Test
+    fun canonicalDedupCollapsesDerivativeSpamAndPrefersOriginals() {
+        HybridEndlessQueueEngine.resetSessionFeedback()
+        val cfg = AlgorithmConfig()
+
+        val original = Track(
+            id = -100L,
+            title = "Ramayana Theme (Original Soundtrack)",
+            artist = "A. R. Rahman",
+            album = "Ramayana",
+            durationMs = 240_000L,
+            contentUri = "https://example.com/ramayana-orig.mp3"
+        )
+        val slowedReverb = Track(
+            id = -101L,
+            title = "Ramayana Theme [Slowed + Reverb] 8D Audio",
+            artist = "LoFi Uploader 99",
+            album = "Viral Reels",
+            durationMs = 265_000L,
+            contentUri = "https://example.com/ramayana-slowed.mp3"
+        )
+        val bassBoosted = Track(
+            id = -102L,
+            title = "Ramayana Theme - Bass Boosted DJ Remix (Ringtone)",
+            artist = "DJ Knockoff",
+            album = "Bass Boosted",
+            durationMs = 190_000L,
+            contentUri = "https://example.com/ramayana-bass.mp3"
+        )
+        val distinctOriginal = Track(
+            id = -103L,
+            title = "Ayodhya Dawn",
+            artist = "A. R. Rahman",
+            album = "Ramayana",
+            durationMs = 230_000L,
+            contentUri = "https://example.com/ayodhya.mp3"
+        )
+
+        assertTrue(HybridEndlessQueueEngine.isNearDuplicateComposition(original, slowedReverb))
+        assertTrue(HybridEndlessQueueEngine.isNearDuplicateComposition(original, bassBoosted))
+        assertFalse(HybridEndlessQueueEngine.isNearDuplicateComposition(original, distinctOriginal))
+        assertTrue(HybridEndlessQueueEngine.isDerivativeEdit(slowedReverb))
+        assertTrue(HybridEndlessQueueEngine.isDerivativeEdit(bassBoosted))
+        assertFalse(HybridEndlessQueueEngine.isDerivativeEdit(original))
+
+        // When seeded with an original track, derivative knockoffs of the same song are stripped
+        val blended = HybridEndlessQueueEngine.blendOnlineAndOffline(
+            seed = original,
+            onlineCandidates = listOf(slowedReverb, bassBoosted, distinctOriginal),
+            offlineLibrary = emptyList(),
+            excludedIds = setOf(original.id),
+            config = cfg,
+            batchSize = 5
+        )
+        assertTrue("Distinct companion track should remain", blended.any { it.id == distinctOriginal.id })
+        assertFalse("Slowed+reverb knockoff of seed should be collapsed", blended.any { it.id == slowedReverb.id })
+        assertFalse("Bass-boosted knockoff of seed should be collapsed", blended.any { it.id == bassBoosted.id })
+    }
+
+    @Test
+    fun antiWhiplashBlocksSadBalladsDuringHighBpmHipHopAndLocksDiscoveryQueries() {
+        HybridEndlessQueueEngine.resetSessionFeedback()
+        val cfg = AlgorithmConfig()
+
+        val hipHopSeed = Track(
+            id = -200L,
+            title = "Street Cypher 140 BPM",
+            artist = "Metro Flow",
+            album = "Hip Hop Trap Banger",
+            durationMs = 165_000L,
+            contentUri = "https://example.com/hiphop.mp3"
+        )
+        val hypeMatch = Track(
+            id = -201L,
+            title = "Phonk Drift Rage",
+            artist = "Bass Syndicate",
+            album = "Trap Workout",
+            durationMs = 170_000L,
+            contentUri = "https://example.com/phonk.mp3"
+        )
+        val sadBallad = Track(
+            id = -202L,
+            title = "Tears in the Rain (Heartbreak Sad Song)",
+            artist = "Lonely Piano",
+            album = "Broken Heart Ballads",
+            durationMs = 260_000L,
+            contentUri = "https://example.com/sad.mp3"
+        )
+        val sleepAmbient = Track(
+            id = -203L,
+            title = "Deep Sleep Rain Meditation",
+            artist = "Zen Spa",
+            album = "Ambient Lullaby",
+            durationMs = 420_000L,
+            contentUri = "https://example.com/sleep.mp3"
+        )
+
+        val seedVibe = HybridEndlessQueueEngine.classifyTrackVibe(hipHopSeed)
+        val sadVibe = HybridEndlessQueueEngine.classifyTrackVibe(sadBallad)
+        val sleepVibe = HybridEndlessQueueEngine.classifyTrackVibe(sleepAmbient)
+
+        assertEquals(MoodCluster.HIGH_ENERGY_HYPE, seedVibe.cluster)
+        assertEquals(MoodCluster.SAD_EMOTIONAL, sadVibe.cluster)
+        assertEquals(MoodCluster.AMBIENT_SLEEP, sleepVibe.cluster)
+        assertTrue(HybridEndlessQueueEngine.isHardMoodClash(seedVibe.cluster, sadVibe.cluster))
+        assertTrue(HybridEndlessQueueEngine.isHardMoodClash(seedVibe.cluster, sleepVibe.cluster))
+        assertFalse(HybridEndlessQueueEngine.isHardMoodClash(seedVibe.cluster, MoodCluster.HIGH_ENERGY_HYPE))
+
+        // Hard filter in blendOnlineAndOffline drops sad/sleep clashes when hype tracks exist
+        val blended = HybridEndlessQueueEngine.blendOnlineAndOffline(
+            seed = hipHopSeed,
+            onlineCandidates = listOf(sadBallad, sleepAmbient, hypeMatch),
+            offlineLibrary = emptyList(),
+            excludedIds = setOf(hipHopSeed.id),
+            config = cfg,
+            batchSize = 5
+        )
+        assertTrue("High-energy match must be kept", blended.any { it.id == hypeMatch.id })
+        assertFalse("Sad ballad must never clash into high-BPM hip-hop queue", blended.any { it.id == sadBallad.id })
+        assertFalse("Sleep ambient must never clash into high-BPM hip-hop queue", blended.any { it.id == sleepAmbient.id })
+
+        // Cluster-partitioned discovery queries never pull soft piano / ambient into hip-hop
+        for (page in 0..8) {
+            val queries = HybridEndlessQueueEngine.buildDiscoveryQueries(
+                seed = hipHopSeed,
+                config = cfg,
+                pageIndex = page
+            )
+            assertFalse(
+                "Hip-hop discovery page $page must never contain soft piano/ambient/sad seeds: $queries",
+                queries.any { q ->
+                    val l = q.lowercase()
+                    l.contains("soft piano") || l.contains("ambient downtempo") || l.contains("sad acoustic") || l.contains("heartbreak")
+                }
+            )
+        }
     }
 }

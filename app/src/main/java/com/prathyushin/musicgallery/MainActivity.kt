@@ -706,17 +706,24 @@ fun MusicGalleryApp(
                 if (prevId != null && prevId != startedTrackId) {
                     val playedMs = lastTrackedPosMs
                     val durMs = lastTrackedDurMs
+                    val prevTrack = libraryViewModel.tracks.value.firstOrNull { it.id == prevId }
+                        ?: streamTracksById[prevId]
                     when {
                         playedMs in 1L..9_999L -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.EARLY_SKIP, playedMs)
                         durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
                     }
-                    libraryViewModel.tracks.value.firstOrNull { it.id == prevId }?.let { prevTrack ->
+                    if (prevTrack != null) {
+                        when {
+                            playedMs in 1L..20_000L -> HybridEndlessQueueEngine.recordEarlySkip(prevTrack)
+                            durMs > 0L && playedMs >= (durMs * 0.75).toLong() -> HybridEndlessQueueEngine.recordCompletedTrack(prevTrack)
+                        }
                         ScrobbleQueueEngine.enqueueIfQualified(prevTrack, playedMs)
                     }
                 }
                 lastTrackedId = startedTrackId
                 lastTrackedPosMs = 0L
                 val startedTrack = libraryViewModel.tracks.value.firstOrNull { it.id == startedTrackId }
+                    ?: streamTracksById[startedTrackId]
                 lastTrackedDurMs = startedTrack?.durationMs ?: 0L
             },
             onListeningFlushed = { flush ->
