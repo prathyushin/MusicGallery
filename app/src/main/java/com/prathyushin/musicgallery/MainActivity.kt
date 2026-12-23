@@ -561,8 +561,8 @@ fun MusicGalleryApp(
                     )
                 }
                 val msg = res.fold(
-                    onSuccess = { count -> "Exported $count tracks to M3U8" },
-                    onFailure = { err -> "M3U8 export failed: ${err.message ?: "Error"}" }
+                    onSuccess = { count -> "Playlist exported ($count songs)" },
+                    onFailure = { "Couldn't export playlist" }
                 )
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
@@ -652,7 +652,7 @@ fun MusicGalleryApp(
                         } ?: error("Cannot write file")
                     }.isSuccess
                 }
-                blendSummaryText = if (ok) "Exported your Taste Card JSON — send it to a friend!" else "Taste Card export failed."
+                blendSummaryText = if (ok) "Taste Card saved — ready to share with a friend!" else "Couldn't save your Taste Card."
             }
         }
     }
@@ -688,7 +688,7 @@ fun MusicGalleryApp(
                         )
                     }
                 }.onFailure {
-                    blendSummaryText = "Could not read friend's Taste Card JSON."
+                    blendSummaryText = "Couldn't read that Taste Card file."
                 }
             }
         }

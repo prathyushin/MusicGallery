@@ -664,7 +664,7 @@ fun GlassPlayerCollectionDetailScreen(
                     }
                     if (onExportM3u8 != null && detail.tracks.isNotEmpty()) {
                         DropdownMenuItem(
-                            text = { Text("Export M3U8 Playlist") },
+                            text = { Text("Export Playlist") },
                             onClick = { showHeaderMenu = false; onExportM3u8() }
                         )
                     }

@@ -105,6 +105,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -377,59 +378,64 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 165.dp)
                 ) {
-                    if (onImportFolderAsPlaylist != null || onImportM3u8AsPlaylist != null) {
-                        item {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(accentColor.copy(alpha = 0.14f))
+                                    .border(0.75.dp, accentColor.copy(alpha = 0.36f), RoundedCornerShape(16.dp))
+                                    .clickable { showCreateDialog = true }
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
                             ) {
-                                if (onImportFolderAsPlaylist != null) {
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(actionBg)
-                                            .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
-                                            .clickable(onClick = onImportFolderAsPlaylist)
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
-                                    ) {
-                                        Icon(Icons.Rounded.CreateNewFolder, null, tint = accentColor, modifier = Modifier.size(17.dp))
-                                        Text(
-                                            text = "Import Folder",
-                                            color = LiquidColors.TextPrimary,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (onImportM3u8AsPlaylist != null) {
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(actionBg)
-                                            .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
-                                            .clickable(onClick = onImportM3u8AsPlaylist)
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
-                                    ) {
-                                        Icon(Icons.Rounded.FileOpen, null, tint = accentColor, modifier = Modifier.size(17.dp))
-                                        Text(
-                                            text = "Import .m3u8",
-                                            color = LiquidColors.TextPrimary,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                Icon(Icons.Rounded.Add, null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Create Playlist",
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (onImportFolderAsPlaylist != null || onImportM3u8AsPlaylist != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(actionBg)
+                                        .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            when {
+                                                onImportFolderAsPlaylist != null && onImportM3u8AsPlaylist != null ->
+                                                    showImportDialog = true
+                                                onImportFolderAsPlaylist != null ->
+                                                    onImportFolderAsPlaylist()
+                                                onImportM3u8AsPlaylist != null ->
+                                                    onImportM3u8AsPlaylist()
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    Icon(Icons.Rounded.PlaylistAdd, null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "Import Playlist",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -542,6 +548,87 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Import Playlist") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onImportFolderAsPlaylist != null) {
+                        CalmSurfaceCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showImportDialog = false
+                                    onImportFolderAsPlaylist()
+                                },
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.CreateNewFolder, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "From Music Folder",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "Turn any folder on your phone into a playlist",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (onImportM3u8AsPlaylist != null) {
+                        CalmSurfaceCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showImportDialog = false
+                                    onImportM3u8AsPlaylist()
+                                },
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.FileOpen, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "From Saved Playlist File",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "Import a playlist file from your device",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showCreateDialog) {

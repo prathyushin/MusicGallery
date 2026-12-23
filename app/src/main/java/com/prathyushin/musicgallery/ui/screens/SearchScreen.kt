@@ -439,7 +439,7 @@ fun SearchScreen(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = LiquidColors.Accent)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Searching streaming catalogs, servers & plugins…", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
+                                Text("Searching online…", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                             }
                         }
                     }

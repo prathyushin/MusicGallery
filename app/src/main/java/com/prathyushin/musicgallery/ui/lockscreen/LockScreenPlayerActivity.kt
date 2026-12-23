@@ -920,7 +920,7 @@ private fun LockScreenLyricsPage(
             if (lines.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "No offline .lrc lyrics cached for this track yet.",
+                        text = "No lyrics available for this song yet.",
                         color = Color.White.copy(alpha = 0.62f),
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center

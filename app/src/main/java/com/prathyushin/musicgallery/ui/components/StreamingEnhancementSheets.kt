@@ -245,7 +245,7 @@ fun MusicVideoCompanionSheet(
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), color = accentColor, strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Searching YouTube Data API v3…", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
+                Text("Searching YouTube…", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
             }
         }
 
@@ -638,7 +638,7 @@ fun StreamQualitySettingsCard(accentColor: Color) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Gapless Next-Track Pre-Buffer", style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary)
+                    Text("Gapless Playback", style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary)
                     Text("Pre-warms upcoming online streams before transition", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                 }
                 Switch(
@@ -653,7 +653,7 @@ fun StreamQualitySettingsCard(accentColor: Color) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto Cross-Catalog Fallback", style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary)
+                    Text("Smart Source Fallback", style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary)
                     Text("Automatically searches alternate clean streams if a node drops", style = MaterialTheme.typography.labelSmall, color = LiquidColors.TextSecondary)
                 }
                 Switch(

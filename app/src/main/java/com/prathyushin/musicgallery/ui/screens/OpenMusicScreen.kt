@@ -341,7 +341,7 @@ fun OpenMusicScreen(
                             registryTracks = emptyList()
                             loading = false
                             setupCtaTab = 2
-                            errorText = "SoundCloud HLS error: ${err.message ?: "check token"}"
+                            errorText = "Couldn't load SoundCloud right now. Check your connection and try again."
                         }
                     }
                     OpenCatalogProvider.PLUGINS -> {
@@ -351,7 +351,7 @@ fun OpenMusicScreen(
                             registryTracks = emptyList()
                             loading = false
                             setupCtaTab = 3
-                            errorText = "No sandboxed JS source plugins installed yet. Music Gallery ships with zero bundled repositories — import an RSA-signed plugin JSON in Sources → Plugins."
+                            errorText = "No custom sources added yet. Add one in Settings → Sources."
                             return@launch
                         }
                         val gathered = mutableListOf<Track>()

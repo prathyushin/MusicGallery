@@ -142,7 +142,7 @@ fun CollectionDetailScreen(
                     IconButton(onClick = onExportM3u8) {
                         Icon(
                             imageVector = Icons.Rounded.IosShare,
-                            contentDescription = "Export M3U8 Playlist",
+                            contentDescription = "Export Playlist",
                             tint = LiquidColors.TextSecondary
                         )
                     }

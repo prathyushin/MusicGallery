@@ -1352,7 +1352,7 @@ fun NowPlayingScreen(
                             color = LiquidColors.TextPrimary
                         )
                         Text(
-                            text = if (lyricsLoading) "Searching LRCLIB…" else lyricsSource,
+                            text = if (lyricsLoading) "Finding lyrics…" else lyricsSource,
                             style = MaterialTheme.typography.labelSmall,
                             color = LiquidColors.TextSecondary
                         )
@@ -1402,9 +1402,9 @@ fun NowPlayingScreen(
                     Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
                         Text(
                             text = if (lyricsLoading) {
-                                "Fetching synced lyrics from LRCLIB…"
+                                "Loading lyrics…"
                             } else {
-                                "No local .lrc or online lyrics found for this track.\nTap refresh when online or place a .lrc file next to the audio."
+                                "No lyrics available for this song yet.\nTap refresh when online to try again."
                             },
                             color = LiquidColors.TextSecondary,
                             textAlign = TextAlign.Center,

@@ -1041,7 +1041,7 @@ private fun LibrarySettingsPage(
         contentPadding = PaddingValues(top = 8.dp, bottom = 44.dp)
     ) {
         item {
-            SettingsPageTopBar("Library & Scanning", "Local MediaStore & Smart-Queue index", onBack)
+            SettingsPageTopBar("Library & Scanning", "Manage music folders and library scanning", onBack)
         }
 
         item {
@@ -1148,7 +1148,7 @@ private fun LibrarySettingsPage(
             ) {
                 Icon(Icons.Rounded.Refresh, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Rescan Device Audio & Index", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Rescan Music Library", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1417,7 +1417,7 @@ private fun BackupSettingsPage(
         item {
             SettingsPageTopBar(
                 "Backup & Restore",
-                "Local JSON snapshot of your library & preferences",
+                "Save or restore your playlists, favorites & settings",
                 onBack
             )
         }
@@ -1447,7 +1447,7 @@ private fun BackupSettingsPage(
             ) {
                 Icon(Icons.Rounded.CloudUpload, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Export Backup (.json)", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Export Backup", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
 

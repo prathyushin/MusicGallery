@@ -110,7 +110,7 @@ fun CulturalArchivesSection(
                 onClick = {
                     val q = query.trim()
                     loading = true
-                    statusMsg = "Searching Wikipedia, National Jukebox & IMSLP…"
+                    statusMsg = "Searching archives…"
                     scope.launch {
                         linerNote = CulturalArchivesEngine.fetchWikipediaLinerNotes(q)
                         scores = CulturalArchivesEngine.searchImslpScores(q)

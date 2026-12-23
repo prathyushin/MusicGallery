@@ -186,7 +186,7 @@ fun StatsScreen(
                                     color = labelAccent
                                 )
                                 Text(
-                                    text = blendSummaryText ?: "Share your Taste Card JSON and import a friend's to compute Taste Match % & generate a shared Blend mix offline.",
+                                    text = blendSummaryText ?: "Share your Taste Card with a friend to see your Taste Match % and create a shared Blend mix.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = LiquidColors.TextSecondary
                                 )
