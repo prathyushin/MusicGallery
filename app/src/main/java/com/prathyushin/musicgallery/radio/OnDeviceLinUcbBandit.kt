@@ -89,7 +89,8 @@ data class BanditArmSnapshot(
  */
 class OnDeviceLinUcbBandit(
     val d: Int = 12,
-    val k: Int = 8
+    val k: Int = 8,
+    val discountGamma: Float = 0.98f
 ) {
     private val aInv: Array<FloatArray> = Array(k) { identityMatrix(d) }
     private val bVec: Array<FloatArray> = Array(k) { FloatArray(d) }
@@ -130,6 +131,14 @@ class OnDeviceLinUcbBandit(
         if (arm !in 0 until k) return
         require(x.size == d) { "Context vector size ${x.size} != $d" }
         val inv = aInv[arm]
+        val b = bVec[arm]
+        val gamma = discountGamma.coerceIn(0.85f, 1.0f)
+        if (gamma < 1.0f) {
+            // Discounted LinUCB (D-LinUCB): smoothly forgets stale preferences across mood/season shifts
+            val invGamma = 1.0f / gamma
+            for (idx in inv.indices) inv[idx] *= invGamma
+            for (idx in b.indices) b[idx] *= gamma
+        }
         val ax = matVecMul(inv, x, d)
         val denom = (1.0f + dot(x, ax)).coerceAtLeast(1e-6f)
         for (i in 0 until d) {
@@ -139,7 +148,6 @@ class OnDeviceLinUcbBandit(
                 inv[rowOffset + j] -= (axi * ax[j]) / denom
             }
         }
-        val b = bVec[arm]
         for (i in 0 until d) {
             b[i] += reward * x[i]
         }

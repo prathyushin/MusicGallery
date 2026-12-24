@@ -19,7 +19,9 @@ data class PlaybackRewardInput(
     val queuedNext: Boolean = false,
     val explicitLike: Int = 0, // -1 = dislike/snooze, 0 = none, +1 = like
     val unattendedConsecutiveTracks: Int = 0,
-    val excludedFromTaste: Boolean = false
+    val excludedFromTaste: Boolean = false,
+    val isPreviewClip: Boolean = false,
+    val previewWindowMs: Long = 15_000L
 )
 
 data class ComputedRewardResult(
@@ -50,11 +52,18 @@ object RewardShapingEngine {
     }
 
     fun compute(input: PlaybackRewardInput): ComputedRewardResult {
-        val completion = if (input.trackDurationMs > 0L) {
-            (input.listenDurationMs.toFloat() / input.trackDurationMs.toFloat()).coerceIn(0f, 1f)
+        // For 15-second Vibe Samples previews, evaluate against the preview window so a full
+        // 15s chorus listen scores +0.971 instead of being penalized as an early skip of a 210s track.
+        val effectiveDurationMs = if (input.isPreviewClip) {
+            input.previewWindowMs.coerceAtLeast(1_000L)
+        } else {
+            input.trackDurationMs
+        }
+        val completion = if (effectiveDurationMs > 0L) {
+            (input.listenDurationMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
         } else 0f
 
-        val rawBase = computeBaseReward(input.listenDurationMs, input.trackDurationMs)
+        val rawBase = computeBaseReward(input.listenDurationMs, effectiveDurationMs)
         val unattended = input.unattendedConsecutiveTracks >= UNATTENDED_TRACK_THRESHOLD
         val effectiveBase = if (unattended) rawBase * UNATTENDED_DISCOUNT_FACTOR else rawBase
 

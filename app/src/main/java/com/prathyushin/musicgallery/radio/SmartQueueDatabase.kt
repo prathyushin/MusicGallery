@@ -580,6 +580,23 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
         }
     }
 
+    /**
+     * Flushes SQLite WAL frames into the main database file before raw DB backup or diagnostics.
+     */
+    fun checkpointWalTruncate() {
+        runCatching {
+            writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        }
+    }
+
+    /**
+     * Prunes raw telemetry rows older than [retentionDays] while preserving bandit state & freshness.
+     */
+    fun pruneOldTelemetryEvents(retentionDays: Int = 120, nowMs: Long = System.currentTimeMillis()): Int {
+        val cutoff = nowMs - retentionDays.coerceAtLeast(30) * 24L * 60L * 60L * 1000L
+        return writableDatabase.delete("telemetry_events", "started_at_ms < ?", arrayOf(cutoff.toString()))
+    }
+
     fun recordMoodCheckFeedback(rating: MoodCheckRating, sessionCount: Int, nowMs: Long = System.currentTimeMillis()) {
         val values = ContentValues().apply {
             put("rating", rating.wireName)

@@ -88,6 +88,7 @@ object MusicHapticsController {
 
         if (Build.VERSION.SDK_INT >= 36) {
             val pwlePlayed = runCatching {
+                if (!vibrator.areEnvelopeEffectsSupported()) return@runCatching false
                 val envelope = VibrationEffect.BasicEnvelopeBuilder()
                     .setInitialSharpness(0.25f)
                     .addControlPoint(0.55f, 0.50f, 38L)

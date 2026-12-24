@@ -34,13 +34,23 @@ class QueueTargetPreloadControl :
     @Volatile
     var currentPlayingIndex: Int = C.INDEX_UNSET
 
+    @Volatile
+    var hookOffsetsMs: Map<Int, Long> = emptyMap()
+
     override fun getTargetPreloadStatus(rankingData: Int): DefaultPreloadManager.PreloadStatus {
         if (currentPlayingIndex == C.INDEX_UNSET) {
             return DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
         }
         val delta = rankingData - currentPlayingIndex
         return when {
-            delta == 1 -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(5_000L)
+            delta == 1 -> {
+                val hookStart = hookOffsetsMs[rankingData]
+                if (hookStart != null && hookStart > 0L) {
+                    DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(hookStart, 5_000L)
+                } else {
+                    DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(5_000L)
+                }
+            }
             delta == -1 -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(1_500L)
             abs(delta) == 2 -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_TRACKS_SELECTED
             abs(delta) <= 4 -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
@@ -92,24 +102,40 @@ class QueuePreloadCoordinator(
         if (cacheDataSourceFactory != null && (!wifiOnlyPreCache || isOnUnmeteredWifi(context))) {
             val upcomingOnline = (1..3)
                 .mapNotNull { offset -> queueItems.getOrNull(currentIndex + offset) }
-                .mapNotNull { it.localConfiguration?.uri }
-                .filter { it.scheme == "http" || it.scheme == "https" }
+                .mapNotNull { item ->
+                    val uri = item.localConfiguration?.uri ?: return@mapNotNull null
+                    if (uri.scheme != "http" && uri.scheme != "https") return@mapNotNull null
+                    val stableKey = item.localConfiguration?.customCacheKey
+                        ?.takeIf { it.isNotBlank() }
+                        ?: item.mediaId.takeIf { it.isNotBlank() }
+                    uri to stableKey
+                }
             if (upcomingOnline.isNotEmpty()) {
                 prefetchByteRanges(upcomingOnline, cacheDataSourceFactory)
             }
         }
     }
 
+    fun cancelPendingPrefetch() {
+        byteRangeJob?.cancel()
+        byteRangeJob = null
+    }
+
     private fun prefetchByteRanges(
-        uris: List<Uri>,
+        targets: List<Pair<Uri, String?>>,
         cacheDataSourceFactory: CacheDataSource.Factory
     ) {
         byteRangeJob?.cancel()
         byteRangeJob = scope.launch(Dispatchers.IO) {
-            for (uri in uris) {
+            for ((uri, stableKey) in targets) {
                 runCatching {
                     val dataSource = cacheDataSourceFactory.createDataSource()
-                    val spec = DataSpec(uri, 0L, PREFETCH_BYTE_RANGE_BYTES)
+                    val spec = DataSpec.Builder()
+                        .setUri(uri)
+                        .setPosition(0L)
+                        .setLength(PREFETCH_BYTE_RANGE_BYTES)
+                        .apply { if (stableKey != null) setKey(stableKey) }
+                        .build()
                     CacheWriter(dataSource, spec, null, null).cache()
                 }
             }

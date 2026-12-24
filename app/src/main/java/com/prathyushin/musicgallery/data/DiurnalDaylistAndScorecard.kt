@@ -231,3 +231,21 @@ object MoodCheckScheduler {
         return (completedSessionCount - lastPromptedSession) >= SESSIONS_BETWEEN_CHECKS
     }
 }
+
+/**
+ * Enforces Hick's Law & humane frequency capping: at most 1 modal/banner prompt per session so
+ * ColdStartVibePrompt, MoodCheckBanner, and WeeklyMicroRecapCard never stack back-to-back.
+ */
+class SessionPromptBudget(private val maxModalPromptsPerSession: Int = 1) {
+    private var shownCount: Int = 0
+
+    fun tryConsumePromptSlot(): Boolean {
+        if (shownCount >= maxModalPromptsPerSession) return false
+        shownCount += 1
+        return true
+    }
+
+    fun resetForNewSession() {
+        shownCount = 0
+    }
+}

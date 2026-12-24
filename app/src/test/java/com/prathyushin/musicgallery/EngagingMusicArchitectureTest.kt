@@ -6,6 +6,7 @@ import com.prathyushin.musicgallery.data.HumaneReminderBandit
 import com.prathyushin.musicgallery.data.MoodCheckScheduler
 import com.prathyushin.musicgallery.data.ReminderCategory
 import com.prathyushin.musicgallery.data.ReminderTemplate
+import com.prathyushin.musicgallery.data.SessionPromptBudget
 import com.prathyushin.musicgallery.radio.AudioOutputRoute
 import com.prathyushin.musicgallery.radio.BanditContextInput
 import com.prathyushin.musicgallery.radio.FreshShuffleEngine
@@ -232,5 +233,60 @@ class EngagingMusicArchitectureTest {
             widgetOrDaylistShare = 0.24
         )
         assertTrue(scorecard.isEarlySkipHealthy && scorecard.isEntropyHealthy && scorecard.isLatencyHealthy)
+    }
+
+    @Test
+    fun vibeSamplesPreviewUses15SecondWindowInsteadOfFullDuration() {
+        val fullPreview = RewardShapingEngine.compute(
+            PlaybackRewardInput(
+                listenDurationMs = 15_000L,
+                trackDurationMs = 210_000L,
+                isPreviewClip = true,
+                previewWindowMs = 15_000L
+            )
+        )
+        assertEquals(0.971f, fullPreview.baseReward, 0.01f)
+
+        val quickSwipe = RewardShapingEngine.compute(
+            PlaybackRewardInput(
+                listenDurationMs = 2_500L,
+                trackDurationMs = 210_000L,
+                isPreviewClip = true,
+                previewWindowMs = 15_000L
+            )
+        )
+        assertEquals(-0.534f, quickSwipe.baseReward, 0.02f)
+    }
+
+    @Test
+    fun discountedLinUcbAdaptsAfterTasteFlipAndInt8GuardsZeroVectors() {
+        val discounted = OnDeviceLinUcbBandit(d = 12, k = 8, discountGamma = 0.98f)
+        val ctx = BanditContextInput(hourOfDay = 20, dayOfWeek = 4).toUnitVector()
+
+        // First 80 steps: arm 0 is strongly rewarded, arm 3 is disliked
+        repeat(80) {
+            discounted.update(0, ctx, 1.0f)
+            discounted.update(3, ctx, -0.8f)
+        }
+        assertEquals(0, discounted.scoreArms(ctx, alpha = 0.1f, eligibleArms = setOf(0, 3)).first().first)
+
+        // Taste flips: next 100 steps arm 3 is loved, arm 0 is skipped
+        repeat(100) {
+            discounted.update(0, ctx, -0.9f)
+            discounted.update(3, ctx, 1.0f)
+        }
+        assertEquals(3, discounted.scoreArms(ctx, alpha = 0.1f, eligibleArms = setOf(0, 3)).first().first)
+
+        // Zero vector guard in Int8VectorQuantizer
+        val zeroQ = Int8VectorQuantizer.quantize(FloatArray(128))
+        assertFalse(zeroQ.scale.isNaN())
+        assertEquals(0f, Int8VectorQuantizer.cosineSimilarity(zeroQ.data, zeroQ.data), 0.0001f)
+
+        // SessionPromptBudget prevents stacked modals/banners
+        val budget = SessionPromptBudget(maxModalPromptsPerSession = 1)
+        assertTrue(budget.tryConsumePromptSlot())
+        assertFalse(budget.tryConsumePromptSlot())
+        budget.resetForNewSession()
+        assertTrue(budget.tryConsumePromptSlot())
     }
 }
