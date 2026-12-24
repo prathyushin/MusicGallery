@@ -202,6 +202,7 @@ import com.prathyushin.musicgallery.data.DesignerPlaygroundEngine
 import com.prathyushin.musicgallery.data.GlassLabConfig
 import com.prathyushin.musicgallery.ui.components.LivingAtmosphereConfig
 import com.prathyushin.musicgallery.ui.components.LivingAtmosphereOverlay
+import com.prathyushin.musicgallery.ui.components.OpeningLaunchGate
 import com.prathyushin.musicgallery.ui.components.OpeningLaunchOverlay
 import com.prathyushin.musicgallery.ui.screens.DesignLabScreen
 import com.prathyushin.musicgallery.ui.screens.StudioHubScreen
@@ -342,7 +343,7 @@ fun MusicGalleryApp(
     var showCrateRush by remember { mutableStateOf(false) }
     var blendSummaryText by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
-    var showOpeningAnimation by rememberSaveable { mutableStateOf(true) }
+    var showOpeningAnimation by rememberSaveable { mutableStateOf(OpeningLaunchGate.consumeColdLaunch()) }
     var showAbout by remember { mutableStateOf(false) }
     var showStudioHub by remember { mutableStateOf(false) }
     var showStreamingHub by remember { mutableStateOf(false) }

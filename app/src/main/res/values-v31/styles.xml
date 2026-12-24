@@ -7,8 +7,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">#07090E</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowSplashScreenBackground">#07090E</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mg_launch_tree</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#07090E</item>
+        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mg_splash_empty</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFF</item>
     </style>
 </resources>
