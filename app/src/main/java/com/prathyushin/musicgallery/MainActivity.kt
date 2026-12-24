@@ -2273,156 +2273,273 @@ fun MusicGalleryApp(
             )
 
             if (showQuickToolsSheet) {
+                val isLightSheet = LiquidColors.isLightMode
+                val sheetCardFill = if (isLightSheet) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+                val sheetCardBorder = if (isLightSheet) LiquidColors.GlassBorder.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f)
+                val segTrackFill = if (isLightSheet) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f)
+                val dividerTint = LiquidColors.GlassBorder.copy(alpha = 0.22f)
+
                 ModalBottomSheet(
                     onDismissRequest = { showQuickToolsSheet = false },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = LiquidColors.DialogSurface
+                    containerColor = LiquidColors.Background
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = "Appearance & Studio",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = LiquidColors.TextPrimary
-                        )
-                        Text(
-                            text = "Switch between Pure Player, Audiophile, or Full Studio anytime.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LiquidColors.TextSecondary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ExperienceMode.entries.forEach { modeOpt ->
-                                val selected = customization.experienceMode == modeOpt
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) activePalette.accent else LiquidColors.SurfaceElevated)
-                                        .clickable { applyExperienceMode(modeOpt) }
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = modeOpt.shortLabel,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary
-                                    )
-                                }
-                            }
+                        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text(
+                                text = "Appearance & Studio",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Switch between Pure Player, Audiophile, or Full Studio anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiquidColors.TextSecondary
+                            )
                         }
-                        Text(
-                            text = "Liquid Glass Navigation",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LiquidColors.TextSecondary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            LiquidNavStyle.entries.forEach { styleOpt ->
-                                val selected = customization.bottomNavConfig.navStyle == styleOpt
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) activePalette.accent else LiquidColors.SurfaceElevated)
-                                        .clickable {
-                                            customization = customization.copy(
-                                                bottomNavConfig = customization.bottomNavConfig.copy(navStyle = styleOpt)
-                                            )
-                                            sessionStore.saveCustomization(customization)
-                                        }
-                                        .padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = styleOpt.shortLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        // Grouped Card 1: Mode, Navigation & Quick Toggles
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(sheetCardFill)
+                                .border(0.75.dp, sheetCardBorder, RoundedCornerShape(24.dp))
+                                .padding(vertical = 10.dp)
                         ) {
-                            LiquidGlassContainer(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                tint = LiquidColors.SurfaceElevated
+                            Text(
+                                text = "Experience Mode",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(segTrackFill)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
+                                ExperienceMode.entries.forEach { modeOpt ->
+                                    val selected = customization.experienceMode == modeOpt
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(if (selected) activePalette.accent else Color.Transparent)
+                                            .clickable { applyExperienceMode(modeOpt) }
+                                            .padding(vertical = 9.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = modeOpt.shortLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(0.5.dp)
+                                    .background(dividerTint)
+                            )
+                            Spacer(Modifier.height(6.dp))
+
+                            Text(
+                                text = "Liquid Glass Navigation",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(segTrackFill)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                LiquidNavStyle.entries.forEach { styleOpt ->
+                                    val selected = customization.bottomNavConfig.navStyle == styleOpt
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(if (selected) activePalette.accent else Color.Transparent)
+                                            .clickable {
+                                                customization = customization.copy(
+                                                    bottomNavConfig = customization.bottomNavConfig.copy(navStyle = styleOpt)
+                                                )
+                                                sessionStore.saveCustomization(customization)
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = styleOpt.shortLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) LiquidColors.contentOnAccent(activePalette.accent) else LiquidColors.TextPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(0.5.dp)
+                                    .background(dividerTint)
+                            )
+
+                            // Theme Mode Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(if (customization.isLightMode) Color(0xFFF59E0B) else Color(0xFF4F46E5)),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    Icon(
+                                        imageVector = if (customization.isLightMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (customization.isLightMode) "Light" else "Dark",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = if (customization.isLightMode) "Light Mode" else "Dark Mode",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.5.sp
+                                        ),
                                         color = LiquidColors.TextPrimary
                                     )
-                                    LiquidEclipseThemeToggle(
-                                        isDarkMode = !customization.isLightMode,
-                                        onToggle = { dark ->
-                                            val nextLight = !dark
-                                            if (customization.isLightMode != nextLight) {
-                                                customization = customization.copy(isLightMode = nextLight)
-                                                sessionStore.saveCustomization(customization)
-                                                themeSpreadNonce++
-                                            }
-                                        },
-                                        width = 84.dp,
-                                        height = 48.dp
+                                    Text(
+                                        text = "Switch between light and dark canvas",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(Modifier.width(10.dp))
+                                LiquidEclipseThemeToggle(
+                                    isDarkMode = !customization.isLightMode,
+                                    onToggle = { dark ->
+                                        val nextLight = !dark
+                                        if (customization.isLightMode != nextLight) {
+                                            customization = customization.copy(isLightMode = nextLight)
+                                            sessionStore.saveCustomization(customization)
+                                            themeSpreadNonce++
+                                        }
+                                    },
+                                    width = 76.dp,
+                                    height = 42.dp
+                                )
                             }
-                            LiquidGlassContainer(
+
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(start = 68.dp, end = 16.dp)
+                                    .height(0.5.dp)
+                                    .background(dividerTint)
+                            )
+
+                            // Seasonal Effects Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
                                     .clickable {
                                         val nextOn = !customization.seasonalEffectsEnabled
                                         customization = customization.copy(seasonalEffectsEnabled = nextOn)
                                         sessionStore.saveCustomization(customization)
-                                    },
-                                shape = RoundedCornerShape(16.dp),
-                                tint = LiquidColors.SurfaceElevated
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF14B8A6)),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = MusicGalleryIcons.AudioEngine,
-                                        contentDescription = "Seasonal Effects",
-                                        tint = if (customization.seasonalEffectsEnabled) activePalette.accent else LiquidColors.TextMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = if (customization.seasonalEffectsEnabled) "Effects: On" else "Effects: Off",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = LiquidColors.TextPrimary
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
+                                Spacer(Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Atmosphere Effects",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.5.sp
+                                        ),
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = if (customization.seasonalEffectsEnabled) "Subtle seasonal motion active" else "Off for a still canvas",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = customization.seasonalEffectsEnabled,
+                                    onCheckedChange = { nextOn ->
+                                        customization = customization.copy(seasonalEffectsEnabled = nextOn)
+                                        sessionStore.saveCustomization(customization)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = activePalette.accent
+                                    )
+                                )
                             }
                         }
 
+                        // Grouped Card 2: Unified Studio & Personalization rows matching Settings hub
                         val quickTools = listOf(
-                            Triple(Icons.Rounded.Tune, "Customize Appearance", "Accent colors, card corners, cover style & home sections") to {
+                            Triple(Icons.Rounded.Tune, Color(0xFFF59E0B), "Customize Appearance" to "Accent colors, card corners, cover style & home sections") to {
                                 showQuickToolsSheet = false
                                 showCustomizeDialog = true
                             },
@@ -2432,56 +2549,85 @@ fun MusicGalleryApp(
                                     ActiveSeason.SUMMER -> Icons.Rounded.WbSunny
                                     else -> MusicGalleryIcons.StudioTune
                                 },
-                                "Profile & Atmosphere",
-                                "Greeting name, region & minimal seasonal ambience"
+                                Color(0xFF06B6D4),
+                                "Profile & Atmosphere" to "Greeting name, region & minimal seasonal ambience"
                             ) to {
                                 showQuickToolsSheet = false
                                 showSeasonDialog = true
                             },
-                            Triple(Icons.Rounded.Palette, "Designer Playground", "Liquid Glass lab, typography & living atmosphere") to {
+                            Triple(Icons.Rounded.Palette, Color(0xFF8B5CF6), "Designer Playground" to "Liquid Glass lab, typography & living atmosphere") to {
                                 showQuickToolsSheet = false
                                 showDesignLab = true
                             },
-                            Triple(Icons.Rounded.SpatialAudio, "Liquid Studio Hub", "4-Stem remix, Auracast, Spatial Audio & LAN sync") to {
+                            Triple(Icons.Rounded.SpatialAudio, Color(0xFFEF4444), "Liquid Studio Hub" to "4-Stem remix, Auracast, Spatial Audio & LAN sync") to {
                                 showQuickToolsSheet = false
                                 showStudioHub = true
                             }
                         )
 
-                        quickTools.forEach { (meta, action) ->
-                            val (icon, title, subtitle) = meta
-                            LiquidGlassContainer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = action),
-                                shape = RoundedCornerShape(18.dp),
-                                tint = LiquidColors.SurfaceElevated
-                            ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(sheetCardFill)
+                                .border(0.75.dp, sheetCardBorder, RoundedCornerShape(24.dp))
+                                .padding(vertical = 6.dp)
+                        ) {
+                            quickTools.forEachIndexed { idx, (meta, action) ->
+                                val (icon, badgeColor, textPair) = meta
+                                val (title, subtitle) = textPair
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .heightIn(min = 60.dp)
+                                        .clickable(onClick = action)
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = title,
-                                        tint = activePalette.accent,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(14.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = title,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(16.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             text = title,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LiquidColors.TextPrimary
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 15.5.sp
+                                            ),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(Modifier.height(1.dp))
                                         Text(
                                             text = subtitle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LiquidColors.TextSecondary
+                                            color = LiquidColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                                if (idx < quickTools.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 68.dp, end = 16.dp)
+                                            .height(0.5.dp)
+                                            .background(dividerTint)
+                                    )
                                 }
                             }
                         }

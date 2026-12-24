@@ -770,7 +770,7 @@ private fun AppearanceSettingsPage(
         item {
             SettingsGroupCard("Animated Liquid Glass Shader", accentColor) {
                 Text(
-                    text = "Live GPU-accelerated AGSL backdrop shaders tuned to your album art & audio.",
+                    text = "Live animated glass backdrops tuned to your album art and music.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LiquidColors.TextSecondary,
                     modifier = Modifier.padding(bottom = 10.dp)
@@ -2119,30 +2119,52 @@ private fun SettingsPageTopBar(
     subtitle: String,
     onBack: () -> Unit
 ) {
+    val isLight = LiquidColors.isLightMode
+    val chromeFill = if (isLight) {
+        LiquidColors.SurfaceElevated.copy(alpha = 0.90f)
+    } else {
+        Color(0xFF1A1D24).copy(alpha = 0.86f)
+    }
+    val chromeBorder = if (isLight) {
+        LiquidColors.GlassBorder
+    } else {
+        Color.White.copy(alpha = 0.14f)
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(top = 2.dp, bottom = 6.dp)
+            .padding(top = 4.dp, bottom = 8.dp)
     ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.CenterStart)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(chromeFill)
+                .border(0.75.dp, chromeBorder, CircleShape)
+                .tactilePress(pressedScale = 0.92f, onClick = onBack),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                tint = LiquidColors.TextPrimary,
+                modifier = Modifier.size(20.dp)
+            )
         }
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 52.dp),
+                .padding(horizontal = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = LiquidColors.TextPrimary,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
@@ -2151,7 +2173,7 @@ private fun SettingsPageTopBar(
                     style = MaterialTheme.typography.bodySmall,
                     color = LiquidColors.TextSecondary,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -2161,47 +2183,19 @@ private fun SettingsPageTopBar(
 
 @Composable
 private fun SettingsSectionLabel(text: String) {
-    val railColor = LiquidColors.GlassBorder.copy(alpha = 0.65f)
-    Row(
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.15.sp
+        ),
+        color = LiquidColors.TextSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, railColor)
-                    )
-                )
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.15.sp
-            ),
-            color = LiquidColors.TextSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp)
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(railColor, Color.Transparent)
-                    )
-                )
-        )
-    }
+            .padding(start = 6.dp, top = 8.dp, bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -2212,45 +2206,62 @@ private fun SettingsCategoryCard(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    CalmSurfaceCard(
+    val cardFill = if (LiquidColors.isLightMode) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+    val cardBorder = if (LiquidColors.isLightMode) LiquidColors.GlassBorder.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(cardFill)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(24.dp))
+            .heightIn(min = 64.dp)
             .semantics(mergeDescendants = true) {}
-            .tactilePress(pressedScale = 0.98f, onClick = onClick),
-        shape = RoundedCornerShape(24.dp)
+            .tactilePress(pressedScale = 0.98f, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(accentColor),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(24.dp)
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = LiquidColors.TextPrimary
-                )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.5.sp
+                ),
+                color = LiquidColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = LiquidColors.TextSecondary
-            )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = LiquidColors.TextSecondary.copy(alpha = 0.7f)
+        )
     }
 }
 
@@ -2260,41 +2271,33 @@ private fun SettingsGroupCard(
     accentColor: Color,
     content: @Composable () -> Unit
 ) {
-    CalmSurfaceCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp)
+    val cardFill = if (LiquidColors.isLightMode) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+    val cardBorder = if (LiquidColors.isLightMode) LiquidColors.GlassBorder.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(cardFill)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(24.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.1.sp
-                ),
-                color = accentColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 2.dp)
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                LiquidColors.GlassBorder.copy(alpha = 0.45f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-            content()
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.1.sp
+            ),
+            color = accentColor,
+            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(LiquidColors.GlassBorder.copy(alpha = 0.22f))
+        )
+        content()
     }
 }
 
@@ -2303,13 +2306,21 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(selected = selected, onClick = onClick)
-        Text(label, color = LiquidColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            color = LiquidColors.TextPrimary,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = 15.sp
+            )
+        )
     }
 }
 
@@ -2318,6 +2329,7 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -2325,7 +2337,10 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         Text(
             text = label,
             color = LiquidColors.TextPrimary,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp
+            ),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
