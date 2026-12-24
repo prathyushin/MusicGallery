@@ -403,9 +403,14 @@ fun OpenMusicScreen(
                     limitPerSource = 12,
                     onPartial = { partial ->
                         if (feedSessionId != session) return@fetchUnifiedPageProgressive
-                        val clean = partial
-                            .distinctBy { "${it.provider}_${it.id}" }
-                            .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                        val clean = com.prathyushin.musicgallery.radio.CanonicalTrackMatcher.deduplicatePreferOriginal(
+                            items = partial
+                                .distinctBy { "${it.provider}_${it.id}" }
+                                .filterNot { "${provider.name}:${it.id}" in hiddenKeys },
+                            titleOf = { it.title },
+                            artistOf = { it.artist },
+                            durationOf = { it.durationMs }
+                        )
                         if (clean.isNotEmpty()) {
                             directTracks = clean
                             loading = false
@@ -413,9 +418,14 @@ fun OpenMusicScreen(
                     }
                 )
                 if (feedSessionId != session) return@launch
-                val finalList = res.getOrNull().orEmpty()
-                    .distinctBy { "${it.provider}_${it.id}" }
-                    .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                val finalList = com.prathyushin.musicgallery.radio.CanonicalTrackMatcher.deduplicatePreferOriginal(
+                    items = res.getOrNull().orEmpty()
+                        .distinctBy { "${it.provider}_${it.id}" }
+                        .filterNot { "${provider.name}:${it.id}" in hiddenKeys },
+                    titleOf = { it.title },
+                    artistOf = { it.artist },
+                    durationOf = { it.durationMs }
+                )
                 if (finalList.isNotEmpty()) {
                     directTracks = finalList
                     loading = false
@@ -453,9 +463,14 @@ fun OpenMusicScreen(
                 }
                 res.onSuccess { list ->
                     if (feedSessionId != session) return@onSuccess
-                    val clean = list
-                        .distinctBy { "${it.provider}_${it.id}" }
-                        .filterNot { "${provider.name}:${it.id}" in hiddenKeys }
+                    val clean = com.prathyushin.musicgallery.radio.CanonicalTrackMatcher.deduplicatePreferOriginal(
+                        items = list
+                            .distinctBy { "${it.provider}_${it.id}" }
+                            .filterNot { "${provider.name}:${it.id}" in hiddenKeys },
+                        titleOf = { it.title },
+                        artistOf = { it.artist },
+                        durationOf = { it.durationMs }
+                    )
                     if (clean.isNotEmpty()) {
                         val freshlyOrdered = freshnessEngine.orderFreshFeed(clean)
                         directTracks = freshlyOrdered
@@ -539,6 +554,9 @@ fun OpenMusicScreen(
                 loadingMore = false
             } else {
                 val existingKeys = directTracks.map { "${it.provider}_${it.id}" }.toSet()
+                val existingCanonicalKeys = directTracks.map {
+                    com.prathyushin.musicgallery.radio.CanonicalTrackMatcher.canonicalKey(it.title, it.artist)
+                }.toSet()
                 val filters = OpenMusicQuickFilter.entries
                 val activeFilter = if (currentRotation == 0) quickFilter else filters[(quickFilter.ordinal + currentRotation) % filters.size]
                 val songQ = if (currentRotation == 0) query.ifBlank { activeFilter.songQuery } else activeFilter.songQuery
@@ -546,9 +564,15 @@ fun OpenMusicScreen(
 
                 val fetched = fetchDirectPage(provider, songQ, radioQ, nextPage).getOrNull().orEmpty()
                 if (feedSessionId != session) return@launch
-                var fresh = fetched
-                    .distinctBy { "${it.provider}_${it.id}" }
-                    .filterNot { "${it.provider}_${it.id}" in existingKeys || "${provider.name}:${it.id}" in hiddenKeys }
+                var fresh = com.prathyushin.musicgallery.radio.CanonicalTrackMatcher.deduplicatePreferOriginal(
+                    items = fetched
+                        .distinctBy { "${it.provider}_${it.id}" }
+                        .filterNot { "${it.provider}_${it.id}" in existingKeys || "${provider.name}:${it.id}" in hiddenKeys },
+                    titleOf = { it.title },
+                    artistOf = { it.artist },
+                    durationOf = { it.durationMs },
+                    alreadyShownKeys = existingCanonicalKeys
+                )
 
                 if (fresh.isEmpty()) {
                     // Rotate into next discovery filter so endless scrolling always surfaces fresh music

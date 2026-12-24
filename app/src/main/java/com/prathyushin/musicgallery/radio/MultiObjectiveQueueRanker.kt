@@ -24,7 +24,8 @@ data class RankerCandidate(
     val lastPlayedMs: Long,
     val snoozedUntilMs: Long = 0L,
     val tasteExcluded: Boolean = false,
-    val sourceArm: StrategyArm = StrategyArm.COMFORT_FAVORITES
+    val sourceArm: StrategyArm = StrategyArm.COMFORT_FAVORITES,
+    val canonicalKey: String = ""
 )
 
 data class RankedQueueItem(
@@ -183,10 +184,14 @@ object MultiObjectiveQueueRanker {
     ): List<RankedQueueItem> {
         if (candidates.isEmpty() || limit <= 0) return emptyList()
 
-        // Filter out actively snoozed tracks (SDT Autonomy)
+        // Filter out actively snoozed tracks (SDT Autonomy) and unify spelling duplicates by canonicalKey
+        val recentCanonicalKeys = recentHistory
+            .mapNotNull { it.canonicalKey.takeIf(String::isNotBlank) }
+            .toSet()
         val eligible = candidates
             .filter { it.snoozedUntilMs <= nowMs }
-            .distinctBy { it.trackId }
+            .filterNot { it.canonicalKey.isNotBlank() && it.canonicalKey in recentCanonicalKeys }
+            .distinctBy { it.canonicalKey.ifBlank { it.trackId } }
             .toMutableList()
 
         val selected = mutableListOf<RankedQueueItem>()
