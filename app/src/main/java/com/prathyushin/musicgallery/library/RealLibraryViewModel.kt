@@ -47,7 +47,7 @@ import java.io.File
 
 class RealLibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MusicGalleryDatabase(application.applicationContext)
-    private val smartQueueDb = SmartQueueDatabase(application.applicationContext)
+    private val smartQueueDb = SmartQueueDatabase.getInstance(application.applicationContext)
     private val indicSearchDb = IndicSearchDatabase(application.applicationContext)
     private val sessionPenalties = mutableMapOf<Long, Float>()
 

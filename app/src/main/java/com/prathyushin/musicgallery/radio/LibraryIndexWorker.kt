@@ -22,7 +22,7 @@ class LibraryIndexWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val db = SmartQueueDatabase(applicationContext)
+        val db = SmartQueueDatabase.getInstance(applicationContext)
         val pending = db.getTracksNeedingEmbeddingUpgrade(
             modelVersion = AudioEmbeddingEngine.MODEL_VERSION,
             limit = BATCH_SIZE

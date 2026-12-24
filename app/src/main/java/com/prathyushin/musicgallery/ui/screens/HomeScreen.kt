@@ -256,7 +256,7 @@ fun HomeScreen(
                             color = LiquidColors.TextPrimary
                         )
                     }
-                    items(listenNowRecents.take(6), key = { "bc_rec_${it.id}" }) { track ->
+                    items(listenNowRecents.distinctBy { it.id }.take(6), key = { "bc_rec_${it.id}" }) { track ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -305,7 +305,7 @@ fun HomeScreen(
                                 color = LiquidColors.TextPrimary
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                items(albums.take(18), key = { "bc_alb_${it.id}" }) { album ->
+                                items(albums.distinctBy { "${it.id}_${it.name}" }.take(18), key = { "bc_alb_${it.id}_${it.name}" }) { album ->
                                     Column(
                                         modifier = Modifier
                                             .width(146.dp)
@@ -345,7 +345,7 @@ fun HomeScreen(
                                 color = LiquidColors.TextPrimary
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(favoriteTracks.take(12), key = { "bc_fav_${it.id}" }) { fav ->
+                                items(favoriteTracks.distinctBy { it.id }.take(12), key = { "bc_fav_${it.id}" }) { fav ->
                                     Column(
                                         modifier = Modifier
                                             .width(124.dp)
@@ -673,7 +673,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(favoriteTracks, key = { "filter-fav-${it.id}" }) { track ->
+                items(favoriteTracks.distinctBy { it.id }, key = { "filter-fav-${it.id}" }) { track ->
                     TrackRow(
                         track = track,
                         isPlayingCurrent = track.id == currentTrackId,
@@ -1202,7 +1202,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         userScrollEnabled = false
                     ) {
-                        items(quickPicks, key = { it.id }) { track ->
+                        items(quickPicks.distinctBy { it.id }, key = { it.id }) { track ->
                             LiquidGlassContainer(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1286,7 +1286,7 @@ fun HomeScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recentlyAdded.take(10), key = { "recent-${it.id}" }) { track ->
+                        items(recentlyAdded.distinctBy { it.id }.take(10), key = { "recent-${it.id}" }) { track ->
                             LiquidGlassContainer(
                                 modifier = Modifier
                                     .width(136.dp)

@@ -27,7 +27,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import androidx.annotation.OptIn
-import android.media.LoudnessCodecController
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -127,7 +126,7 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         database = MusicGalleryDatabase(applicationContext)
-        smartQueueDb = SmartQueueDatabase(applicationContext)
+        smartQueueDb = SmartQueueDatabase.getInstance(applicationContext)
         sessionStore = SessionStore(applicationContext)
         val executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
         bitmapExecutor = executor
@@ -193,7 +192,7 @@ class MusicPlaybackService : MediaLibraryService() {
         preloadCoordinator = QueuePreloadCoordinator(applicationContext, serviceScope, preloadControl)
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
-                val snaps = com.prathyushin.musicgallery.radio.SmartQueueDatabase(applicationContext).loadBanditSnapshots()
+                val snaps = smartQueueDb.loadBanditSnapshots()
                 if (snaps.isNotEmpty()) linUcbBandit.restoreSnapshots(snaps)
             }
         }
@@ -239,8 +238,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 hapticsEngine.attachToAudioSession(audioSessionId, sessionStore.isMusicHapticsEnabled())
                 if (Build.VERSION.SDK_INT >= 35 && audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
                     runCatching {
-                        (loudnessCodecController as? LoudnessCodecController)?.close()
-                        loudnessCodecController = LoudnessCodecController.create(audioSessionId)
+                        Api35LoudnessBridge.close(loudnessCodecController)
+                        loudnessCodecController = Api35LoudnessBridge.create(audioSessionId)
                     }
                 }
             }
@@ -314,7 +313,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                 dayOfWeek = (cal.get(java.util.Calendar.DAY_OF_WEEK) - java.util.Calendar.SUNDAY).coerceIn(0, 6),
                                 noveltyPref = sessionStore.getRadioTunerMode().tau
                             ).toUnitVector()
-                            val sqDb = com.prathyushin.musicgallery.radio.SmartQueueDatabase(applicationContext)
+                            val sqDb = smartQueueDb
                             sqDb.recordTelemetryEvent(
                                 sessionId = telemetrySessionId,
                                 trackId = outgoingId,
@@ -1189,7 +1188,7 @@ class MusicPlaybackService : MediaLibraryService() {
         effectsEngine.release()
         hapticsEngine.release()
         if (Build.VERSION.SDK_INT >= 35) {
-            runCatching { (loudnessCodecController as? LoudnessCodecController)?.close() }
+            runCatching { Api35LoudnessBridge.close(loudnessCodecController) }
         }
         loudnessCodecController = null
         mediaSession?.run {
@@ -1344,5 +1343,14 @@ class MusicPlaybackService : MediaLibraryService() {
         const val ARG_PRESET_INDEX = "preset_index"
         const val ARG_STRENGTH = "strength"
         const val ARG_SECONDS = "seconds"
+    }
+}
+
+
+@androidx.annotation.RequiresApi(35)
+private object Api35LoudnessBridge {
+    fun create(audioSessionId: Int): Any = android.media.LoudnessCodecController.create(audioSessionId)
+    fun close(controller: Any?) {
+        (controller as? android.media.LoudnessCodecController)?.close()
     }
 }

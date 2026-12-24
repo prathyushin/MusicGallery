@@ -956,7 +956,7 @@ fun OpenMusicScreen(
             selectedProvider == OpenCatalogProvider.SOUNDCLOUD ||
             selectedProvider == OpenCatalogProvider.PLUGINS
         ) {
-            items(registryTracks, key = { it.resolvedStableKey() }) { rTrack ->
+            items(registryTracks.distinctBy { it.resolvedStableKey() }, key = { it.resolvedStableKey() }) { rTrack ->
                 val isPlayingThis = currentTrackId == rTrack.id
                 val durationLabel = remember(rTrack.durationMs) { formatCatalogDuration(rTrack.durationMs) }
                 CalmSurfaceCard(
@@ -1029,7 +1029,7 @@ fun OpenMusicScreen(
                 }
             }
         } else if (selectedProvider != OpenCatalogProvider.ARCHIVE) {
-            items(directTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
+            items(directTracks.distinctBy { "${it.provider}_${it.id}" }, key = { "${it.provider}_${it.id}" }) { catTrack ->
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
                 val pillColor = if (catTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
@@ -1193,7 +1193,7 @@ fun OpenMusicScreen(
                 }
             }
         } else {
-            items(items, key = { it.identifier }) { item ->
+            items(items.distinctBy { it.identifier }, key = { it.identifier }) { item ->
                 val expectedId = remember(item.identifier) { OpenMusicCatalog.deterministicStreamId(item.identifier) }
                 val isPlayingThis = currentTrackId == expectedId
                 val isResolving = resolvingId == item.identifier

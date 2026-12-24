@@ -58,11 +58,20 @@ object CanonicalTrackMatcher {
         RegexOption.IGNORE_CASE
     )
 
+    private val ANY_BRACKET_REGEX = Regex("""[\(\[\{][^)\]\}]*[\)\]\}]""")
+    private val ARTIST_SPLIT_REGEX = Regex("""[,&+/]""")
+    private val COMBINING_MARKS_REGEX = Regex("""\p{Mn}+""")
+    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
+    private val VARIANT_REGEXES: List<Pair<String, Regex>> = VARIANT_KEYWORDS.map { kw ->
+        kw to Regex("""\b${Regex.escape(kw)}\b""")
+    }
+
     fun extractIdentity(rawTitle: String, rawArtist: String): CanonicalIdentity {
         val lowerTitle = rawTitle.lowercase()
-        val detectedVariant = VARIANT_KEYWORDS.firstOrNull { kw ->
-            Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(lowerTitle)
-        }
+        val detectedVariant = VARIANT_REGEXES.firstOrNull { (_, rx) ->
+            rx.containsMatchIn(lowerTitle)
+        }?.first
 
         // Count noisy uploader artifacts so deduplication prefers official/clean originals
         var noise = 0
@@ -89,7 +98,7 @@ object CanonicalTrackMatcher {
         // Strip noise brackets, variant parentheticals, feat clauses, and pipe suffixes
         var cleanTitle = workingTitle
             .replace(NOISE_BRACKET_REGEX, " ")
-            .replace(Regex("""[\(\[\{][^)\]\}]*[\)\]\}]""")) { match ->
+            .replace(ANY_BRACKET_REGEX) { match ->
                 val inner = match.value.lowercase()
                 if (VARIANT_KEYWORDS.any { inner.contains(it) }) " " else match.value
             }
@@ -100,7 +109,7 @@ object CanonicalTrackMatcher {
 
         var cleanArtist = workingArtist
             .replace(FEAT_SPLIT_REGEX, " ")
-            .replace(Regex("""[,&+/]"""), " ")
+            .replace(ARTIST_SPLIT_REGEX, " ")
             .let(::normalizeText)
 
         // Collapse dotted initials ("a. r. rahman" -> "ar rahman")
@@ -306,11 +315,11 @@ object CanonicalTrackMatcher {
 
     private fun normalizeText(raw: String): String {
         val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(COMBINING_MARKS_REGEX, "")
         return decomposed
             .lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALNUM_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
     }
 

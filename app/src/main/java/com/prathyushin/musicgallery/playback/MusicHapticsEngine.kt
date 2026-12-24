@@ -55,14 +55,8 @@ class MusicHapticsEngine {
 
         val effect: VibrationEffect = if (Build.VERSION.SDK_INT >= 36) {
             runCatching {
-                VibrationEffect.BasicEnvelopeBuilder()
-                    .setInitialSharpness(sharp)
-                    .addControlPoint(amp, sharp, 28L)
-                    .addControlPoint(0.0f, (sharp * 0.4f).coerceIn(0f, 1f), 44L)
-                    .build()
-            }.getOrElse {
-                VibrationEffect.createOneShot(32L, (amp * 255f).toInt().coerceIn(24, 255))
-            }
+                Api36BeatEnvelopeBridge.buildOrNull(vibrator, amp, sharp)
+            }.getOrNull() ?: VibrationEffect.createOneShot(32L, (amp * 255f).toInt().coerceIn(24, 255))
         } else {
             VibrationEffect.createOneShot(32L, (amp * 255f).toInt().coerceIn(24, 255))
         }
@@ -101,5 +95,18 @@ class MusicHapticsEngine {
         }
 
         fun isPwleSupported(): Boolean = Build.VERSION.SDK_INT >= 36
+    }
+}
+
+
+@androidx.annotation.RequiresApi(36)
+private object Api36BeatEnvelopeBridge {
+    fun buildOrNull(vibrator: Vibrator, amp: Float, sharp: Float): VibrationEffect? {
+        if (!vibrator.areEnvelopeEffectsSupported()) return null
+        return VibrationEffect.BasicEnvelopeBuilder()
+            .setInitialSharpness(sharp)
+            .addControlPoint(amp, sharp, 28L)
+            .addControlPoint(0.0f, (sharp * 0.4f).coerceIn(0f, 1f), 44L)
+            .build()
     }
 }

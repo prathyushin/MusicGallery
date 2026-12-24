@@ -44,12 +44,20 @@ data class PlaybackEventRecord(
     val msPlayed: Long
 )
 
-class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    init {
+        runCatching { setWriteAheadLoggingEnabled(true) }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
-        db.setForeignKeyConstraintsEnabled(true)
-        db.enableWriteAheadLogging()
+        runCatching { db.setForeignKeyConstraintsEnabled(true) }
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Never crash if a debug/test build downgrades schema version
+        createV3ArchitectureTables(db)
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -658,6 +666,15 @@ class SmartQueueDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, 
     companion object {
         private const val DB_NAME = "smart_queue.db"
         private const val DB_VERSION = 3
+
+        @Volatile
+        private var sharedInstance: SmartQueueDatabase? = null
+
+        fun getInstance(context: Context): SmartQueueDatabase {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: SmartQueueDatabase(context.applicationContext).also { sharedInstance = it }
+            }
+        }
 
         const val DDL_TRACKS = """
             CREATE TABLE IF NOT EXISTS tracks (

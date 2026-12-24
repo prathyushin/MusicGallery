@@ -217,7 +217,7 @@ fun MusicUiHomeScreen(
                         color = LiquidColors.TextPrimary
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(featuredAlbums, key = { "mui_alb_${it.id}" }) { album ->
+                        items(featuredAlbums.distinctBy { "${it.id}_${it.name}" }, key = { "mui_alb_${it.id}_${it.name}" }) { album ->
                             val leadTrack = album.tracks.firstOrNull()
                             Column(
                                 modifier = Modifier

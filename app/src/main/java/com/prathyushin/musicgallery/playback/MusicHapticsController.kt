@@ -88,16 +88,7 @@ object MusicHapticsController {
 
         if (Build.VERSION.SDK_INT >= 36) {
             val pwlePlayed = runCatching {
-                if (!vibrator.areEnvelopeEffectsSupported()) return@runCatching false
-                val envelope = VibrationEffect.BasicEnvelopeBuilder()
-                    .setInitialSharpness(0.25f)
-                    .addControlPoint(0.55f, 0.50f, 38L)
-                    .addControlPoint(0.0f, 0.20f, CELEBRATION_PAUSE_MS.toLong())
-                    .addControlPoint(0.95f, 0.90f, 22L)
-                    .addControlPoint(0.0f, 0.35f, 26L)
-                    .build()
-                vibrator.vibrate(envelope)
-                true
+                Api36EnvelopeHaptics.playCelebration(vibrator, CELEBRATION_PAUSE_MS.toLong())
             }.getOrDefault(false)
             if (pwlePlayed) return
         }
@@ -129,5 +120,22 @@ object MusicHapticsController {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
+    }
+}
+
+
+@androidx.annotation.RequiresApi(36)
+private object Api36EnvelopeHaptics {
+    fun playCelebration(vibrator: Vibrator, pauseMs: Long): Boolean {
+        if (!vibrator.areEnvelopeEffectsSupported()) return false
+        val envelope = VibrationEffect.BasicEnvelopeBuilder()
+            .setInitialSharpness(0.25f)
+            .addControlPoint(0.55f, 0.50f, 38L)
+            .addControlPoint(0.0f, 0.20f, pauseMs)
+            .addControlPoint(0.95f, 0.90f, 22L)
+            .addControlPoint(0.0f, 0.35f, 26L)
+            .build()
+        vibrator.vibrate(envelope)
+        return true
     }
 }
