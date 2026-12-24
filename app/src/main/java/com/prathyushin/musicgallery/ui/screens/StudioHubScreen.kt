@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -153,50 +155,107 @@ fun StudioHubScreen(
             .background(LiquidColors.Background)
             .statusBarsPadding()
     ) {
-        // Header
+        val isLightStudio = LiquidColors.isLightMode
+        val studioChromeFill = if (isLightStudio) LiquidColors.SurfaceElevated.copy(alpha = 0.90f) else Color(0xFF1A1D24).copy(alpha = 0.86f)
+        val studioChromeBorder = if (isLightStudio) LiquidColors.GlassBorder else Color.White.copy(alpha = 0.14f)
+        val studioPillFill = if (isLightStudio) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+        val studioPillBorder = if (isLightStudio) LiquidColors.GlassBorder.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f)
+
+        // Unified Settings-style Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = LiquidColors.TextPrimary)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(studioChromeFill)
+                    .border(0.75.dp, studioChromeBorder, CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = LiquidColors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Liquid Glass Studio",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = LiquidColors.TextPrimary
+                    text = "Liquid Glass Studio",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "Spatial · Sonic Globe · Remix · Audiophile · LAN",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LiquidColors.TextSecondary
+                    text = "Spatial · Sonic Globe · Remix · Audiophile · LAN",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            FilterChip(
-                selected = adaptive.isTabletopCandidate,
-                onClick = { forceTabletop = !forceTabletop },
-                label = { Text(if (adaptive.isTabletopCandidate) "Tabletop On" else "Tabletop") }
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (adaptive.isTabletopCandidate) accentColor else studioPillFill)
+                    .border(
+                        width = 0.75.dp,
+                        color = if (adaptive.isTabletopCandidate) Color.Transparent else studioPillBorder,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { forceTabletop = !forceTabletop }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (adaptive.isTabletopCandidate) "Tabletop On" else "Tabletop",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (adaptive.isTabletopCandidate) LiquidColors.contentOnAccent(accentColor) else LiquidColors.TextPrimary,
+                    maxLines = 1
+                )
+            }
         }
 
-        // Tabs
+        // Sleek Pill Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             StudioTab.entries.forEach { tab ->
-                FilterChip(
-                    selected = activeTab == tab,
-                    onClick = { activeTab = tab },
-                    label = { Text(tab.label) }
-                )
+                val selected = activeTab == tab
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) accentColor else studioPillFill)
+                        .border(
+                            width = 0.75.dp,
+                            color = if (selected) Color.Transparent else studioPillBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { activeTab = tab }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) LiquidColors.contentOnAccent(accentColor) else LiquidColors.TextPrimary,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -253,8 +312,8 @@ fun StudioHubScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             when (activeTab) {
@@ -853,21 +912,32 @@ private fun StudioCard(
     accentColor: Color,
     content: @Composable () -> Unit
 ) {
+    val cardFill = if (LiquidColors.isLightMode) LiquidColors.SurfaceElevated else Color(0xFF15181F)
+    val cardBorder = if (LiquidColors.isLightMode) LiquidColors.GlassBorder.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.06f)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
-            .padding(16.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(cardFill)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(24.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.1.sp
+            ),
             color = accentColor,
-            fontWeight = FontWeight.Bold
+            modifier = Modifier.padding(start = 2.dp)
         )
-        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(LiquidColors.GlassBorder.copy(alpha = 0.22f))
+        )
         content()
     }
 }
