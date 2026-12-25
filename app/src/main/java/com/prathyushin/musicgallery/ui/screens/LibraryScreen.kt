@@ -23,6 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.CircularProgressIndicator
+import com.prathyushin.musicgallery.data.HybridLibraryManager
+import com.prathyushin.musicgallery.data.LibraryOrigin
+import com.prathyushin.musicgallery.data.LibraryOriginFilter
+import com.prathyushin.musicgallery.data.TrackDownloadStatus
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -117,6 +127,8 @@ fun LibraryScreen(
     onImportM3u8AsPlaylist: (() -> Unit)? = null,
     onSaveFolderAsPlaylist: ((FolderGroup) -> Unit)? = null,
     savedStreamTracks: List<Track> = emptyList(),
+    downloadStatuses: Map<Long, TrackDownloadStatus> = emptyMap(),
+    onDownloadTrack: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -422,32 +434,197 @@ fun LibraryScreen(
             }
 
             LibraryTab.SONGS -> {
-                if (tracks.isEmpty()) {
-                    EmptyLibraryState()
-                } else {
-                    val songsListState = rememberLazyListState()
-                    LazyColumn(
-                        state = songsListState,
-                        modifier = Modifier.elasticOverscroll(songsListState),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = 165.dp)
+                var originFilter by remember { mutableStateOf(LibraryOriginFilter.ALL) }
+                val downloadedIds = remember(downloadStatuses) {
+                    downloadStatuses.filterValues { it == TrackDownloadStatus.DOWNLOADED }.keys
+                }
+                val unifiedEntries = remember(tracks, savedStreamTracks, downloadedIds) {
+                    HybridLibraryManager.mergeUnifiedLibrary(
+                        localTracks = tracks,
+                        streamedTracks = savedStreamTracks,
+                        downloadedTrackIds = downloadedIds
+                    )
+                }
+                val localCount = remember(unifiedEntries) { unifiedEntries.count { it.origin == LibraryOrigin.LOCAL } }
+                val downloadedCount = remember(unifiedEntries) { unifiedEntries.count { it.origin == LibraryOrigin.DOWNLOADED } }
+                val streamedCount = remember(unifiedEntries) { unifiedEntries.count { it.origin == LibraryOrigin.STREAMED } }
+                val visibleEntries = remember(unifiedEntries, originFilter) {
+                    HybridLibraryManager.filterByOrigin(unifiedEntries, originFilter)
+                }
+                val visibleTracks = remember(visibleEntries) { visibleEntries.map { it.track } }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Unified Library source filter chips (All · Local · Downloaded · Streamed)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(bottom = 10.dp)
                     ) {
-                        items(tracks, key = { it.id }) { track ->
-                            TrackRow(
-                                track = track,
-                                isPlayingCurrent = track.id == currentTrackId,
-                                isFavorite = track.id in favorites,
-                                onClick = {
-                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    onPlayTracks(tracks, idx)
-                                },
-                                onToggleFavorite = { onToggleFavorite(track.id) },
-                                onStartRadio = { onStartRadio(track) },
-                                onPlayNext = { onPlayNext(track) },
-                                onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                    onInspectTrack = { onInspectTrack(track) }
-                            )
+                        items(LibraryOriginFilter.entries) { filter ->
+                            val count = when (filter) {
+                                LibraryOriginFilter.ALL -> unifiedEntries.size
+                                LibraryOriginFilter.LOCAL -> localCount
+                                LibraryOriginFilter.DOWNLOADED -> downloadedCount
+                                LibraryOriginFilter.STREAMED -> streamedCount
+                            }
+                            val selected = originFilter == filter
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) accentColor.copy(alpha = 0.20f)
+                                        else if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.04f)
+                                        else Color.White.copy(alpha = 0.05f)
+                                    )
+                                    .border(
+                                        0.75.dp,
+                                        if (selected) accentColor.copy(alpha = 0.55f) else LiquidColors.GlassBorder,
+                                        CircleShape
+                                    )
+                                    .clickable { originFilter = filter }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "${filter.label} ($count)",
+                                    color = if (selected) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    if (visibleEntries.isEmpty()) {
+                        val emptyTitle = when (originFilter) {
+                            LibraryOriginFilter.ALL -> "Your unified library is empty"
+                            LibraryOriginFilter.LOCAL -> "No local files yet"
+                            LibraryOriginFilter.DOWNLOADED -> "No downloaded tracks yet"
+                            LibraryOriginFilter.STREAMED -> "No streamed tracks saved yet"
+                        }
+                        val emptySub = when (originFilter) {
+                            LibraryOriginFilter.STREAMED -> "Play or like tracks from Online Discover to see them here."
+                            LibraryOriginFilter.DOWNLOADED -> "Tap the download icon on any streamed track to save it offline."
+                            else -> "Local songs and streamed tracks appear together here."
+                        }
+                        EmptyLibraryState(emptyTitle, emptySub)
+                    } else {
+                        val songsListState = rememberLazyListState()
+                        LazyColumn(
+                            state = songsListState,
+                            modifier = Modifier.elasticOverscroll(songsListState),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            contentPadding = PaddingValues(bottom = 165.dp)
+                        ) {
+                            items(visibleEntries, key = { it.track.id }) { entry ->
+                                val track = entry.track
+                                val dlStatus = downloadStatuses[track.id] ?: TrackDownloadStatus.IDLE
+                                val badgeColor = when (entry.origin) {
+                                    LibraryOrigin.LOCAL -> LiquidColors.TextSecondary
+                                    LibraryOrigin.DOWNLOADED -> Color(0xFF34D399)
+                                    LibraryOrigin.STREAMED -> accentColor
+                                }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            TrackRow(
+                                                track = track,
+                                                isPlayingCurrent = track.id == currentTrackId,
+                                                isFavorite = track.id in favorites,
+                                                onClick = {
+                                                    val idx = visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                                    onPlayTracks(visibleTracks, idx)
+                                                },
+                                                onToggleFavorite = { onToggleFavorite(track.id) },
+                                                onStartRadio = { onStartRadio(track) },
+                                                onPlayNext = { onPlayNext(track) },
+                                                onAddToQueue = { onAddToQueue(track) },
+                                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                                onInspectTrack = { onInspectTrack(track) }
+                                            )
+                                        }
+                                        // Origin badge + 1-tap Streamed -> Download action
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(end = 4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(badgeColor.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = when (entry.origin) {
+                                                        LibraryOrigin.LOCAL -> Icons.Rounded.Storage
+                                                        LibraryOrigin.DOWNLOADED -> Icons.Rounded.CloudDone
+                                                        LibraryOrigin.STREAMED -> Icons.Rounded.CloudQueue
+                                                    },
+                                                    contentDescription = entry.origin.badgeLabel,
+                                                    tint = badgeColor,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Text(
+                                                    text = entry.origin.badgeLabel,
+                                                    color = badgeColor,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            if (entry.origin == LibraryOrigin.STREAMED && onDownloadTrack != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(accentColor.copy(alpha = 0.14f))
+                                                        .clickable(enabled = dlStatus != TrackDownloadStatus.DOWNLOADING) {
+                                                            onDownloadTrack(track)
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    when (dlStatus) {
+                                                        TrackDownloadStatus.DOWNLOADING -> {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(14.dp),
+                                                                strokeWidth = 1.8.dp,
+                                                                color = accentColor
+                                                            )
+                                                        }
+                                                        TrackDownloadStatus.DOWNLOADED -> {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.CheckCircle,
+                                                                contentDescription = "Downloaded",
+                                                                tint = Color(0xFF34D399),
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                        else -> {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Download,
+                                                                contentDescription = "Download offline",
+                                                                tint = accentColor,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

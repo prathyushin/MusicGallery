@@ -1129,8 +1129,16 @@ fun MusicGalleryApp(
         if (streamEntries.isNotEmpty()) {
             streamTracksById = streamTracksById + streamEntries
         }
-        val targetIndex = filtered.indexOfFirst { it.id == requested.id }.takeIf { it >= 0 } ?: 0
-        controller.playQueue(filtered, targetIndex)
+        val (preferredQueue, upgradedCount) = com.prathyushin.musicgallery.data.HybridLibraryManager.resolvePreferredQueue(
+            queue = filtered,
+            localLibrary = tracks
+        )
+        val rawIndex = filtered.indexOfFirst { it.id == requested.id }.takeIf { it >= 0 } ?: 0
+        val targetIndex = rawIndex.coerceIn(0, preferredQueue.lastIndex)
+        if (upgradedCount > 0 && rawIndex in filtered.indices && preferredQueue[targetIndex].id != filtered[rawIndex].id) {
+            Toast.makeText(context, "Playing instant local copy", Toast.LENGTH_SHORT).show()
+        }
+        controller.playQueue(preferredQueue, targetIndex)
     }
 
     LaunchedEffect(pendingNotifAction, tracks.size, daylistMix) {
@@ -1570,9 +1578,40 @@ fun MusicGalleryApp(
                                         modifier = screenModifier
                                     )
 
-                                    AppDestination.LIBRARY -> LibraryScreen(
-                                        savedStreamTracks = streamTracksById.values.toList(),
-                                        tracks = tracks,
+                                    AppDestination.LIBRARY -> {
+                                        val hybridDownloadStatuses by com.prathyushin.musicgallery.data.HybridDownloadCoordinator.statuses.collectAsState()
+                                        LibraryScreen(
+                                            savedStreamTracks = streamTracksById.values.toList(),
+                                            downloadStatuses = hybridDownloadStatuses,
+                                            onDownloadTrack = { streamTrack ->
+                                                com.prathyushin.musicgallery.data.HybridDownloadCoordinator.markDownloading(streamTrack.id)
+                                                Toast.makeText(context, "Saving '${streamTrack.title}' offline…", Toast.LENGTH_SHORT).show()
+                                                appScope.launch {
+                                                    val res = OpenMusicCatalog.downloadTrackOffline(context.applicationContext, streamTrack)
+                                                    res.onSuccess { msg ->
+                                                        com.prathyushin.musicgallery.data.HybridDownloadCoordinator.markDownloaded(streamTrack.id)
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                        MusicGalleryNotificationCenter.notifyDownloadCompleted(
+                                                            context.applicationContext,
+                                                            streamTrack.title,
+                                                            msg
+                                                        )
+                                                        if ((activity as? MainActivity)?.hasAudioPermission() == true) {
+                                                            libraryViewModel.scanLibrary()
+                                                        }
+                                                    }.onFailure { err ->
+                                                        com.prathyushin.musicgallery.data.HybridDownloadCoordinator.markFailed(streamTrack.id)
+                                                        val reason = err.message ?: "Error"
+                                                        Toast.makeText(context, "Save failed: $reason", Toast.LENGTH_SHORT).show()
+                                                        MusicGalleryNotificationCenter.notifyDownloadFailed(
+                                                            context.applicationContext,
+                                                            streamTrack.title,
+                                                            reason
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            tracks = tracks,
                                         albums = albums,
                                         artists = artists,
                                         folders = folders,
@@ -1630,7 +1669,8 @@ fun MusicGalleryApp(
                                             ).show()
                                         },
                                         modifier = screenModifier
-                                    )
+                                        )
+                                    }
 
                                     AppDestination.DISCOVER -> OpenMusicScreen(
                                         accentColor = activePalette.accent,
@@ -1690,9 +1730,11 @@ fun MusicGalleryApp(
                                             destination = AppDestination.LIBRARY
                                         },
                                         onDownloadStreamTrack = { streamTrack ->
+                                            com.prathyushin.musicgallery.data.HybridDownloadCoordinator.markDownloading(streamTrack.id)
                                             OfflineDownloadManager.initialize(
                                                 context = context.applicationContext,
                                                 onCompleted = { done ->
+                                                    com.prathyushin.musicgallery.data.HybridDownloadCoordinator.markDownloaded(done.track.id)
                                                     MusicGalleryNotificationCenter.notifyDownloadCompleted(
                                                         context.applicationContext,
                                                         done.track.title,
