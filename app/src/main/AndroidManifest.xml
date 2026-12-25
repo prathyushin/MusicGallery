@@ -277,6 +277,15 @@
                 android:resource="@xml/widget_studio_info" />
         </receiver>
         <receiver
+            android:name=".playback.BluetoothPlaybackReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+                <action android:name="android.bluetooth.adapter.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".data.ListeningReminderReceiver"
             android:exported="false">
             <intent-filter>

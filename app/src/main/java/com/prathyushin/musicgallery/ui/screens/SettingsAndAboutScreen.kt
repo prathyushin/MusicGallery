@@ -174,6 +174,8 @@ fun SettingsScreen(
     algorithmConfig: AlgorithmConfig,
     volumeNormalizationEnabled: Boolean,
     headsetAutoResumeEnabled: Boolean,
+    bluetoothAutoResumeEnabled: Boolean = true,
+    showAudioInfoEnabled: Boolean = true,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
     lockScreenPlayerEnabled: Boolean = true,
@@ -202,6 +204,8 @@ fun SettingsScreen(
     onCrossfadeChange: (Int) -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
+    onToggleBluetoothAutoResume: (Boolean) -> Unit = {},
+    onToggleShowAudioInfo: (Boolean) -> Unit = {},
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
     onToggleLockScreenPlayer: (Boolean) -> Unit = {},
@@ -256,6 +260,8 @@ fun SettingsScreen(
                 audioEffects = audioEffects,
                 volumeNormalizationEnabled = volumeNormalizationEnabled,
                 headsetAutoResumeEnabled = headsetAutoResumeEnabled,
+                bluetoothAutoResumeEnabled = bluetoothAutoResumeEnabled,
+                showAudioInfoEnabled = showAudioInfoEnabled,
                 skipSilenceEnabled = skipSilenceEnabled,
                 shakeToSkipEnabled = shakeToSkipEnabled,
                 lockScreenPlayerEnabled = lockScreenPlayerEnabled,
@@ -268,6 +274,8 @@ fun SettingsScreen(
                 onCrossfadeChange = onCrossfadeChange,
                 onToggleVolumeNormalization = onToggleVolumeNormalization,
                 onToggleHeadsetAutoResume = onToggleHeadsetAutoResume,
+                onToggleBluetoothAutoResume = onToggleBluetoothAutoResume,
+                onToggleShowAudioInfo = onToggleShowAudioInfo,
                 onToggleSkipSilence = onToggleSkipSilence,
                 onToggleShakeToSkip = onToggleShakeToSkip,
                 onToggleLockScreenPlayer = onToggleLockScreenPlayer,
@@ -908,6 +916,8 @@ private fun PlaybackSettingsPage(
     audioEffects: AudioEffectsState,
     volumeNormalizationEnabled: Boolean,
     headsetAutoResumeEnabled: Boolean,
+    bluetoothAutoResumeEnabled: Boolean = true,
+    showAudioInfoEnabled: Boolean = true,
     skipSilenceEnabled: Boolean,
     shakeToSkipEnabled: Boolean,
     lockScreenPlayerEnabled: Boolean = true,
@@ -920,6 +930,8 @@ private fun PlaybackSettingsPage(
     onCrossfadeChange: (Int) -> Unit,
     onToggleVolumeNormalization: (Boolean) -> Unit,
     onToggleHeadsetAutoResume: (Boolean) -> Unit,
+    onToggleBluetoothAutoResume: (Boolean) -> Unit = {},
+    onToggleShowAudioInfo: (Boolean) -> Unit = {},
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleShakeToSkip: (Boolean) -> Unit,
     onToggleLockScreenPlayer: (Boolean) -> Unit = {},
@@ -980,9 +992,19 @@ private fun PlaybackSettingsPage(
                     onCheckedChange = onToggleVolumeNormalization
                 )
                 ToggleRow(
-                    label = "Bluetooth / Headset Auto-Resume",
+                    label = "Auto-resume on Bluetooth",
+                    checked = bluetoothAutoResumeEnabled,
+                    onCheckedChange = onToggleBluetoothAutoResume
+                )
+                ToggleRow(
+                    label = "Wired / USB Headset Auto-Resume",
                     checked = headsetAutoResumeEnabled,
                     onCheckedChange = onToggleHeadsetAutoResume
+                )
+                ToggleRow(
+                    label = "Show Audio Info in Now Playing",
+                    checked = showAudioInfoEnabled,
+                    onCheckedChange = onToggleShowAudioInfo
                 )
                 ToggleRow(
                     label = "Skip Silence (Podcasts & Talks)",

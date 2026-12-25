@@ -372,6 +372,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 latestIcyTitle = null
                 PlaybackTelemetryBus.updateIcyTitle(null)
+                publishLiveAudioStats(player)
                 runCatching { refreshCustomLayout() }
                 targetTrackVolume = computeNormalizedVolume(mediaItem)
                 dispatchSelfHostedTelemetry(mediaItem)
@@ -397,6 +398,16 @@ class MusicPlaybackService : MediaLibraryService() {
 
             override fun onRepeatModeChanged(repeatMode: Int) {
                 runCatching { refreshCustomLayout() }
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                publishLiveAudioStats(player)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    publishLiveAudioStats(player)
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -803,26 +814,41 @@ class MusicPlaybackService : MediaLibraryService() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager = am
         val deviceCb = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                if (!sessionStore.isHeadsetAutoResumeEnabled()) return
-                val isHeadsetOrBt = addedDevices.any { dev ->
-                    dev.isSink && (
-                        dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                            dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                            dev.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                            dev.type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
-                            dev.type == AudioDeviceInfo.TYPE_AUX_LINE ||
-                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                                dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
-                        )
+            private fun isBluetoothSink(dev: AudioDeviceInfo): Boolean = dev.isSink && (
+                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                )
+
+            private fun isWiredOrUsbSink(dev: AudioDeviceInfo): Boolean = dev.isSink && (
+                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    dev.type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+                    dev.type == AudioDeviceInfo.TYPE_AUX_LINE
+                )
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                if (removedDevices.any(::isBluetoothSink)) {
+                    val wasPlaying = exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true
+                    sessionStore.setWasPlayingBeforeBtDisconnect(wasPlaying)
                 }
-                if (isHeadsetOrBt) {
-                    val p = exoPlayer ?: return
-                    if (!p.isPlaying && p.mediaItemCount > 0) {
-                        p.play()
-                    }
+            }
+
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                val p = exoPlayer ?: return
+                if (p.mediaItemCount == 0) return
+                val hasBt = addedDevices.any(::isBluetoothSink)
+                val hasWired = addedDevices.any(::isWiredOrUsbSink)
+                val shouldResumeBt = hasBt && (
+                    sessionStore.isHeadsetAutoResumeEnabled() ||
+                        (sessionStore.isBluetoothAutoResumeEnabled() && sessionStore.wasPlayingBeforeBtDisconnect())
+                    )
+                val shouldResumeWired = hasWired && sessionStore.isHeadsetAutoResumeEnabled()
+                if ((shouldResumeBt || shouldResumeWired) && !p.isPlaying) {
+                    sessionStore.setWasPlayingBeforeBtDisconnect(false)
+                    p.play()
                 }
             }
         }
@@ -1057,6 +1083,13 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RESUME_BLUETOOTH) {
+            val p = exoPlayer
+            if (p != null && !p.isPlaying && p.mediaItemCount > 0 && sessionStore.isBluetoothAutoResumeEnabled()) {
+                sessionStore.setWasPlayingBeforeBtDisconnect(false)
+                p.play()
+            }
+        }
         val player = exoPlayer
         when (intent?.action) {
             WidgetUpdater.ACTION_TOGGLE_PLAY -> if (player != null) {
@@ -1203,9 +1236,19 @@ class MusicPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun publishLiveAudioStats(player: ExoPlayer) {
+        val stats = AudioStatsExtractor.fromExoFormat(
+            format = player.audioFormat,
+            fallbackMimeType = player.currentMediaItem?.localConfiguration?.mimeType
+        )
+        PlaybackTelemetryBus.updateAudioStats(stats)
+    }
+
     private inner class ScopedArtworkBitmapLoader(
         private val executor: ListeningExecutorService
     ) : BitmapLoader {
+        private val artworkCache = android.util.LruCache<String, Bitmap>(8)
+
         override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
@@ -1216,28 +1259,70 @@ class MusicPlaybackService : MediaLibraryService() {
         }
 
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-            return executor.submit<Bitmap> {
-                val scheme = uri.scheme?.lowercase().orEmpty()
-                if (scheme == "http" || scheme == "https") {
-                    val conn = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 8_000
-                        readTimeout = 8_000
-                    }
-                    conn.inputStream.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }?.also { conn.disconnect() } ?: error("Failed to decode remote artwork")
-                } else {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        runCatching {
-                            contentResolver.loadThumbnail(uri, Size(512, 512), null)
-                        }.getOrNull()
-                    } else {
-                        null
-                    } ?: contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    } ?: error("Failed to load local artwork")
+            val cacheKey = uri.toString()
+            artworkCache.get(cacheKey)?.let { cached ->
+                if (!cached.isRecycled) {
+                    return com.google.common.util.concurrent.Futures.immediateFuture(cached)
                 }
             }
+            return executor.submit<Bitmap> {
+                val scheme = uri.scheme?.lowercase().orEmpty()
+                val loaded: Bitmap = when (scheme) {
+                    "http", "https" -> {
+                        val conn = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 8_000
+                            readTimeout = 8_000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", AppVersion.USER_AGENT)
+                        }
+                        try {
+                            conn.inputStream.use { stream ->
+                                BitmapFactory.decodeStream(stream)
+                            } ?: error("Failed to decode remote artwork")
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }
+                    "file" -> {
+                        val path = uri.path ?: error("Missing file path for artwork")
+                        BitmapFactory.decodeFile(path)
+                            ?: extractEmbeddedArtwork(uri)
+                            ?: error("Failed to decode file artwork")
+                    }
+                    else -> {
+                        val highResThumb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching {
+                                contentResolver.loadThumbnail(uri, Size(1024, 1024), null)
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        highResThumb
+                            ?: runCatching {
+                                contentResolver.openInputStream(uri)?.use { stream ->
+                                    BitmapFactory.decodeStream(stream)
+                                }
+                            }.getOrNull()
+                            ?: extractEmbeddedArtwork(uri)
+                            ?: error("Failed to load local artwork")
+                    }
+                }
+                artworkCache.put(cacheKey, loaded)
+                loaded
+            }
+        }
+
+        private fun extractEmbeddedArtwork(uri: Uri): Bitmap? {
+            return runCatching {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(applicationContext, uri)
+                    val pic = mmr.embeddedPicture ?: return@runCatching null
+                    BitmapFactory.decodeByteArray(pic, 0, pic.size)
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }.getOrNull()
         }
     }
 
@@ -1317,6 +1402,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        const val ACTION_RESUME_BLUETOOTH = "com.prathyushin.musicgallery.ACTION_RESUME_BLUETOOTH"
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"
         const val ACTION_DISMISS_LOCK_SCREEN_PLAYER = "com.prathyushin.musicgallery.DISMISS_LOCK_SCREEN_PLAYER"

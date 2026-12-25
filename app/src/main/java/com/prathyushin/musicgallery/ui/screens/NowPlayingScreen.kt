@@ -104,6 +104,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -162,6 +163,7 @@ private enum class PlayerSheet { NONE, QUEUE, LYRICS, EQ, TOOLS, VIDEO_COMPANION
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(
+    showAudioInfo: Boolean = true,
     queueTracks: List<Track>,
     currentIndex: Int,
     track: Track,
@@ -926,6 +928,16 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+                }
+
+                val liveAudioStats by com.prathyushin.musicgallery.playback.PlaybackTelemetryBus.liveAudioStats.collectAsState()
+                val activeAudioStats = liveAudioStats
+                if (showAudioInfo && activeAudioStats != null) {
+                    Spacer(Modifier.height(10.dp))
+                    com.prathyushin.musicgallery.ui.components.StatsForNerdsPanel(
+                        stats = activeAudioStats,
+                        accentColor = palette.accent
+                    )
                 }
 
                 Spacer(Modifier.weight(0.55f))

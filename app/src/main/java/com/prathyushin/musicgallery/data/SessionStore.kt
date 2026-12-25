@@ -243,6 +243,21 @@ class SessionStore(context: Context) {
 
     fun isHeadsetAutoResumeEnabled(): Boolean = prefs.getBoolean(KEY_HEADSET_AUTO_RESUME, false)
 
+    fun isBluetoothAutoResumeEnabled(): Boolean = prefs.getBoolean(KEY_BLUETOOTH_AUTO_RESUME, true)
+    fun setBluetoothAutoResumeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BLUETOOTH_AUTO_RESUME, enabled).apply()
+    }
+
+    fun wasPlayingBeforeBtDisconnect(): Boolean = prefs.getBoolean(KEY_WAS_PLAYING_BEFORE_BT_DISCONNECT, false)
+    fun setWasPlayingBeforeBtDisconnect(wasPlaying: Boolean) {
+        prefs.edit().putBoolean(KEY_WAS_PLAYING_BEFORE_BT_DISCONNECT, wasPlaying).apply()
+    }
+
+    fun isShowAudioInfoEnabled(): Boolean = prefs.getBoolean(KEY_SHOW_AUDIO_INFO, true)
+    fun setShowAudioInfoEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_AUDIO_INFO, enabled).apply()
+    }
+
     fun getExcludedFolders(): Set<String> =
         prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet()).orEmpty().toSet()
 
@@ -600,6 +615,9 @@ class SessionStore(context: Context) {
     fun getLastOrganicAppOpenMs(): Long = prefs.getLong(KEY_LAST_ORGANIC_OPEN_MS, 0L)
 
     companion object {
+        private const val KEY_BLUETOOTH_AUTO_RESUME = "audio_bluetooth_auto_resume"
+        private const val KEY_WAS_PLAYING_BEFORE_BT_DISCONNECT = "audio_was_playing_before_bt_disconnect"
+        private const val KEY_SHOW_AUDIO_INFO = "ui_show_audio_info_now_playing"
         const val MODE_MUSIC = "MUSIC"
         const val MODE_PODCAST = "PODCAST"
 

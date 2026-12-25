@@ -329,6 +329,8 @@ fun MusicGalleryApp(
     var algorithmConfig by remember { mutableStateOf(sessionStore.loadAlgorithmConfig()) }
     var volumeNormalizationEnabled by remember { mutableStateOf(sessionStore.isVolumeNormalizationEnabled()) }
     var headsetAutoResumeEnabled by remember { mutableStateOf(sessionStore.isHeadsetAutoResumeEnabled()) }
+    var bluetoothAutoResumeEnabled by remember { mutableStateOf(sessionStore.isBluetoothAutoResumeEnabled()) }
+    var showAudioInfoEnabled by remember { mutableStateOf(sessionStore.isShowAudioInfoEnabled()) }
     var skipSilenceEnabled by remember { mutableStateOf(sessionStore.isSkipSilenceEnabled()) }
     var shakeToSkipEnabled by remember { mutableStateOf(sessionStore.isShakeToSkipEnabled()) }
     var lockScreenPlayerEnabled by remember { mutableStateOf(sessionStore.isLockScreenPlayerEnabled()) }
@@ -1906,7 +1908,8 @@ fun MusicGalleryApp(
                                             activeDetail = CollectionDetail(artistGroup.name, "${artistGroup.albumCount} albums", artistGroup.tracks)
                                         }
                                     },
-                                    onOpenAlbum = { albumName ->
+                                    showAudioInfo = showAudioInfoEnabled,
+                    onOpenAlbum = { albumName ->
                                         val albumGroup = albums.firstOrNull { it.name.equals(albumName, ignoreCase = true) }
                                         if (albumGroup != null) {
                                             showPlayer = false
@@ -2052,6 +2055,8 @@ fun MusicGalleryApp(
                     algorithmConfig = algorithmConfig,
                     volumeNormalizationEnabled = volumeNormalizationEnabled,
                     headsetAutoResumeEnabled = headsetAutoResumeEnabled,
+                    bluetoothAutoResumeEnabled = bluetoothAutoResumeEnabled,
+                    showAudioInfoEnabled = showAudioInfoEnabled,
                     skipSilenceEnabled = skipSilenceEnabled,
                     shakeToSkipEnabled = shakeToSkipEnabled,
                     lockScreenPlayerEnabled = lockScreenPlayerEnabled,
@@ -2099,6 +2104,14 @@ fun MusicGalleryApp(
                     onToggleHeadsetAutoResume = { enabled ->
                         headsetAutoResumeEnabled = enabled
                         sessionStore.setHeadsetAutoResumeEnabled(enabled)
+                    },
+                    onToggleBluetoothAutoResume = { enabled ->
+                        bluetoothAutoResumeEnabled = enabled
+                        sessionStore.setBluetoothAutoResumeEnabled(enabled)
+                    },
+                    onToggleShowAudioInfo = { enabled ->
+                        showAudioInfoEnabled = enabled
+                        sessionStore.setShowAudioInfoEnabled(enabled)
                     },
                     onToggleSkipSilence = { enabled ->
                         skipSilenceEnabled = enabled
