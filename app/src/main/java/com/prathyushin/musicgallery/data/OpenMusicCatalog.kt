@@ -129,6 +129,17 @@ data class ResolvedAudioFile(
     val durationMs: Long
 )
 
+data class ResolvedAlbumAudioFile(
+    val fileName: String,
+    val title: String,
+    val artist: String,
+    val trackNumber: Int,
+    val streamUrl: String,
+    val durationMs: Long,
+    val formatBadge: String,
+    val isOriginalSource: Boolean
+)
+
 /**
  * 100% legal, zero-API-key, ad-free Open-Source & Creative Commons music catalog
  * powered by Internet Archive's open audio & netlabel collections (CC0 / CC-BY / Public Domain).
@@ -218,6 +229,43 @@ object OpenMusicCatalog {
             }
             toStreamTrack(item, resolved).also { track ->
                 resolvedTrackCache[item.identifier] = track
+            }
+        }
+    }
+
+    /**
+     * Resolves ALL eligible full-length tracks from a multi-track Internet Archive or
+     * Free Music Archive album / soundtrack release (deduplicating format derivatives).
+     */
+    suspend fun resolveAllAlbumTracks(
+        item: OpenMusicItem,
+        preferLossless: Boolean = true
+    ): Result<List<Track>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val metaUrl = "$METADATA_ENDPOINT/${urlEncodePathSegment(item.identifier)}/files"
+            val body = httpGetString(metaUrl)
+            val files = selectAllAlbumAudioFiles(
+                identifier = item.identifier,
+                metadataFilesJson = body,
+                fallbackArtist = item.creator,
+                preferLossless = preferLossless
+            )
+            files.mapIndexed { index, file ->
+                Track(
+                    id = deterministicStreamId("${item.identifier}::${file.fileName}"),
+                    title = file.title,
+                    artist = file.artist.ifBlank { item.creator },
+                    album = item.title,
+                    durationMs = file.durationMs.takeIf { it > 0L } ?: 180_000L,
+                    artworkUri = item.artworkUrl,
+                    contentUri = file.streamUrl,
+                    albumId = deterministicStreamId("album::${item.identifier}"),
+                    folderPath = "Open Album (${item.licenseBadge})",
+                    folderName = "Internet Archive",
+                    filePath = file.streamUrl,
+                    trackNumber = file.trackNumber.takeIf { it > 0 } ?: (index + 1),
+                    stableTrackKey = "open:archive:${item.identifier}:${index + 1}"
+                )
             }
         }
     }
@@ -421,6 +469,107 @@ object OpenMusicCatalog {
             }
         }
         return bestShortOrStandard ?: fallback
+    }
+
+    /**
+     * Extracts every full-length (>= 60s) non-religious music track inside a multi-track
+     * Internet Archive / Free Music Archive item, deduplicating format derivatives
+     * (e.g. keeping FLAC over 64kbps MP3 for the same track stem) and sorting by track number.
+     */
+    fun selectAllAlbumAudioFiles(
+        identifier: String,
+        metadataFilesJson: String,
+        fallbackArtist: String = "Open Music Artist",
+        preferLossless: Boolean = true
+    ): List<ResolvedAlbumAudioFile> {
+        val root = runCatching { JSONObject(metadataFilesJson) }.getOrNull() ?: return emptyList()
+        val files = root.optJSONArray("result") ?: return emptyList()
+        val bestByStem = LinkedHashMap<String, Pair<Int, ResolvedAlbumAudioFile>>()
+
+        for (i in 0 until files.length()) {
+            val f = files.optJSONObject(i) ?: continue
+            val name = f.optString("name").trim()
+            if (name.isBlank()) continue
+            val lower = name.lowercase()
+            if (!isSupportedAudioFilename(lower)) continue
+            if (lower.contains("_vbr") && lower.endsWith(".m3u")) continue
+
+            val durationSec = parseDurationSeconds(f.optString("length"))
+            val durationMs = (durationSec * 1000.0).toLong().coerceAtLeast(0L)
+            if (durationMs > 0L && durationMs < StreamingQualityFilter.MIN_STREAMING_SONG_MS) continue
+
+            val rawTitle = f.optString("title").trim().ifBlank { cleanTitleFromFileName(name) }
+            val trackArtist = f.optString("artist").trim()
+                .ifBlank { f.optString("creator").trim() }
+                .ifBlank { fallbackArtist }
+            if (!StreamingQualityFilter.isEligibleStreamingSong(
+                    title = rawTitle,
+                    artist = trackArtist,
+                    album = f.optString("album"),
+                    durationMs = durationMs,
+                    allowUnknownDuration = durationMs == 0L
+                )
+            ) continue
+
+            val trackNum = parseTrackNumber(f.optString("track"), name)
+            val streamUrl = "$DOWNLOAD_ENDPOINT/${urlEncodePathSegment(identifier)}/${encodeRelativePath(name)}"
+            val isOriginal = f.optString("source").equals("original", ignoreCase = true)
+            val formatBadge = when {
+                lower.endsWith(".flac") -> "FLAC"
+                lower.endsWith(".opus") -> "Opus"
+                lower.endsWith(".m4a") || lower.endsWith(".aac") -> "AAC"
+                lower.endsWith(".ogg") -> "OGG"
+                else -> "MP3"
+            }
+
+            var qualityScore = when {
+                preferLossless && lower.endsWith(".flac") -> 95
+                lower.endsWith(".opus") || lower.endsWith(".m4a") -> 75
+                lower.endsWith(".mp3") -> 65
+                else -> 40
+            }
+            if (isOriginal) qualityScore += 15
+            if (lower.contains("64kb")) qualityScore -= 25
+
+            val stem = name.substringAfterLast('/').substringBeforeLast('.').lowercase()
+                .replace(Regex("_vbr$|_64kb$|_128kb$"), "")
+            val candidate = ResolvedAlbumAudioFile(
+                fileName = name,
+                title = rawTitle,
+                artist = trackArtist,
+                trackNumber = trackNum,
+                streamUrl = streamUrl,
+                durationMs = durationMs,
+                formatBadge = formatBadge,
+                isOriginalSource = isOriginal
+            )
+            val existing = bestByStem[stem]
+            if (existing == null || qualityScore > existing.first) {
+                bestByStem[stem] = qualityScore to candidate
+            }
+        }
+
+        return bestByStem.values
+            .map { it.second }
+            .sortedWith(compareBy<ResolvedAlbumAudioFile> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }.thenBy { it.fileName.lowercase() })
+    }
+
+    private fun parseTrackNumber(rawTrackField: String, fileName: String): Int {
+        val fromField = rawTrackField.trim().substringBefore('/').toIntOrNull()
+        if (fromField != null && fromField in 1..200) return fromField
+        val base = fileName.substringAfterLast('/')
+        val leading = Regex("""^(\d{1,3})[\s._\-]+""").find(base)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return if (leading != null && leading in 1..200) leading else 0
+    }
+
+    private fun cleanTitleFromFileName(fileName: String): String {
+        val base = fileName.substringAfterLast('/').substringBeforeLast('.')
+        return base
+            .replace(Regex("""^\d{1,3}[\s._\-]+"""), "")
+            .replace('_', ' ')
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .ifBlank { base }
     }
 
     fun toStreamTrack(item: OpenMusicItem, resolved: ResolvedAudioFile): Track {

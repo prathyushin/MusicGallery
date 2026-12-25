@@ -33,7 +33,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.collectAsState
 import com.prathyushin.musicgallery.data.OfflineDownloadManager
 import com.prathyushin.musicgallery.data.OfflineDownloadStatus
+import com.prathyushin.musicgallery.data.OpenAlbumAssembler
+import com.prathyushin.musicgallery.data.OpenAlbumRelease
+import com.prathyushin.musicgallery.data.OriginalTrackVerifier
 import com.prathyushin.musicgallery.data.StreamingQualityFilter
+import com.prathyushin.musicgallery.data.TrackOriginalityTier
+import com.prathyushin.musicgallery.data.VerifiedTrackCluster
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -190,6 +195,9 @@ fun OpenMusicScreen(
     var selectedQuickFilter by remember { mutableStateOf(OpenMusicQuickFilter.TRENDING) }
     var selectedSourceBadgeFilter by remember { mutableStateOf("All Sources") }
     val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
+    var featuredAlbums by remember { mutableStateOf<List<OpenAlbumRelease>>(emptyList()) }
+    var selectedAlbumDialog by remember { mutableStateOf<OpenAlbumRelease?>(null) }
+    var versionsClusterDialog by remember { mutableStateOf<VerifiedTrackCluster?>(null) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
@@ -611,6 +619,11 @@ fun OpenMusicScreen(
     LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery) {
         loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
     }
+    LaunchedEffect(activeQuery) {
+        featuredAlbums = OpenAlbumAssembler.fetchFeaturedOpenAlbums(activeQuery, limit = 8)
+            .getOrNull()
+            .orEmpty()
+    }
 
     // Endless scroll trigger: automatically load more tracks as user approaches the bottom
     LaunchedEffect(listState, feedSessionId) {
@@ -627,6 +640,159 @@ fun OpenMusicScreen(
                     loadMoreCatalog()
                 }
             }
+    }
+
+    selectedAlbumDialog?.let { album ->
+        AlertDialog(
+            onDismissRequest = { selectedAlbumDialog = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(album.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${album.artist} · ${OpenAlbumAssembler.formatAlbumSummary(album)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    album.tracks.take(12).forEachIndexed { idx, track ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .clickable {
+                                    onPlayStreamTrack(track)
+                                    selectedAlbumDialog = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${idx + 1}.",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = accentColor
+                            )
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = formatCatalogDuration(track.durationMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary
+                            )
+                        }
+                    }
+                    if (album.tracks.size > 12) {
+                        Text(
+                            text = "+${album.tracks.size - 12} more tracks in this release",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (album.downloadAllowed) {
+                        TextButton(
+                            onClick = {
+                                album.tracks.forEach { onDownloadStreamTrack(it) }
+                                selectedAlbumDialog = null
+                                onOpenDownloads()
+                            }
+                        ) {
+                            Text("Download All")
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            album.tracks.firstOrNull()?.let { onPlayStreamTrack(it) }
+                            selectedAlbumDialog = null
+                        }
+                    ) {
+                        Text("Play Album")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedAlbumDialog = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    versionsClusterDialog?.let { cluster ->
+        AlertDialog(
+            onDismissRequest = { versionsClusterDialog = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(cluster.primaryTrack.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Original & ${cluster.alternateCount} alternate version(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val allVersions = listOf(cluster.primaryTrack) + cluster.alternateVersions
+                    allVersions.take(8).forEachIndexed { idx, ver ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = if (idx == 0) 0.11f else 0.05f))
+                                .clickable {
+                                    onPlayStreamTrack(ver.toTrack())
+                                    versionsClusterDialog = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = ver.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${if (idx == 0) "Original" else "Alternate"} · ${OfflineDownloadManager.normalizeSourceBadge(ver.provider)} · ${formatCatalogDuration(ver.durationMs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (idx == 0) Color(0xFF4ADE80) else LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play version",
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { versionsClusterDialog = null }) {
+                    Text("Done")
+                }
+            }
+        )
     }
 
     attributionTrack?.let { infoTrack ->
@@ -1162,7 +1328,96 @@ fun OpenMusicScreen(
                             OfflineDownloadManager.normalizeSourceBadge(ct.provider) == selectedSourceBadgeFilter
                     )
                 }
-            items(visibleDirectTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
+            if (selectedProvider == OpenCatalogProvider.SONGS && featuredAlbums.isNotEmpty()) {
+                item(key = "open_full_albums_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Full Albums & Soundtracks",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "Complete open-license albums & film soundtracks ready to stream or save",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                }
+                item(key = "open_full_albums_rail") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(featuredAlbums, key = { "open_album_${it.albumId}" }) { album ->
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .width(164.dp)
+                                    .clickable { selectedAlbumDialog = album },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(140.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    ) {
+                                        AsyncImage(
+                                            model = album.artworkUrl,
+                                            contentDescription = album.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(6.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.Black.copy(alpha = 0.65f))
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = if (album.isSoundtrack) "Soundtrack" else "${album.trackCount} tracks",
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = album.title,
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = album.artist,
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${album.sourceBadge} · ${album.trackCount} tracks",
+                                        color = accentColor,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val clusteredDirect = OriginalTrackVerifier.clusterByOriginal(visibleDirectTracks)
+            items(clusteredDirect, key = { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }) { cluster ->
+                val catTrack = cluster.primaryTrack
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
                 val pillColor = if (catTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
@@ -1263,15 +1518,49 @@ fun OpenMusicScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = catTrack.licenseBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LiquidColors.TextMuted,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable { attributionTrack = catTrack }
-                                )
+                                if (cluster.originalityTier == TrackOriginalityTier.VERIFIED_ORIGINAL) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF4ADE80).copy(alpha = 0.16f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Original",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color(0xFF4ADE80),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                if (cluster.alternateCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .clickable { versionsClusterDialog = cluster }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "+${cluster.alternateCount} versions",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = catTrack.licenseBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LiquidColors.TextMuted,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.clickable { attributionTrack = catTrack }
+                                    )
+                                }
                             }
                         }
                         val isLiked = trackObj.id in favoriteIds
