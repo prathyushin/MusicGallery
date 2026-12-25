@@ -75,6 +75,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import com.prathyushin.musicgallery.data.NetworkAudioStore
 import com.prathyushin.musicgallery.data.plugins.PluginStore
+import com.prathyushin.musicgallery.data.ActivePlaybackSignal
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.radio.SmartQueueDatabase
 import com.prathyushin.musicgallery.widget.WidgetUpdater
@@ -407,6 +408,7 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                ActivePlaybackSignal.update(isPlaying, System.currentTimeMillis())
                 if (isPlaying) {
                     if (effectsEngine.state.crossfadeSeconds <= 0) {
                         player.volume = targetTrackVolume.coerceIn(0.45f, 1.0f)
@@ -1289,6 +1291,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        ActivePlaybackSignal.update(false, System.currentTimeMillis())
         stopCrossfadeMonitor()
         audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
         audioDeviceCallback = null

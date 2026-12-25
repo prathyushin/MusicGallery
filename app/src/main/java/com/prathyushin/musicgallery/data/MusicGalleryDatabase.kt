@@ -58,6 +58,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         createSongNotesTable(db)
         createStreamHistoryTable(db)
         createHybridLinkingAndOutboxTables(db)
+        createNotificationEventsTable(db)
     }
 
     private fun createOverridesTable(db: SQLiteDatabase) {
@@ -103,6 +104,15 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
             runCatching { db.execSQL("ALTER TABLE play_events ADD COLUMN source_type TEXT NOT NULL DEFAULT 'LOCAL'") }
             runCatching { db.execSQL("ALTER TABLE play_events ADD COLUMN stable_track_key TEXT") }
             createHybridLinkingAndOutboxTables(db)
+        }
+        if (oldVersion < 6) {
+            createNotificationEventsTable(db)
+        }
+    }
+
+    private fun createNotificationEventsTable(db: SQLiteDatabase) {
+        NotificationEventLedger.createTableSql().forEach { sql ->
+            db.execSQL(sql)
         }
     }
 
@@ -718,7 +728,7 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
 
     companion object {
         private const val DB_NAME = "musicgallery.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
         private const val SEVEN_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }
