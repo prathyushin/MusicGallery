@@ -59,6 +59,7 @@ enum class FestivalAtmosphere(val label: String, val subtitle: String) {
     NONE("Off", "No festival micro-atmosphere"),
     ONAM_POOKKALAM("Onam Pookkalam Aura", "Rotating concentric floral gradient ring"),
     DIWALI_KARTHIKA_DEEPAM("Diwali / Karthika Deepam", "Rising golden diya embers & candle flicker"),
+    CHRISTMAS_FESTIVE_GLOW("Christmas Starlight", "Warm golden festive bokeh & soft winter sparkle"),
     HOLI_SPRING_BLOOM("Holi / Spring Bloom", "Track-skip watercolor pigment bloom"),
     NYE_BOKEH_FIREWORKS("NYE Bokeh Fireworks", "Soft out-of-focus celebration bursts"),
     ANNIVERSARY_PRISMS("Anniversary Prisms", "Tap-to-pop iridescent soap-bubble prisms")
@@ -225,6 +226,8 @@ object LivingAtmosphereEngine {
     ): FestivalAtmosphere {
         if (isAnniversaryOrMilestone) return FestivalAtmosphere.ANNIVERSARY_PRISMS
         return when {
+            month1Based == 12 && dayOfMonth in 20..26 ->
+                FestivalAtmosphere.CHRISTMAS_FESTIVE_GLOW
             (month1Based == 12 && dayOfMonth == 31) || (month1Based == 1 && dayOfMonth == 1) ->
                 FestivalAtmosphere.NYE_BOKEH_FIREWORKS
             month1Based == 3 && dayOfMonth in 10..26 ->

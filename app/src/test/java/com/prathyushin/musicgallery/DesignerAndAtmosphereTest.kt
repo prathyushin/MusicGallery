@@ -67,6 +67,7 @@ class DesignerAndAtmosphereTest {
         val lunar = LivingAtmosphereEngine.computeLunarPhase(1_786_500_000_000L)
         assertTrue(lunar.illumination in 0f..1f)
 
+        assertEquals(FestivalAtmosphere.CHRISTMAS_FESTIVE_GLOW, LivingAtmosphereEngine.resolveFestivalAtmosphere(12, 25))
         assertEquals(FestivalAtmosphere.NYE_BOKEH_FIREWORKS, LivingAtmosphereEngine.resolveFestivalAtmosphere(12, 31))
         assertEquals(FestivalAtmosphere.HOLI_SPRING_BLOOM, LivingAtmosphereEngine.resolveFestivalAtmosphere(3, 18))
         assertEquals(FestivalAtmosphere.ONAM_POOKKALAM, LivingAtmosphereEngine.resolveFestivalAtmosphere(9, 2))

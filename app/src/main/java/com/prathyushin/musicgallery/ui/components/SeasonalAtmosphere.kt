@@ -75,58 +75,90 @@ enum class ActiveSeason(val badge: String, val festivalGreeting: String?) {
 fun resolveActiveSeason(
     preference: SeasonPreference,
     region: UserRegion = UserRegion.GLOBAL,
-    liveWeatherSeason: ActiveSeason? = null
+    liveWeatherSeason: ActiveSeason? = null,
+    now: Calendar = Calendar.getInstance()
 ): ActiveSeason {
     if (preference == SeasonPreference.OFF) return ActiveSeason.NONE
+
+    val year = now.get(Calendar.YEAR)
+    val month = now.get(Calendar.MONTH) + 1
+    val day = now.get(Calendar.DAY_OF_MONTH)
+
+    // 1. Calendar festivals ALWAYS take top priority over live weather (both Global and India)
+    val activeFestival = resolveCalendarFestival(region, year, month, day)
+    if (activeFestival != null) return activeFestival
+
+    // 2. Real-world live weather on non-festival dates
     if (liveWeatherSeason != null && liveWeatherSeason != ActiveSeason.NONE) return liveWeatherSeason
 
-    val cal = Calendar.getInstance()
-    val year = cal.get(Calendar.YEAR)
-    val month = cal.get(Calendar.MONTH) + 1
-    val day = cal.get(Calendar.DAY_OF_MONTH)
-
+    // 3. Calendar season fallback
     return if (region == UserRegion.INDIA_KERALA) {
-        resolveIndiaFestivalOrSeason(year, month, day)
+        when (month) {
+            in 3..5 -> ActiveSeason.SUMMER
+            in 6..9 -> ActiveSeason.MONSOON
+            in 10..11 -> ActiveSeason.AUTUMN
+            else -> ActiveSeason.WINTER
+        }
     } else {
-        when {
-            month == 12 && day in 20..26 -> ActiveSeason.CHRISTMAS
-            month == 12 || month <= 2 -> ActiveSeason.WINTER
-            month in 3..5 -> ActiveSeason.SPRING
-            month in 6..8 -> ActiveSeason.SUMMER
+        when (month) {
+            12, 1, 2 -> ActiveSeason.WINTER
+            in 3..5 -> ActiveSeason.SPRING
+            in 6..8 -> ActiveSeason.SUMMER
             else -> ActiveSeason.AUTUMN
         }
     }
 }
 
-private fun resolveIndiaFestivalOrSeason(year: Int, month: Int, day: Int): ActiveSeason {
-    if (month == 4 && day in 14..15) return ActiveSeason.VISHU
-
-    val isOnam = when (year) {
-        2026 -> month == 8 && day in 24..28
-        2027 -> month == 9 && day in 10..14
-        2028 -> month == 8 && day in 30..31 || month == 9 && day in 1..3
-        2029 -> month == 8 && day in 20..24
-        2030 -> month == 9 && day in 8..12
-        else -> month == 8 && day in 25..31
-    }
-    if (isOnam) return ActiveSeason.ONAM
-
-    val isDiwali = when (year) {
-        2026 -> month == 11 && day in 7..9
-        2027 -> month == 10 && day in 28..30
-        2028 -> month == 10 && day in 16..18
-        else -> month == 11 && day in 1..3
-    }
-    if (isDiwali) return ActiveSeason.FESTIVE
-    if ((month == 1 && day == 26) || (month == 8 && day == 15)) return ActiveSeason.FESTIVE
-
+internal fun resolveCalendarFestival(
+    region: UserRegion,
+    year: Int,
+    month: Int,
+    day: Int
+): ActiveSeason? {
+    // Shared global & Indian celebrations
     if (month == 12 && day in 20..26) return ActiveSeason.CHRISTMAS
+    if ((month == 12 && day == 31) || (month == 1 && day in 1..2)) return ActiveSeason.FESTIVE
 
-    return when (month) {
-        in 3..5 -> ActiveSeason.SUMMER
-        in 6..11 -> ActiveSeason.MONSOON
-        else -> ActiveSeason.WINTER
+    if (region == UserRegion.INDIA_KERALA) {
+        // Makar Sankranti / Pongal
+        if (month == 1 && day in 14..15) return ActiveSeason.FESTIVE
+        // Republic Day & Independence Day
+        if ((month == 1 && day == 26) || (month == 8 && day == 15)) return ActiveSeason.FESTIVE
+        // Holi
+        val isHoli = when (year) {
+            2026 -> month == 3 && day in 3..4
+            2027 -> month == 3 && day in 22..23
+            2028 -> month == 3 && day in 11..12
+            2029 -> month == 3 && day == 1
+            2030 -> month == 3 && day in 19..20
+            else -> month == 3 && day in 14..15
+        }
+        if (isHoli) return ActiveSeason.SPRING
+        // Vishu
+        if (month == 4 && day in 14..15) return ActiveSeason.VISHU
+        // Onam
+        val isOnam = when (year) {
+            2026 -> month == 8 && day in 24..28
+            2027 -> month == 9 && day in 10..14
+            2028 -> (month == 8 && day in 30..31) || (month == 9 && day in 1..3)
+            2029 -> month == 8 && day in 20..24
+            2030 -> month == 9 && day in 8..12
+            else -> month == 8 && day in 25..31
+        }
+        if (isOnam) return ActiveSeason.ONAM
+        // Diwali
+        val isDiwali = when (year) {
+            2026 -> month == 11 && day in 7..9
+            2027 -> month == 10 && day in 28..30
+            2028 -> month == 10 && day in 16..18
+            2029 -> month == 11 && day in 4..6
+            2030 -> month == 10 && day in 25..27
+            else -> month == 11 && day in 1..3
+        }
+        if (isDiwali) return ActiveSeason.FESTIVE
     }
+
+    return null
 }
 
 /**

@@ -30,10 +30,12 @@ class LiveWeatherServiceTest {
 
     @Test
     fun mapsSnowAndColdToWinterAndWarmClearToSummer() {
-        assertEquals(ActiveSeason.WINTER, LiveWeatherService.mapWeatherToSeason(73, -1.0f))
-        assertEquals(ActiveSeason.WINTER, LiveWeatherService.mapWeatherToSeason(2, 10.5f))
-        assertEquals(ActiveSeason.SUMMER, LiveWeatherService.mapWeatherToSeason(0, 31.2f))
-        assertEquals(ActiveSeason.AUTUMN, LiveWeatherService.mapWeatherToSeason(3, 17.0f))
+        assertEquals(ActiveSeason.WINTER, LiveWeatherService.mapWeatherToSeason(73, -1.0f, month1Based = 12))
+        assertEquals(ActiveSeason.WINTER, LiveWeatherService.mapWeatherToSeason(2, 10.5f, month1Based = 1))
+        assertEquals(ActiveSeason.SUMMER, LiveWeatherService.mapWeatherToSeason(0, 31.2f, month1Based = 6))
+        assertEquals(ActiveSeason.AUTUMN, LiveWeatherService.mapWeatherToSeason(3, 17.0f, month1Based = 10))
+        // Overcast mild December weather must stay Winter, never Autumn
+        assertEquals(ActiveSeason.WINTER, LiveWeatherService.mapWeatherToSeason(3, 24.0f, month1Based = 12))
     }
 
     @Test

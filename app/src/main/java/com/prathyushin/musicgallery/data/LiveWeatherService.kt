@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -305,12 +306,22 @@ object LiveWeatherService {
         )
     }
 
-    fun mapWeatherToSeason(weatherCode: Int, temperatureC: Float): ActiveSeason {
+    fun mapWeatherToSeason(
+        weatherCode: Int,
+        temperatureC: Float,
+        month1Based: Int = Calendar.getInstance().get(Calendar.MONTH) + 1
+    ): ActiveSeason {
+        val isWinterMonth = month1Based == 12 || month1Based == 1 || month1Based == 2
         return when {
             weatherCode in 51..67 || weatherCode in 80..82 || weatherCode in 95..99 -> ActiveSeason.MONSOON
             weatherCode in 71..77 || weatherCode in 85..86 || temperatureC <= 13f -> ActiveSeason.WINTER
-            temperatureC >= 26f || (weatherCode in 0..2 && temperatureC >= 20f) -> ActiveSeason.SUMMER
-            else -> ActiveSeason.AUTUMN
+            temperatureC >= 28f || (!isWinterMonth && weatherCode in 0..2 && temperatureC >= 20f) -> ActiveSeason.SUMMER
+            else -> when (month1Based) {
+                12, 1, 2 -> ActiveSeason.WINTER
+                in 3..5 -> ActiveSeason.SPRING
+                in 6..8 -> ActiveSeason.SUMMER
+                else -> ActiveSeason.AUTUMN
+            }
         }
     }
 

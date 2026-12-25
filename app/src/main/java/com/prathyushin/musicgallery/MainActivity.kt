@@ -461,12 +461,7 @@ fun MusicGalleryApp(
                     liveWeatherSeason = snap.mappedSeason
                     liveWeatherTempC = snap.temperatureC
                     liveWeatherCode = snap.weatherCode
-                    snap.detectedRegion?.let { detected ->
-                        if (detected != userRegion) {
-                            userRegion = detected
-                            sessionStore.saveUserProfile(userName, detected)
-                        }
-                    }
+// Preserve user's explicit Global / India region choice during weather refreshes
                     weatherStatusText = "${snap.formattedSummary} · ${snap.mappedSeason.badge}"
                     sessionStore.saveLastWeatherSnapshot(snap.formattedSummary, snap.temperatureC, snap.weatherCode)
                 }

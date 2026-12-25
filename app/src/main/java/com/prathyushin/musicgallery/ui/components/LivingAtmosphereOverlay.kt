@@ -389,6 +389,32 @@ fun LivingAtmosphereOverlay(
                         )
                     }
                 }
+                FestivalAtmosphere.CHRISTMAS_FESTIVE_GLOW -> {
+                    val warmGold = Color(0xFFFFD54F)
+                    val crimson = Color(0xFFFF6B6B)
+                    val frost = Color(0xFFE0F2FE)
+                    for (i in 0 until 7) {
+                        val phase = slowPhase * 2f * PI.toFloat() + i * 0.9f
+                        val cx = w * ((i * 0.145f + 0.08f) % 0.92f)
+                        val cy = h * (0.14f + (i % 3) * 0.24f) + sin(phase) * 18f
+                        val r = 42f + (i % 3) * 20f
+                        val tint = when (i % 3) {
+                            0 -> warmGold
+                            1 -> crimson
+                            else -> frost
+                        }
+                        val pulse = (0.55f + 0.45f * sin(phase * 1.4f)).coerceIn(0f, 1f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(tint.copy(alpha = 0.22f * pulse), Color.Transparent),
+                                center = Offset(cx, cy),
+                                radius = r
+                            ),
+                            radius = r,
+                            center = Offset(cx, cy)
+                        )
+                    }
+                }
                 FestivalAtmosphere.NYE_BOKEH_FIREWORKS -> {
                     val bursts = listOf(
                         Triple(0.24f, 0.22f, Color(0xFFF472B6)),

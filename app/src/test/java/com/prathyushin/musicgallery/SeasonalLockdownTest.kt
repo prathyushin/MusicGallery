@@ -11,15 +11,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 class SeasonalLockdownTest {
 
+    private fun date(year: Int, month1Based: Int, day: Int): Calendar =
+        Calendar.getInstance().apply {
+            clear()
+            set(year, month1Based - 1, day, 12, 0, 0)
+        }
+
     @Test
     fun manualSeasonOverridesAreBlockedAndAlwaysMatchAuto() {
+        val nonFestivalDate = date(2026, 2, 10)
         val autoGlobal = resolveActiveSeason(
             preference = SeasonPreference.AUTO,
             region = UserRegion.GLOBAL,
-            liveWeatherSeason = ActiveSeason.WINTER
+            liveWeatherSeason = ActiveSeason.WINTER,
+            now = nonFestivalDate
         )
         assertEquals(ActiveSeason.WINTER, autoGlobal)
 
@@ -37,9 +46,42 @@ class SeasonalLockdownTest {
             assertEquals(
                 "Manual override $manual must be locked to live/auto season",
                 autoGlobal,
-                resolveActiveSeason(manual, UserRegion.GLOBAL, ActiveSeason.WINTER)
+                resolveActiveSeason(manual, UserRegion.GLOBAL, ActiveSeason.WINTER, now = nonFestivalDate)
             )
         }
+    }
+
+    @Test
+    fun christmasTakesPriorityOverLiveWeatherInBothGlobalAndIndia() {
+        val christmasDay = date(2026, 12, 25)
+        assertEquals(
+            ActiveSeason.CHRISTMAS,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.GLOBAL, ActiveSeason.MONSOON, now = christmasDay)
+        )
+        assertEquals(
+            ActiveSeason.CHRISTMAS,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.INDIA_KERALA, ActiveSeason.AUTUMN, now = christmasDay)
+        )
+    }
+
+    @Test
+    fun indianAndGlobalFestivalsTakePriorityOverLiveWeather() {
+        assertEquals(
+            ActiveSeason.VISHU,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.INDIA_KERALA, ActiveSeason.SUMMER, now = date(2026, 4, 14))
+        )
+        assertEquals(
+            ActiveSeason.ONAM,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.INDIA_KERALA, ActiveSeason.MONSOON, now = date(2026, 8, 26))
+        )
+        assertEquals(
+            ActiveSeason.FESTIVE,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.INDIA_KERALA, ActiveSeason.AUTUMN, now = date(2026, 11, 8))
+        )
+        assertEquals(
+            ActiveSeason.FESTIVE,
+            resolveActiveSeason(SeasonPreference.AUTO, UserRegion.GLOBAL, ActiveSeason.WINTER, now = date(2026, 12, 31))
+        )
     }
 
     @Test
@@ -49,7 +91,8 @@ class SeasonalLockdownTest {
             resolveActiveSeason(
                 preference = SeasonPreference.OFF,
                 region = UserRegion.INDIA_KERALA,
-                liveWeatherSeason = ActiveSeason.SUMMER
+                liveWeatherSeason = ActiveSeason.SUMMER,
+                now = date(2026, 12, 25)
             )
         )
     }
