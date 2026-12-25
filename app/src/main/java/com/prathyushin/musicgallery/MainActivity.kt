@@ -1689,7 +1689,7 @@ fun MusicGalleryApp(
                                         },
                                         onOpenPlaylist = { playlist ->
                                             val plTracks = playlist.trackIds.mapNotNull { tracksById[it] }
-                                            activeDetail = CollectionDetail(playlist.name, "Playlist", plTracks)
+                                            activeDetail = CollectionDetail(playlist.name, "Playlist", plTracks, playlistId = playlist.id)
                                         },
                                         onCreatePlaylist = libraryViewModel::createPlaylist,
                                         onDeletePlaylist = libraryViewModel::deletePlaylist,
@@ -2157,6 +2157,8 @@ fun MusicGalleryApp(
                     customization = customization,
                     audioEffects = audioEffects,
                     trackCount = tracks.size,
+                    tracks = tracks,
+                    playlists = playlists,
                     indexedTrackCount = indexedTrackCount,
                     albumCount = albums.size,
                     artistCount = artists.size,

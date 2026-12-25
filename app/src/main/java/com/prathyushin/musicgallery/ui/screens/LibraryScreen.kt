@@ -970,25 +970,13 @@ fun LibraryScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (playlistTracks.isNotEmpty()) {
-                                    PlaylistCoverArt(
-                                        tracks = playlistTracks,
-                                        size = 48.dp,
-                                        cornerRadius = 14.dp,
-                                        titleSeed = playlist.name
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(accentColor.copy(alpha = 0.14f))
-                                            .border(0.75.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(14.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Rounded.QueueMusic, null, tint = accentColor, modifier = Modifier.size(22.dp))
-                                    }
-                                }
+                                PlaylistCoverArt(
+                                    tracks = playlistTracks,
+                                    size = 48.dp,
+                                    cornerRadius = 14.dp,
+                                    titleSeed = playlist.name,
+                                    playlistId = playlist.id
+                                )
                                 Spacer(Modifier.width(13.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(

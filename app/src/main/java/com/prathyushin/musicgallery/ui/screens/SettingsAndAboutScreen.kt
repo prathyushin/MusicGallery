@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
@@ -133,6 +134,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.data.FeedbackCategory
 import com.prathyushin.musicgallery.data.FeedbackReportHelper
@@ -159,6 +161,7 @@ private enum class SettingsPage {
     APPEARANCE,
     PLAYBACK,
     LIBRARY,
+    ARTWORK_STUDIO,
     ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
@@ -177,6 +180,8 @@ fun SettingsScreen(
     customization: AppCustomization,
     audioEffects: AudioEffectsState,
     trackCount: Int,
+    tracks: List<Track> = emptyList(),
+    playlists: List<Playlist> = emptyList(),
     indexedTrackCount: Int,
     albumCount: Int,
     artistCount: Int,
@@ -304,6 +309,13 @@ fun SettingsScreen(
                 onToggleFolderExcluded = onToggleFolderExcluded,
                 onCleanUnknownMetadata = onCleanUnknownMetadata,
                 onRescanLibrary = onRescanLibrary,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.ARTWORK_STUDIO -> ArtworkStudioSettingsPage(
+                tracks = tracks,
+                playlists = playlists,
+                accentColor = accentColor,
                 onBack = { activePage = SettingsPage.HOME }
             )
 
@@ -474,6 +486,14 @@ private fun SettingsHomeList(
                         title = "Library & Scanning",
                         subtitle = "$trackCount songs on this device",
                         onClick = { onNavigate(SettingsPage.LIBRARY) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Image,
+                        badgeColor = Color(0xFFEC4899),
+                        title = "Artwork & Cover Studio",
+                        subtitle = "Auto-fix missing album art & custom song or playlist covers",
+                        onClick = { onNavigate(SettingsPage.ARTWORK_STUDIO) }
                     )
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
@@ -2138,7 +2158,7 @@ private fun TelegramSettingsDivider() {
 }
 
 @Composable
-private fun SettingsPageTopBar(
+internal fun SettingsPageTopBar(
     title: String,
     subtitle: String,
     onBack: () -> Unit
@@ -2290,7 +2310,7 @@ private fun SettingsCategoryCard(
 }
 
 @Composable
-private fun SettingsGroupCard(
+internal fun SettingsGroupCard(
     title: String,
     accentColor: Color,
     content: @Composable () -> Unit
@@ -2421,7 +2441,7 @@ private fun SliderRow(
 }
 
 @Composable
-private fun AboutMetaRow(label: String, value: String) {
+internal fun AboutMetaRow(label: String, value: String) {
     val stacked = value.length > 24 || (label.length + value.length) > 36
     if (stacked) {
         Column(

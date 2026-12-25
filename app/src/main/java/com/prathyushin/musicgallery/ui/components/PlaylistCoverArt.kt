@@ -36,7 +36,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.data.CoverArtFetcher
 import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
@@ -67,10 +70,10 @@ fun selectDistinctCoverTracks(tracks: List<Track>, maxCount: Int = 4): List<Trac
 
 /**
  * High-clarity HD playlist & smart-mix cover art renderer.
- * - Loads full-resolution HD bitmaps (1024px) with FilterQuality.High.
- * - Automatically skips tracks missing artwork and selects up to 4 sharp covers.
- * - Renders a crisp 2x2 editorial mosaic (4 covers), 1+2 collage (3 covers),
- *   split diptych (2 covers), or crisp HD single cover (1 cover) with clean optical polish.
+ * - If [playlistId] has a user-chosen custom cover photo, renders it full-bleed in HD.
+ * - Otherwise loads full-resolution HD bitmaps (1024px) with FilterQuality.High and renders
+ *   a crisp 2x2 editorial mosaic (4 covers), 1+2 collage (3 covers), split diptych (2 covers),
+ *   or crisp HD single cover (1 cover).
  */
 @Composable
 fun PlaylistCoverArt(
@@ -78,15 +81,30 @@ fun PlaylistCoverArt(
     modifier: Modifier = Modifier,
     size: Dp? = null,
     cornerRadius: Dp = 18.dp,
-    titleSeed: String = ""
+    titleSeed: String = "",
+    playlistId: Long? = null
 ) {
     val context = LocalContext.current
     val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
     val candidateTracks = remember(tracks) { selectDistinctCoverTracks(tracks, maxCount = 8) }
     val trackKey = remember(candidateTracks) { candidateTracks.joinToString(",") { "${it.id}:${it.albumId}" } }
-    var bitmaps by remember(trackKey, coverVersion) { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var customBitmap by remember(playlistId, coverVersion) { mutableStateOf<Bitmap?>(null) }
+    var bitmaps by remember(playlistId, trackKey, coverVersion) { mutableStateOf<List<Bitmap>>(emptyList()) }
 
-    LaunchedEffect(trackKey, coverVersion) {
+    LaunchedEffect(playlistId, trackKey, coverVersion) {
+        val savedCustom = if (playlistId != null) {
+            withContext(Dispatchers.IO) {
+                CoverArtFetcher.loadSavedPlaylistCover(context, playlistId)
+            }
+        } else {
+            null
+        }
+        if (savedCustom != null && savedCustom.width > 0 && savedCustom.height > 0) {
+            customBitmap = savedCustom
+            bitmaps = emptyList()
+            return@LaunchedEffect
+        }
+        customBitmap = null
         val loaded = ArrayList<Bitmap>(4)
         for (candidate in candidateTracks) {
             if (loaded.size >= 4) break
@@ -115,7 +133,10 @@ fun PlaylistCoverArt(
         modifier = baseModifier.background(moodGradientBrush(titleSeed)),
         contentAlignment = Alignment.Center
     ) {
-        when (bitmaps.size) {
+        val custom = customBitmap
+        if (custom != null) {
+            CrispBitmapTile(bitmap = custom, modifier = Modifier.fillMaxSize())
+        } else when (bitmaps.size) {
             0 -> {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(this.size.width * 0.72f, this.size.height * 0.28f)

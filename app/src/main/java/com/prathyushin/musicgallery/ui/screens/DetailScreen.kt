@@ -49,7 +49,8 @@ import com.prathyushin.musicgallery.ui.components.TrackRow
 data class CollectionDetail(
     val title: String,
     val subtitle: String,
-    val tracks: List<Track>
+    val tracks: List<Track>,
+    val playlistId: Long? = null
 )
 
 @Composable
@@ -165,12 +166,13 @@ fun CollectionDetailScreen(
                 val distinctAlbums = remember(detail.tracks) {
                     detail.tracks.map { if (it.albumId != 0L) it.albumId.toString() else it.album }.distinct().size
                 }
-                if (distinctAlbums >= 2) {
+                if (detail.playlistId != null || distinctAlbums >= 2) {
                     PlaylistCoverArt(
                         tracks = detail.tracks,
                         size = 196.dp,
                         cornerRadius = 28.dp,
-                        titleSeed = detail.title
+                        titleSeed = detail.title,
+                        playlistId = detail.playlistId
                     )
                 } else {
                     TrackArtwork(

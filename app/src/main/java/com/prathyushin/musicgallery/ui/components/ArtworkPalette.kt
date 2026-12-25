@@ -13,10 +13,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.palette.graphics.Palette
 import com.prathyushin.musicgallery.data.CoverArtFetcher
 import com.prathyushin.musicgallery.model.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class ArtworkPalette(
@@ -51,6 +51,19 @@ object ArtworkRepository {
         _coverUpdateVersion.value = _coverUpdateVersion.value + 1
     }
 
+    fun notifyPlaylistCoverUpdated(playlistId: Long) {
+        if (playlistId != 0L) {
+            _coverUpdateVersion.value = _coverUpdateVersion.value + 1
+        }
+    }
+
+    fun notifyAllCoversUpdated() {
+        trackBitmapCache.evictAll()
+        bitmapCache.evictAll()
+        paletteCache.evictAll()
+        _coverUpdateVersion.value = _coverUpdateVersion.value + 1
+    }
+
     suspend fun loadBitmap(context: Context, track: Track, sizePx: Int = HD_ARTWORK_PX): Bitmap? {
         trackBitmapCache.get(track.id)?.takeIf { it.width >= sizePx / 2 || it.height >= sizePx / 2 }?.let { return it }
         // 1. User-chosen custom cover always takes top priority
@@ -73,7 +86,7 @@ object ArtworkRepository {
                 trackBitmapCache.put(track.id, local)
                 return@withContext local
             }
-            // 2. Fallback: auto-fetch cover from internet by song title + artist for local songs missing art
+            // 2. Fallback: auto-fetch accurate cover from online music catalogs for songs missing art
             val isLiveRadio = track.album.equals("Live Radio", ignoreCase = true) ||
                 track.folderName.equals("Live Radio", ignoreCase = true)
             if (!isLiveRadio) {
@@ -81,7 +94,9 @@ object ArtworkRepository {
                     context = context,
                     trackId = track.id,
                     title = track.title,
-                    artist = track.artist
+                    artist = track.artist,
+                    album = track.album,
+                    durationMs = track.durationMs
                 )
                 if (fetched != null) {
                     trackBitmapCache.put(track.id, fetched)
