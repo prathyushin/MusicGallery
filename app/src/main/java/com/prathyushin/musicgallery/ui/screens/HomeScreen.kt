@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.HomeSection
 import com.prathyushin.musicgallery.data.ListeningFocus
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.PrimaryActionKind
@@ -1069,250 +1070,259 @@ fun HomeScreen(
             val hasMixes = mostPlayed.isNotEmpty() || recentlyPlayed.isNotEmpty() || favoriteTracks.isNotEmpty() ||
                 weatherMix != null || habitMix != null || rediscoverMix != null ||
                 deepCutsMix != null || constellationMix != null || energyFlowMix != null || similarMix != null
-            if (isFullStudio && customization.showSmartMixes && hasMixes) {
-                item {
-                    SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (weatherMix != null && weatherMix.tracks.isNotEmpty()) {
+            customization.normalizedHomeSectionOrder().forEach { section ->
+                when (section) {
+                    HomeSection.SMART_MIXES -> {
+                        if (isFullStudio && customization.showSmartMixes && hasMixes) {
                             item {
-                                SmartMixCard(
-                                    title = weatherMix.title,
-                                    subtitle = weatherMix.subtitle,
-                                    tracks = weatherMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(weatherMix.title, weatherMix.subtitle, weatherMix.tracks) }
-                                )
+                                SectionHeader("Smart Mixes", "Auto-curated from your offline listening")
                             }
-                        }
-                        if (habitMix != null && habitMix.tracks.isNotEmpty()) {
                             item {
-                                SmartMixCard(
-                                    title = habitMix.title,
-                                    subtitle = habitMix.subtitle,
-                                    tracks = habitMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(habitMix.title, habitMix.subtitle, habitMix.tracks) }
-                                )
-                            }
-                        }
-                        if (rediscoverMix != null && rediscoverMix.tracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = rediscoverMix.title,
-                                    subtitle = rediscoverMix.subtitle,
-                                    tracks = rediscoverMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(rediscoverMix.title, rediscoverMix.subtitle, rediscoverMix.tracks) }
-                                )
-                            }
-                        }
-                        if (similarMix != null && similarMix.tracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = similarMix.title,
-                                    subtitle = similarMix.subtitle,
-                                    tracks = similarMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(similarMix.title, similarMix.subtitle, similarMix.tracks) }
-                                )
-                            }
-                        }
-                        if (constellationMix != null && constellationMix.tracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = constellationMix.title,
-                                    subtitle = constellationMix.subtitle,
-                                    tracks = constellationMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(constellationMix.title, constellationMix.subtitle, constellationMix.tracks) }
-                                )
-                            }
-                        }
-                        if (deepCutsMix != null && deepCutsMix.tracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = deepCutsMix.title,
-                                    subtitle = deepCutsMix.subtitle,
-                                    tracks = deepCutsMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(deepCutsMix.title, deepCutsMix.subtitle, deepCutsMix.tracks) }
-                                )
-                            }
-                        }
-                        if (energyFlowMix != null && energyFlowMix.tracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = energyFlowMix.title,
-                                    subtitle = energyFlowMix.subtitle,
-                                    tracks = energyFlowMix.tracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix(energyFlowMix.title, energyFlowMix.subtitle, energyFlowMix.tracks) }
-                                )
-                            }
-                        }
-                        if (mostPlayed.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = "Most Played",
-                                    subtitle = "${mostPlayed.size} tracks",
-                                    tracks = mostPlayed,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix("Most Played", "Your top offline repeats", mostPlayed) }
-                                )
-                            }
-                        }
-                        if (recentlyPlayed.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = "Recently Played",
-                                    subtitle = "${recentlyPlayed.size} tracks",
-                                    tracks = recentlyPlayed,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix("Recently Played", "Pick up where you left off", recentlyPlayed) }
-                                )
-                            }
-                        }
-                        if (favoriteTracks.isNotEmpty()) {
-                            item {
-                                SmartMixCard(
-                                    title = "Liked Songs",
-                                    subtitle = "${favoriteTracks.size} favorites",
-                                    tracks = favoriteTracks,
-                                    radius = customization.cornerStyle.cardRadius,
-                                    onClick = { onOpenMix("Liked Songs", "Your favorite tracks", favoriteTracks) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (customization.showQuickPicks) {
-                item {
-                    SectionHeader("Quick Picks", "Jump straight back into your library")
-                }
-                item {
-                    val rows = if (quickPicks.size > 2) 2 else 1
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.height((rows * 90 + (rows - 1) * 12).dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        userScrollEnabled = false
-                    ) {
-                        items(quickPicks.distinctBy { it.id }, key = { it.id }) { track ->
-                            LiquidGlassContainer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(90.dp)
-                                    .clickable {
-                                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                        onPlayTracks(tracks, idx)
-                                    },
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TrackArtwork(track = track, size = 64.dp, cornerRadius = 12.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = track.title,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = LiquidColors.TextPrimary
-                                        )
-                                        Text(
-                                            text = track.artist,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = LiquidColors.TextSecondary
-                                        )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (weatherMix != null && weatherMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = weatherMix.title,
+                                                subtitle = weatherMix.subtitle,
+                                                tracks = weatherMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(weatherMix.title, weatherMix.subtitle, weatherMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (habitMix != null && habitMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = habitMix.title,
+                                                subtitle = habitMix.subtitle,
+                                                tracks = habitMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(habitMix.title, habitMix.subtitle, habitMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (rediscoverMix != null && rediscoverMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = rediscoverMix.title,
+                                                subtitle = rediscoverMix.subtitle,
+                                                tracks = rediscoverMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(rediscoverMix.title, rediscoverMix.subtitle, rediscoverMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (similarMix != null && similarMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = similarMix.title,
+                                                subtitle = similarMix.subtitle,
+                                                tracks = similarMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(similarMix.title, similarMix.subtitle, similarMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (constellationMix != null && constellationMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = constellationMix.title,
+                                                subtitle = constellationMix.subtitle,
+                                                tracks = constellationMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(constellationMix.title, constellationMix.subtitle, constellationMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (deepCutsMix != null && deepCutsMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = deepCutsMix.title,
+                                                subtitle = deepCutsMix.subtitle,
+                                                tracks = deepCutsMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(deepCutsMix.title, deepCutsMix.subtitle, deepCutsMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (energyFlowMix != null && energyFlowMix.tracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = energyFlowMix.title,
+                                                subtitle = energyFlowMix.subtitle,
+                                                tracks = energyFlowMix.tracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix(energyFlowMix.title, energyFlowMix.subtitle, energyFlowMix.tracks) }
+                                            )
+                                        }
+                                    }
+                                    if (mostPlayed.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = "Most Played",
+                                                subtitle = "${mostPlayed.size} tracks",
+                                                tracks = mostPlayed,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix("Most Played", "Your top offline repeats", mostPlayed) }
+                                            )
+                                        }
+                                    }
+                                    if (recentlyPlayed.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = "Recently Played",
+                                                subtitle = "${recentlyPlayed.size} tracks",
+                                                tracks = recentlyPlayed,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix("Recently Played", "Pick up where you left off", recentlyPlayed) }
+                                            )
+                                        }
+                                    }
+                                    if (favoriteTracks.isNotEmpty()) {
+                                        item {
+                                            SmartMixCard(
+                                                title = "Liked Songs",
+                                                subtitle = "${favoriteTracks.size} favorites",
+                                                tracks = favoriteTracks,
+                                                radius = customization.cornerStyle.cardRadius,
+                                                onClick = { onOpenMix("Liked Songs", "Your favorite tracks", favoriteTracks) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            if (customization.showAlbumsRail && albums.isNotEmpty()) {
-                item {
-                    SectionHeader("Albums", "Tap any album to explore its tracks")
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(albums.take(12), key = { "${it.id}-${it.name}" }) { album ->
-                            Column(
-                                modifier = Modifier
-                                    .width(142.dp)
-                                    .clickable { onOpenAlbum(album) }
-                            ) {
-                                TrackArtwork(
-                                    track = album.tracks.firstOrNull(),
-                                    size = 142.dp,
-                                    cornerRadius = 18.dp
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = album.name,
-                                    color = LiquidColors.TextPrimary,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = album.artist,
-                                    color = LiquidColors.TextSecondary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                    HomeSection.QUICK_PICKS -> {
+                        if (customization.showQuickPicks) {
+                            item {
+                                SectionHeader("Quick Picks", "Jump straight back into your library")
+                            }
+                            item {
+                                val rows = if (quickPicks.size > 2) 2 else 1
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    modifier = Modifier.height((rows * 90 + (rows - 1) * 12).dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    userScrollEnabled = false
+                                ) {
+                                    items(quickPicks.distinctBy { it.id }, key = { it.id }) { track ->
+                                        LiquidGlassContainer(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(90.dp)
+                                                .clickable {
+                                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                                    onPlayTracks(tracks, idx)
+                                                },
+                                            shape = RoundedCornerShape(18.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TrackArtwork(track = track, size = 64.dp, cornerRadius = 12.dp)
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = track.title,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = LiquidColors.TextPrimary
+                                                    )
+                                                    Text(
+                                                        text = track.artist,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = LiquidColors.TextSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
-
-            if (customization.showRecentlyAdded && recentlyAdded.isNotEmpty()) {
-                item {
-                    SectionHeader("Recently Added", "Newest audio files on this device")
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recentlyAdded.distinctBy { it.id }.take(10), key = { "recent-${it.id}" }) { track ->
-                            LiquidGlassContainer(
-                                modifier = Modifier
-                                    .width(136.dp)
-                                    .clickable {
-                                        val idx = recentlyAdded.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                        onPlayTracks(recentlyAdded, idx)
-                                    },
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Column(Modifier.padding(10.dp)) {
-                                    TrackArtwork(track = track, size = 116.dp, cornerRadius = 14.dp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = track.title,
-                                        color = LiquidColors.TextPrimary,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = track.artist,
-                                        color = LiquidColors.TextSecondary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                    HomeSection.ALBUMS_RAIL -> {
+                        if (customization.showAlbumsRail && albums.isNotEmpty()) {
+                            item {
+                                SectionHeader("Albums", "Tap any album to explore its tracks")
+                            }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    items(albums.take(12), key = { "${it.id}-${it.name}" }) { album ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(142.dp)
+                                                .clickable { onOpenAlbum(album) }
+                                        ) {
+                                            TrackArtwork(
+                                                track = album.tracks.firstOrNull(),
+                                                size = 142.dp,
+                                                cornerRadius = 18.dp
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                text = album.name,
+                                                color = LiquidColors.TextPrimary,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = album.artist,
+                                                color = LiquidColors.TextSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HomeSection.RECENTLY_ADDED -> {
+                        if (customization.showRecentlyAdded && recentlyAdded.isNotEmpty()) {
+                            item {
+                                SectionHeader("Recently Added", "Newest audio files on this device")
+                            }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(recentlyAdded.distinctBy { it.id }.take(10), key = { "recent-${it.id}" }) { track ->
+                                        LiquidGlassContainer(
+                                            modifier = Modifier
+                                                .width(136.dp)
+                                                .clickable {
+                                                    val idx = recentlyAdded.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                                    onPlayTracks(recentlyAdded, idx)
+                                                },
+                                            shape = RoundedCornerShape(18.dp)
+                                        ) {
+                                            Column(Modifier.padding(10.dp)) {
+                                                TrackArtwork(track = track, size = 116.dp, cornerRadius = 14.dp)
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    text = track.title,
+                                                    color = LiquidColors.TextPrimary,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = track.artist,
+                                                    color = LiquidColors.TextSecondary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

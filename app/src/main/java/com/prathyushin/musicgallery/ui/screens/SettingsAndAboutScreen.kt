@@ -122,6 +122,15 @@ import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.playback.MusicHapticsController
+import com.prathyushin.musicgallery.data.HomeSection
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.Track
@@ -877,18 +886,11 @@ private fun AppearanceSettingsPage(
 
         item {
             SettingsGroupCard("Home Screen Sections", accentColor) {
-                ToggleRow("Smart Mixes", customization.showSmartMixes) {
-                    onUpdateCustomization(customization.copy(showSmartMixes = it))
-                }
-                ToggleRow("Quick Picks", customization.showQuickPicks) {
-                    onUpdateCustomization(customization.copy(showQuickPicks = it))
-                }
-                ToggleRow("Albums Rail", customization.showAlbumsRail) {
-                    onUpdateCustomization(customization.copy(showAlbumsRail = it))
-                }
-                ToggleRow("Recently Added", customization.showRecentlyAdded) {
-                    onUpdateCustomization(customization.copy(showRecentlyAdded = it))
-                }
+                HomeSectionReorderEditor(
+                    customization = customization,
+                    accentColor = accentColor,
+                    onUpdateCustomization = onUpdateCustomization
+                )
             }
         }
 
@@ -2783,6 +2785,193 @@ private fun LockScreenAndAodWizardSection() {
                     .clickable { SleepTimerLiveUpdate.openPromotionSettings(context) }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionReorderEditor(
+    customization: AppCustomization,
+    accentColor: Color,
+    onUpdateCustomization: (AppCustomization) -> Unit
+) {
+    val context = LocalContext.current
+    val sections = customization.normalizedHomeSectionOrder()
+    var draggedSection by remember { mutableStateOf<HomeSection?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val rowSwapThresholdPx = 110f
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Drag handles or tap arrows to reorder",
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            if (sections != HomeSection.entries) {
+                TextButton(
+                    onClick = {
+                        onUpdateCustomization(customization.copy(homeSectionOrder = HomeSection.entries))
+                    }
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentColor
+                    )
+                }
+            }
+        }
+
+        sections.forEachIndexed { index, section ->
+            val isDragging = draggedSection == section
+            val enabled = customization.isSectionEnabled(section)
+            val rowFill = if (isDragging) {
+                accentColor.copy(alpha = 0.16f)
+            } else if (LiquidColors.isLightMode) {
+                Color.Black.copy(alpha = 0.03f)
+            } else {
+                Color.White.copy(alpha = 0.04f)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (isDragging) 2f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragging) dragOffsetY else 0f
+                        scaleX = if (isDragging) 1.02f else 1f
+                        scaleY = if (isDragging) 1.02f else 1f
+                    }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(rowFill)
+                    .border(
+                        width = if (isDragging) 1.dp else 0.5.dp,
+                        color = if (isDragging) accentColor.copy(alpha = 0.55f) else LiquidColors.GlassBorder.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .pointerInput(section, sections) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    draggedSection = section
+                                    dragOffsetY = 0f
+                                    MusicHapticsController.scrubDetent(context, 0.35f)
+                                },
+                                onDragEnd = {
+                                    draggedSection = null
+                                    dragOffsetY = 0f
+                                },
+                                onDragCancel = {
+                                    draggedSection = null
+                                    dragOffsetY = 0f
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetY += dragAmount.y
+                                    val currentIdx = customization.normalizedHomeSectionOrder().indexOf(section)
+                                    if (dragOffsetY > rowSwapThresholdPx && currentIdx in 0 until HomeSection.entries.lastIndex) {
+                                        onUpdateCustomization(customization.moveHomeSection(currentIdx, currentIdx + 1))
+                                        dragOffsetY -= rowSwapThresholdPx
+                                        MusicHapticsController.scrubDetent(context, 0.4f)
+                                    } else if (dragOffsetY < -rowSwapThresholdPx && currentIdx > 0) {
+                                        onUpdateCustomization(customization.moveHomeSection(currentIdx, currentIdx - 1))
+                                        dragOffsetY += rowSwapThresholdPx
+                                        MusicHapticsController.scrubDetent(context, 0.4f)
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = "Drag ${section.label}",
+                        tint = if (isDragging) accentColor else LiquidColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${index + 1}. ${section.label}",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = if (enabled) LiquidColors.TextPrimary else LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = section.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (index > 0) {
+                            onUpdateCustomization(customization.moveHomeSection(index, index - 1))
+                            MusicHapticsController.scrubDetent(context, 0.35f)
+                        }
+                    },
+                    enabled = index > 0,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = "Move ${section.label} up",
+                        tint = if (index > 0) LiquidColors.TextPrimary else LiquidColors.TextSecondary.copy(alpha = 0.28f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        if (index < sections.lastIndex) {
+                            onUpdateCustomization(customization.moveHomeSection(index, index + 1))
+                            MusicHapticsController.scrubDetent(context, 0.35f)
+                        }
+                    },
+                    enabled = index < sections.lastIndex,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Move ${section.label} down",
+                        tint = if (index < sections.lastIndex) LiquidColors.TextPrimary else LiquidColors.TextSecondary.copy(alpha = 0.28f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { checked ->
+                        onUpdateCustomization(customization.withSectionEnabled(section, checked))
+                    }
+                )
+            }
         }
     }
 }

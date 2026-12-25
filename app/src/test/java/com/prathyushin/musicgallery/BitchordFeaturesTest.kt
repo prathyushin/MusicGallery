@@ -5,6 +5,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.HomeSection
 import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.playback.AudioStatsExtractor
 import com.prathyushin.musicgallery.playback.PlaybackTelemetryBus
@@ -98,5 +100,26 @@ class BitchordFeaturesTest {
         assertFalse(store.isBluetoothAutoResumeEnabled())
         assertFalse(store.isShowAudioInfoEnabled())
         assertTrue(store.wasPlayingBeforeBtDisconnect())
+    }
+
+    @Test
+    fun homeSectionOrderReordersAndPersists() {
+        val store = SessionStore(RuntimeEnvironment.getApplication())
+        val initial = AppCustomization()
+        assertEquals(
+            listOf(HomeSection.SMART_MIXES, HomeSection.QUICK_PICKS, HomeSection.ALBUMS_RAIL, HomeSection.RECENTLY_ADDED),
+            initial.normalizedHomeSectionOrder()
+        )
+
+        val reordered = initial
+            .moveHomeSection(3, 0)
+            .withSectionEnabled(HomeSection.ALBUMS_RAIL, false)
+        assertEquals(HomeSection.RECENTLY_ADDED, reordered.normalizedHomeSectionOrder().first())
+        assertFalse(reordered.showAlbumsRail)
+
+        store.saveCustomization(reordered)
+        val loaded = store.loadCustomization()
+        assertEquals(reordered.normalizedHomeSectionOrder(), loaded.normalizedHomeSectionOrder())
+        assertFalse(loaded.showAlbumsRail)
     }
 }

@@ -74,6 +74,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_SHOW_SMART_MIXES, c.showSmartMixes)
             .putBoolean(KEY_SHOW_ALBUMS, c.showAlbumsRail)
             .putBoolean(KEY_SHOW_RECENT, c.showRecentlyAdded)
+            .putString(KEY_HOME_SECTION_ORDER, c.normalizedHomeSectionOrder().joinToString(",") { it.name })
             .putBoolean(KEY_LIGHT_MODE, c.isLightMode)
             .putBoolean(KEY_SEASONAL_ENABLED, c.seasonalEffectsEnabled)
             .putString(KEY_EXPERIENCE_MODE, c.experienceMode.name)
@@ -124,6 +125,11 @@ class SessionStore(context: Context) {
             showSmartMixes = prefs.getBoolean(KEY_SHOW_SMART_MIXES, true),
             showAlbumsRail = prefs.getBoolean(KEY_SHOW_ALBUMS, true),
             showRecentlyAdded = prefs.getBoolean(KEY_SHOW_RECENT, true),
+            homeSectionOrder = prefs.getString(KEY_HOME_SECTION_ORDER, null)
+                ?.split(",")
+                ?.mapNotNull { token -> HomeSection.entries.firstOrNull { it.name == token.trim() } }
+                ?.takeIf { it.isNotEmpty() }
+                ?: HomeSection.entries,
             isLightMode = prefs.getBoolean(KEY_LIGHT_MODE, false),
             seasonalEffectsEnabled = prefs.getBoolean(KEY_SEASONAL_ENABLED, true),
             experienceMode = runCatching {
@@ -615,6 +621,7 @@ class SessionStore(context: Context) {
     fun getLastOrganicAppOpenMs(): Long = prefs.getLong(KEY_LAST_ORGANIC_OPEN_MS, 0L)
 
     companion object {
+        private const val KEY_HOME_SECTION_ORDER = "custom_home_section_order"
         private const val KEY_BLUETOOTH_AUTO_RESUME = "audio_bluetooth_auto_resume"
         private const val KEY_WAS_PLAYING_BEFORE_BT_DISCONNECT = "audio_was_playing_before_bt_disconnect"
         private const val KEY_SHOW_AUDIO_INFO = "ui_show_audio_info_now_playing"

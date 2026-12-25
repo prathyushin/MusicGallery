@@ -111,6 +111,13 @@ enum class ScrubberStyle(val label: String) {
     SMOOTH_BAR("Smooth Bar")
 }
 
+enum class HomeSection(val label: String, val subtitle: String) {
+    SMART_MIXES("Smart Mixes", "Curated daylists, weather & mood mixes"),
+    QUICK_PICKS("Quick Picks", "Instant tracks ready to tap and play"),
+    ALBUMS_RAIL("Albums Rail", "Horizontal showcase of your albums"),
+    RECENTLY_ADDED("Recently Added", "Newest songs added to your library")
+}
+
 data class AppCustomization(
     val accentPreset: AccentPreset = AccentPreset.DYNAMIC,
     val cornerStyle: CornerStyle = CornerStyle.BALANCED,
@@ -128,5 +135,35 @@ data class AppCustomization(
     val glassIntensity: Float = 0.72f,
     val typographyConfig: TypographyConfig = TypographyConfig(),
     val bottomNavConfig: BottomNavConfig = BottomNavConfig(),
-    val elasticOverscrollEnabled: Boolean = true
-)
+    val elasticOverscrollEnabled: Boolean = true,
+    val homeSectionOrder: List<HomeSection> = HomeSection.entries
+) {
+    fun normalizedHomeSectionOrder(): List<HomeSection> {
+        val seen = LinkedHashSet<HomeSection>(HomeSection.entries.size)
+        homeSectionOrder.forEach { seen.add(it) }
+        HomeSection.entries.forEach { seen.add(it) }
+        return seen.toList()
+    }
+
+    fun isSectionEnabled(section: HomeSection): Boolean = when (section) {
+        HomeSection.SMART_MIXES -> showSmartMixes
+        HomeSection.QUICK_PICKS -> showQuickPicks
+        HomeSection.ALBUMS_RAIL -> showAlbumsRail
+        HomeSection.RECENTLY_ADDED -> showRecentlyAdded
+    }
+
+    fun withSectionEnabled(section: HomeSection, enabled: Boolean): AppCustomization = when (section) {
+        HomeSection.SMART_MIXES -> copy(showSmartMixes = enabled)
+        HomeSection.QUICK_PICKS -> copy(showQuickPicks = enabled)
+        HomeSection.ALBUMS_RAIL -> copy(showAlbumsRail = enabled)
+        HomeSection.RECENTLY_ADDED -> copy(showRecentlyAdded = enabled)
+    }
+
+    fun moveHomeSection(fromIndex: Int, toIndex: Int): AppCustomization {
+        val list = normalizedHomeSectionOrder().toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return this
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        return copy(homeSectionOrder = list)
+    }
+}
