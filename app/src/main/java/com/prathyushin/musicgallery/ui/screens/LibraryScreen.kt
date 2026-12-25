@@ -30,16 +30,30 @@ import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import com.prathyushin.musicgallery.data.OfflineDownloadManager
+import com.prathyushin.musicgallery.data.OfflineDownloadStatus
+import com.prathyushin.musicgallery.data.OfflineDownloadTask
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +80,7 @@ import com.prathyushin.musicgallery.ui.components.TrackRow
 
 enum class LibraryTab(val label: String) {
     PLAYLISTS("Playlists"),
+    DOWNLOADED("Downloaded"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     FOLDERS("Folders"),
@@ -180,7 +195,232 @@ fun LibraryScreen(
 
         Spacer(Modifier.height(14.dp))
 
+        val downloadContext = LocalContext.current
+        val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
+        val wifiOnlyDownloads by OfflineDownloadManager.wifiOnlyDownloads.collectAsState()
+
         when (selectedTab) {
+            LibraryTab.DOWNLOADED -> {
+                val activeTasks = downloadTasks.filter { it.status != OfflineDownloadStatus.COMPLETED }
+                val completedTasks = downloadTasks.filter { it.status == OfflineDownloadStatus.COMPLETED }
+                val completedTrackKeys = completedTasks.map { it.track.title.lowercase() }.toSet()
+                val mediaStoreDownloaded = tracks.filter { t ->
+                    (t.folderPath.contains("MusicGallery", ignoreCase = true) ||
+                        t.folderName.equals("MusicGallery", ignoreCase = true)) &&
+                        t.title.lowercase() !in completedTrackKeys
+                }
+                val downloadedListState = rememberLazyListState()
+                LazyColumn(
+                    state = downloadedListState,
+                    modifier = Modifier.elasticOverscroll(downloadedListState),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 165.dp)
+                ) {
+                    item(key = "dl_wifi_bar") {
+                        CalmSurfaceCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Auto-download on Wi-Fi only",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = if (wifiOnlyDownloads) "Queued tracks wait for Wi-Fi automatically"
+                                        else "Downloads run over Wi-Fi and mobile data",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Switch(
+                                    checked = wifiOnlyDownloads,
+                                    onCheckedChange = { enabled ->
+                                        OfflineDownloadManager.setWifiOnly(downloadContext, enabled)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeTasks.isNotEmpty()) {
+                        item(key = "dl_active_header") {
+                            Text(
+                                text = "Download Queue (${activeTasks.size})",
+                                color = LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(activeTasks, key = { "active_${it.taskId}" }) { task ->
+                            DownloadQueueItemCard(
+                                task = task,
+                                accentColor = accentColor,
+                                onPlayNow = { onPlayTracks(listOf(task.effectiveTrack()), 0) },
+                                onPause = { OfflineDownloadManager.pause(downloadContext, task.taskId) },
+                                onResume = { OfflineDownloadManager.resume(downloadContext, task.taskId) },
+                                onRetry = { OfflineDownloadManager.retry(downloadContext, task.taskId) },
+                                onCancel = { OfflineDownloadManager.removeTask(downloadContext, task.taskId) }
+                            )
+                        }
+                    }
+
+                    val allCompletedTracks = completedTasks.map { it.effectiveTrack() } + mediaStoreDownloaded
+                    if (allCompletedTracks.isNotEmpty()) {
+                        item(key = "dl_saved_header") {
+                            Text(
+                                text = "Saved Offline (${allCompletedTracks.size})",
+                                color = LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        items(completedTasks, key = { "done_${it.taskId}" }) { task ->
+                            val track = task.effectiveTrack()
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val idx = allCompletedTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                        onPlayTracks(allCompletedTracks, idx)
+                                    },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    TrackArtwork(
+                                        track = track,
+                                        size = 48.dp,
+                                        cornerRadius = 12.dp
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            color = if (track.id == currentTrackId) accentColor else LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = track.artist,
+                                                color = LiquidColors.TextSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(accentColor.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = task.sourceName,
+                                                    color = accentColor,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(onClick = { OfflineDownloadManager.removeTask(downloadContext, task.taskId) }) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remove from Downloaded list",
+                                            tint = LiquidColors.TextSecondary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        items(mediaStoreDownloaded, key = { "ms_${it.id}" }) { track ->
+                            TrackRow(
+                                track = track,
+                                isPlayingCurrent = track.id == currentTrackId,
+                                isFavorite = track.id in favorites,
+                                onClick = {
+                                    val idx = allCompletedTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    onPlayTracks(allCompletedTracks, idx)
+                                },
+                                onToggleFavorite = { onToggleFavorite(track.id) },
+                                onStartRadio = { onStartRadio(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onInspectTrack = { onInspectTrack(track) }
+                            )
+                        }
+                    } else if (activeTasks.isEmpty()) {
+                        item(key = "dl_empty") {
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                shape = RoundedCornerShape(22.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CloudDone,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    Text(
+                                        text = "No Downloaded Tracks Yet",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = "Download free tracks from Open Music to listen offline anytime with saved artwork and metadata.",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             LibraryTab.SONGS -> {
                 if (tracks.isEmpty()) {
                     EmptyLibraryState()
@@ -658,5 +898,125 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun DownloadQueueItemCard(
+    task: OfflineDownloadTask,
+    accentColor: Color,
+    onPlayNow: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit
+) {
+    CalmSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TrackArtwork(
+                    track = task.effectiveTrack(),
+                    size = 44.dp,
+                    cornerRadius = 11.dp
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = task.track.title,
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val statusSubtitle = when (task.status) {
+                        OfflineDownloadStatus.DOWNLOADING -> {
+                            val pct = (task.progress * 100).toInt().coerceIn(0, 100)
+                            val sizeLabel = OfflineDownloadManager.formatDownloadBytes(task.bytesDownloaded)
+                            "${task.sourceName} · $pct% ($sizeLabel)"
+                        }
+                        OfflineDownloadStatus.FAILED -> task.errorMessage ?: "Download failed"
+                        else -> "${task.sourceName} · ${task.status.label}"
+                    }
+                    Text(
+                        text = statusSubtitle,
+                        color = if (task.status == OfflineDownloadStatus.FAILED) Color(0xFFFF6B6B) else LiquidColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onPlayNow, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Play while downloading",
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                when (task.status) {
+                    OfflineDownloadStatus.DOWNLOADING, OfflineDownloadStatus.QUEUED -> {
+                        IconButton(onClick = onPause, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Rounded.Pause,
+                                contentDescription = "Pause download",
+                                tint = LiquidColors.TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    OfflineDownloadStatus.PAUSED, OfflineDownloadStatus.WAITING_WIFI -> {
+                        IconButton(onClick = onResume, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Rounded.DownloadDone,
+                                contentDescription = "Resume download",
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    OfflineDownloadStatus.FAILED -> {
+                        IconButton(onClick = onRetry, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Retry download",
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    OfflineDownloadStatus.COMPLETED -> Unit
+                }
+                IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Cancel download",
+                        tint = LiquidColors.TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+            if (task.status == OfflineDownloadStatus.DOWNLOADING || task.status == OfflineDownloadStatus.PAUSED) {
+                LinearProgressIndicator(
+                    progress = { task.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = accentColor,
+                    trackColor = LiquidColors.TextSecondary.copy(alpha = 0.16f)
+                )
+            }
+        }
     }
 }

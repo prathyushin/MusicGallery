@@ -1,8 +1,13 @@
 package com.prathyushin.musicgallery.data
 
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.radio.CanonicalTrackMatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -60,20 +65,75 @@ object MusicLinkResolver {
                 )
             }
 
-            // 3. Priority 2: Search Openverse Creative Commons catalog
-            val openHit = OpenverseAudioClient.searchAudio("${meta.title} ${meta.artist}", pageSize = 4)
-                .getOrNull()
-                ?.firstOrNull()
-            if (openHit != null) {
-                val catTrack = openHit.toLegalCatalogTrack()
+            // 3. Priority 2: Search all open catalogs in parallel (Openverse, Internet Archive / FMA, Audius)
+            val openQuery = "${meta.title} ${meta.artist}".trim()
+            val candidates = coroutineScope {
+                listOf(
+                    async {
+                        withTimeoutOrNull(3_000L) {
+                            OpenverseAudioClient.searchAudio(openQuery, pageSize = 4)
+                                .getOrNull().orEmpty()
+                                .map { it.toLegalCatalogTrack() }
+                        }.orEmpty()
+                    },
+                    async {
+                        withTimeoutOrNull(3_000L) {
+                            AudiusCatalogClient.searchTracks(openQuery, limit = 4)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                    },
+                    async {
+                        withTimeoutOrNull(3_200L) {
+                            OpenMusicCatalog.fetchCatalog(
+                                category = OpenMusicCategory.FREE_MUSIC_ARCHIVE,
+                                userQuery = openQuery,
+                                limit = 3
+                            ).getOrNull().orEmpty().mapNotNull { item ->
+                                OpenMusicCatalog.resolvePlayableTrack(item).getOrNull()?.let { t ->
+                                    LegalCatalogTrack(
+                                        id = item.identifier,
+                                        provider = "Free Music Archive",
+                                        title = item.title,
+                                        artist = item.creator,
+                                        album = item.licenseBadge,
+                                        durationMs = t.durationMs,
+                                        streamUrl = t.contentUri.orEmpty(),
+                                        artworkUrl = item.artworkUrl,
+                                        licenseBadge = item.licenseBadge,
+                                        attributionText = "${item.title} by ${item.creator} (${item.licenseBadge}) via Free Music Archive",
+                                        downloadAllowed = true
+                                    )
+                                }
+                            }
+                        }.orEmpty()
+                    }
+                ).awaitAll().flatten()
+            }
+            val bestOpen = candidates
+                .map { candidate ->
+                    val score = CanonicalTrackMatcher.similarityScore(
+                        titleA = meta.title,
+                        artistA = meta.artist,
+                        durationMsA = 0L,
+                        titleB = candidate.title,
+                        artistB = candidate.artist,
+                        durationMsB = candidate.durationMs
+                    )
+                    candidate to score
+                }
+                .maxByOrNull { it.second }
+                ?.takeIf { it.second >= 0.35f }
+                ?.first
+
+            if (bestOpen != null) {
                 return@runCatching ResolvedMusicLink(
                     originalUrl = cleanUrl,
                     title = meta.title,
                     artist = meta.artist,
-                    thumbnailUrl = meta.thumbnailUrl.ifBlank { catTrack.artworkUrl },
+                    thumbnailUrl = meta.thumbnailUrl.ifBlank { bestOpen.artworkUrl },
                     matchSource = LinkMatchSource.OPEN_CATALOG,
-                    playableTrack = catTrack.toTrack(),
-                    attribution = catTrack.attributionText,
+                    playableTrack = bestOpen.toTrack(),
+                    attribution = "${bestOpen.provider} · ${bestOpen.attributionText.ifBlank { bestOpen.licenseBadge }}",
                     fallbackOpenUrl = meta.pageUrl.ifBlank { cleanUrl }
                 )
             }

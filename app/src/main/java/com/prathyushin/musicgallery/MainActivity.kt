@@ -124,6 +124,8 @@ import com.prathyushin.musicgallery.data.UpdateNotificationManager
 import com.prathyushin.musicgallery.data.BackupManager
 import com.prathyushin.musicgallery.data.LibraryHygiene
 import com.prathyushin.musicgallery.data.OfficialOAuthStore
+import com.prathyushin.musicgallery.data.OfflineDownloadManager
+import com.prathyushin.musicgallery.data.OfflineDownloadStatus
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.PlaylistFolderImporter
 import com.prathyushin.musicgallery.data.TasteBlendEngine
@@ -541,6 +543,9 @@ fun MusicGalleryApp(
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryTab by remember { mutableStateOf(LibraryTab.PLAYLISTS) }
+    LaunchedEffect(Unit) {
+        OfflineDownloadManager.initialize(context.applicationContext)
+    }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
     var isBottomChromeCollapsed by remember { mutableStateOf(false) }
 
@@ -1680,30 +1685,38 @@ fun MusicGalleryApp(
                                             streamingHubTab = tabIdx
                                             showStreamingHub = true
                                         },
+                                        onOpenDownloads = {
+                                            libraryTab = LibraryTab.DOWNLOADED
+                                            destination = AppDestination.LIBRARY
+                                        },
                                         onDownloadStreamTrack = { streamTrack ->
-                                            Toast.makeText(context, "Saving '${streamTrack.title}' offline…", Toast.LENGTH_SHORT).show()
-                                            appScope.launch {
-                                                val res = OpenMusicCatalog.downloadTrackOffline(context.applicationContext, streamTrack)
-                                                res.onSuccess { msg ->
-                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            OfflineDownloadManager.initialize(
+                                                context = context.applicationContext,
+                                                onCompleted = { done ->
                                                     MusicGalleryNotificationCenter.notifyDownloadCompleted(
                                                         context.applicationContext,
-                                                        streamTrack.title,
-                                                        msg
+                                                        done.track.title,
+                                                        "Saved '${done.track.title}' to Downloaded library"
                                                     )
                                                     if ((activity as? MainActivity)?.hasAudioPermission() == true) {
                                                         libraryViewModel.scanLibrary()
                                                     }
-                                                }.onFailure { err ->
-                                                    val reason = err.message ?: "Error"
-                                                    Toast.makeText(context, "Save failed: $reason", Toast.LENGTH_SHORT).show()
+                                                },
+                                                onFailed = { failed, reason ->
                                                     MusicGalleryNotificationCenter.notifyDownloadFailed(
                                                         context.applicationContext,
-                                                        streamTrack.title,
+                                                        failed.track.title,
                                                         reason
                                                     )
                                                 }
+                                            )
+                                            val queued = OfflineDownloadManager.enqueue(context.applicationContext, streamTrack)
+                                            val toastMsg = when (queued.status) {
+                                                OfflineDownloadStatus.COMPLETED -> "'${streamTrack.title}' is already downloaded"
+                                                OfflineDownloadStatus.WAITING_WIFI -> "Queued '${streamTrack.title}' (waiting for Wi-Fi)"
+                                                else -> "Queued '${streamTrack.title}' for offline download"
                                             }
+                                            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
                                         },
                                         modifier = screenModifier
                                     )

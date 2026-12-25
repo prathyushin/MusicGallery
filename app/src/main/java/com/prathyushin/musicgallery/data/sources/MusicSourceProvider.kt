@@ -10,13 +10,20 @@ import com.prathyushin.musicgallery.data.LegalCatalogCredStore
 import com.prathyushin.musicgallery.data.NetworkAudioStore
 import com.prathyushin.musicgallery.data.NetworkRateLimiter
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
+import com.prathyushin.musicgallery.data.OpenMusicCategory
+import com.prathyushin.musicgallery.data.OpenverseAudioClient
 import com.prathyushin.musicgallery.data.SelfHostedMusicClient
 import com.prathyushin.musicgallery.data.ServerProtocol
 import com.prathyushin.musicgallery.model.SourceCapability
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.model.TrackSource
+import com.prathyushin.musicgallery.radio.CanonicalTrackMatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -66,9 +73,28 @@ interface MusicSourceProvider {
         qualityTier: String = "high"
     ): Result<ResolvedStream>
 
+    /** Whether this source permits legal offline downloading. */
+    fun supportsDownload(): Boolean = SourceCapability.DOWNLOAD in capabilities
+
+    /** Resolves a direct downloadable HTTPS audio URL when [supportsDownload] is true. */
+    suspend fun resolveDownloadUrl(context: Context, remoteItemId: String): Result<String> {
+        if (!supportsDownload()) {
+            return Result.failure(UnsupportedOperationException("$displayName does not support offline downloads"))
+        }
+        return resolveStream(context, remoteItemId, qualityTier = "high").map { it.uri }
+    }
+
     /** Optional source-native lyrics lookup invoked prior to LRCLIB fallback. */
     suspend fun fetchLyrics(context: Context, track: Track): String? = null
 }
+
+/**
+ * Aggregated result from [MusicSourceRegistry.unifiedSearch] across multiple open/self-hosted sources.
+ */
+data class UnifiedSourceSearchResult(
+    val tracks: List<Track>,
+    val countsBySource: Map<String, Int>
+)
 
 /**
  * Official SoundCloud REST API v2/OpenAPI HLS client (BYOK OAuth token — zero scraping).
@@ -193,6 +219,8 @@ object MusicSourceRegistry {
         register(JellyfinSourceProvider)
         register(AudiusSourceProvider)
         register(InternetArchiveSourceProvider)
+        register(FreeMusicArchiveSourceProvider)
+        register(OpenverseSourceProvider)
         register(SoundCloudSourceProvider)
         register(SomaFmSourceProvider)
         register(FunkwhaleSourceProvider)
@@ -225,6 +253,70 @@ object MusicSourceRegistry {
         if (SourceCapability.LYRICS !in provider.capabilities) return null
         return runCatching { provider.fetchLyrics(context, track) }.getOrNull()
     }
+
+    /**
+     * Searches multiple registered [MusicSourceProvider] implementations in parallel,
+     * deduplicating overlapping releases via [CanonicalTrackMatcher] while preserving
+     * per-source counts and clear source attribution.
+     */
+    suspend fun unifiedSearch(
+        context: Context,
+        query: String,
+        sourceFilterIds: Set<String> = emptySet(),
+        limitPerSource: Int = 10,
+        perSourceTimeoutMs: Long = 3_500L
+    ): UnifiedSourceSearchResult = withContext(Dispatchers.IO) {
+        val cleanQuery = InputSanitizer.sanitizeSearchQuery(query)
+        val targets = allProviders().filter { provider ->
+            SourceCapability.SEARCH in provider.capabilities &&
+                (sourceFilterIds.isEmpty() || provider.sourceId.lowercase() in sourceFilterIds)
+        }
+        if (targets.isEmpty()) {
+            return@withContext UnifiedSourceSearchResult(emptyList(), emptyMap())
+        }
+
+        val perSourceResults = coroutineScope {
+            targets.map { provider ->
+                async {
+                    val tracks = withTimeoutOrNull(perSourceTimeoutMs) {
+                        val res = if (cleanQuery.isBlank()) {
+                            provider.browse(context, "trending", limitPerSource)
+                        } else {
+                            provider.search(context, cleanQuery, limitPerSource)
+                        }
+                        res.getOrNull().orEmpty()
+                    }.orEmpty()
+                    provider to tracks
+                }
+            }.awaitAll()
+        }
+
+        val counts = LinkedHashMap<String, Int>()
+        val seenKeys = HashSet<String>()
+        val interleaved = ArrayList<Track>()
+        val nonEmpty = perSourceResults.filter { it.second.isNotEmpty() }
+        val maxLen = nonEmpty.maxOfOrNull { it.second.size } ?: 0
+
+        for (i in 0 until maxLen) {
+            for ((provider, list) in nonEmpty) {
+                if (i >= list.size) continue
+                val track = list[i]
+                val canonical = CanonicalTrackMatcher.canonicalKey(track.title, track.artist)
+                    .ifBlank { "${track.title.lowercase()}|${track.artist.lowercase()}" }
+                if (seenKeys.add(canonical)) {
+                    val badged = if (track.folderName.isBlank()) {
+                        track.copy(folderName = provider.displayName)
+                    } else {
+                        track
+                    }
+                    interleaved += badged
+                    counts[provider.displayName] = (counts[provider.displayName] ?: 0) + 1
+                }
+            }
+        }
+
+        UnifiedSourceSearchResult(tracks = interleaved, countsBySource = counts)
+    }
 }
 
 private object OpenSubsonicSourceProvider : MusicSourceProvider {
@@ -234,6 +326,7 @@ private object OpenSubsonicSourceProvider : MusicSourceProvider {
         SourceCapability.SEARCH,
         SourceCapability.BROWSE,
         SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD,
         SourceCapability.LOSSLESS_FLAC,
         SourceCapability.SCROBBLE,
         SourceCapability.TRANSCODE_NEGOTIATION
@@ -280,6 +373,7 @@ private object JellyfinSourceProvider : MusicSourceProvider {
         SourceCapability.SEARCH,
         SourceCapability.BROWSE,
         SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD,
         SourceCapability.LOSSLESS_FLAC
     )
 
@@ -324,7 +418,8 @@ private object AudiusSourceProvider : MusicSourceProvider {
     override val capabilities = setOf(
         SourceCapability.SEARCH,
         SourceCapability.BROWSE,
-        SourceCapability.STREAM_PROGRESSIVE
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
     )
 
     override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
@@ -356,6 +451,7 @@ private object InternetArchiveSourceProvider : MusicSourceProvider {
         SourceCapability.SEARCH,
         SourceCapability.BROWSE,
         SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD,
         SourceCapability.LOSSLESS_FLAC
     )
 
@@ -450,5 +546,82 @@ private object FunkwhaleSourceProvider : MusicSourceProvider {
 
     override suspend fun resolveStream(context: Context, remoteItemId: String, qualityTier: String): Result<ResolvedStream> {
         return Result.failure(IllegalStateException("Funkwhale tracks stream via direct listen_url"))
+    }
+}
+
+private object FreeMusicArchiveSourceProvider : MusicSourceProvider {
+    override val sourceId = "fma"
+    override val displayName = "Free Music Archive"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        OpenMusicCatalog.fetchCatalog(
+            category = OpenMusicCategory.FREE_MUSIC_ARCHIVE,
+            userQuery = query,
+            limit = limit
+        ).map { items ->
+            items.take(limit).mapNotNull { item ->
+                OpenMusicCatalog.resolvePlayableTrack(item).getOrNull()?.copy(
+                    folderName = "Free Music Archive",
+                    source = TrackSource.OpenCatalog("FMA", item.identifier)
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = "", limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val url = OpenMusicCatalog.resolveFirstPlayableUrl(remoteItemId)
+            ?: return Result.failure(IllegalStateException("Free Music Archive stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = url,
+                customCacheKey = "fma:$remoteItemId:$qualityTier"
+            )
+        )
+    }
+}
+
+private object OpenverseSourceProvider : MusicSourceProvider {
+    override val sourceId = "openverse"
+    override val displayName = "Openverse"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        OpenverseAudioClient.searchAudio(query.ifBlank { "music" }, pageSize = limit).map { items ->
+            items.map { item ->
+                val cat = item.toLegalCatalogTrack()
+                cat.toTrack().copy(
+                    folderName = "Openverse",
+                    source = TrackSource.OpenCatalog("OPENVERSE", item.id),
+                    stableTrackKey = "open:openverse:${item.id}"
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = category.ifBlank { "ambient music" }, limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        return Result.failure(IllegalStateException("Openverse tracks stream directly via verified Creative Commons URL"))
     }
 }

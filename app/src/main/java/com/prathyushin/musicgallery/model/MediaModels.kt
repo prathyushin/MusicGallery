@@ -55,6 +55,7 @@ enum class SourceCapability {
     BROWSE,
     STREAM_PROGRESSIVE,
     STREAM_HLS,
+    DOWNLOAD,
     LOSSLESS_FLAC,
     LYRICS,
     SCROBBLE,

@@ -26,8 +26,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.collectAsState
+import com.prathyushin.musicgallery.data.OfflineDownloadManager
+import com.prathyushin.musicgallery.data.OfflineDownloadStatus
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -154,6 +159,7 @@ fun OpenMusicScreen(
     onPlayStreamTrack: (Track) -> Unit,
     onDownloadStreamTrack: (Track) -> Unit,
     onOpenStreamingHub: (Int) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     favoriteIds: Set<Long> = emptySet(),
     onToggleFavorite: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -181,6 +187,8 @@ fun OpenMusicScreen(
     }
     var selectedProvider by remember { mutableStateOf(OpenCatalogProvider.SONGS) }
     var selectedQuickFilter by remember { mutableStateOf(OpenMusicQuickFilter.TRENDING) }
+    var selectedSourceBadgeFilter by remember { mutableStateOf("All Sources") }
+    val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
@@ -644,8 +652,33 @@ fun OpenMusicScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { attributionTrack = null }) {
-                    Text("Done")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            val seed = infoTrack
+                            attributionTrack = null
+                            selectedProvider = OpenCatalogProvider.SONGS
+                            selectedSourceBadgeFilter = "All Sources"
+                            loading = true
+                            scope.launch {
+                                val similar = FreeMusicMegaAggregator.fetchSimilarFreeTracks(
+                                    seedTitle = seed.title,
+                                    seedArtist = seed.artist,
+                                    seedGenreHint = seed.album
+                                ).getOrNull().orEmpty()
+                                if (similar.isNotEmpty()) {
+                                    directTracks = similar
+                                    errorText = null
+                                }
+                                loading = false
+                            }
+                        }
+                    ) {
+                        Text("Similar Tracks")
+                    }
+                    TextButton(onClick = { attributionTrack = null }) {
+                        Text("Done")
+                    }
                 }
             },
             dismissButton = {
@@ -704,7 +737,7 @@ fun OpenMusicScreen(
                         color = LiquidColors.TextPrimary
                     )
                     Text(
-                        text = "Audius, Jamendo FLAC, Internet Archive, OpenSubsonic, Jellyfin, SoundCloud HLS & JS Plugins.",
+                        text = "Search free open music catalogs, podcasts, and your personal music servers.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
@@ -1029,7 +1062,99 @@ fun OpenMusicScreen(
                 }
             }
         } else if (selectedProvider != OpenCatalogProvider.ARCHIVE) {
-            items(directTracks.distinctBy { "${it.provider}_${it.id}" }, key = { "${it.provider}_${it.id}" }) { catTrack ->
+            val activeDownloads = downloadTasks.filter { it.status != OfflineDownloadStatus.COMPLETED }
+            if (activeDownloads.isNotEmpty()) {
+                item(key = "open_active_downloads_banner") {
+                    val currentDl = activeDownloads.firstOrNull { it.status == OfflineDownloadStatus.DOWNLOADING }
+                        ?: activeDownloads.first()
+                    CalmSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDownloads() },
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${activeDownloads.size} in Download Queue · ${currentDl.track.title}",
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "View",
+                                    color = accentColor,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (currentDl.status == OfflineDownloadStatus.DOWNLOADING) {
+                                LinearProgressIndicator(
+                                    progress = { currentDl.progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    color = accentColor,
+                                    trackColor = LiquidColors.TextSecondary.copy(alpha = 0.16f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (selectedProvider == OpenCatalogProvider.SONGS && directTracks.isNotEmpty()) {
+                val availableSources = listOf("All Sources") + directTracks
+                    .map { OfflineDownloadManager.normalizeSourceBadge(it.provider) }
+                    .distinct()
+                    .sorted()
+                if (availableSources.size > 2) {
+                    item(key = "open_source_filter_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(availableSources, key = { "src_filter_$it" }) { srcLabel ->
+                                val selected = selectedSourceBadgeFilter == srcLabel
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) accentColor.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.06f)
+                                        )
+                                        .clickable { selectedSourceBadgeFilter = srcLabel }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = srcLabel,
+                                        color = if (selected) accentColor else LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val visibleDirectTracks = directTracks
+                .distinctBy { "${it.provider}_${it.id}" }
+                .filter { ct ->
+                    selectedProvider != OpenCatalogProvider.SONGS ||
+                        selectedSourceBadgeFilter == "All Sources" ||
+                        OfflineDownloadManager.normalizeSourceBadge(ct.provider) == selectedSourceBadgeFilter
+                }
+            items(visibleDirectTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
                 val pillColor = if (catTrack.downloadAllowed) TurquoiseSea else ElectricCobalt
@@ -1097,6 +1222,23 @@ fun OpenMusicScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
+                                val sourceBadge = OfflineDownloadManager.normalizeSourceBadge(catTrack.provider)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(accentColor.copy(alpha = 0.16f))
+                                        .clickable { attributionTrack = catTrack }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = sourceBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = accentColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
@@ -1159,19 +1301,50 @@ fun OpenMusicScreen(
                                 )
                             }
                             if (catTrack.downloadAllowed) {
+                                val dlTask = downloadTasks.firstOrNull {
+                                    it.taskId == OfflineDownloadManager.taskIdFor(trackObj)
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .clickable { onDownloadStreamTrack(trackObj) },
+                                        .clickable {
+                                            if (dlTask?.status == OfflineDownloadStatus.COMPLETED) {
+                                                onOpenDownloads()
+                                            } else {
+                                                onDownloadStreamTrack(trackObj)
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = "Save offline",
-                                        tint = TurquoiseSea,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    when (dlTask?.status) {
+                                        OfflineDownloadStatus.COMPLETED -> {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Downloaded offline",
+                                                tint = Color(0xFF4ADE80),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        OfflineDownloadStatus.DOWNLOADING,
+                                        OfflineDownloadStatus.QUEUED,
+                                        OfflineDownloadStatus.WAITING_WIFI -> {
+                                            CircularProgressIndicator(
+                                                progress = { dlTask.progress.coerceIn(0.08f, 1f) },
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = TurquoiseSea
+                                            )
+                                        }
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = "Save offline",
+                                                tint = TurquoiseSea,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             Box(

@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery.data
 
 import android.content.Context
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.radio.CanonicalTrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -599,6 +600,34 @@ object FreeMusicMegaAggregator {
                         }
                     },
                     async {
+                        val list = withTimeoutOrNull(3_200L) {
+                            val fmaItems = OpenMusicCatalog.fetchCatalog(
+                                category = OpenMusicCategory.FREE_MUSIC_ARCHIVE,
+                                userQuery = cleanQuery,
+                                limit = limitPerSource.coerceAtMost(8),
+                                page = safePage
+                            ).getOrNull().orEmpty()
+                            fmaItems.take(6).mapNotNull { item ->
+                                OpenMusicCatalog.resolvePlayableTrack(item).getOrNull()?.let { t ->
+                                    LegalCatalogTrack(
+                                        id = item.identifier,
+                                        provider = "Free Music Archive",
+                                        title = item.title,
+                                        artist = item.creator,
+                                        album = item.licenseBadge,
+                                        durationMs = t.durationMs,
+                                        streamUrl = t.contentUri.orEmpty(),
+                                        artworkUrl = item.artworkUrl,
+                                        licenseBadge = item.licenseBadge,
+                                        attributionText = "${item.title} by ${item.creator} (${item.licenseBadge}) via Free Music Archive",
+                                        downloadAllowed = true
+                                    )
+                                }
+                            }
+                        }.orEmpty()
+                        publishBatch(list)
+                    },
+                    async {
                         if (cleanQuery.contains("classical", ignoreCase = true) ||
                             cleanQuery.contains("piano", ignoreCase = true) ||
                             cleanQuery.contains("violin", ignoreCase = true) ||
@@ -646,13 +675,40 @@ object FreeMusicMegaAggregator {
                     continue
                 }
                 val item = q.removeFirst()
-                val key = "${item.title.trim().lowercase()}|${item.artist.trim().lowercase()}"
+                val key = CanonicalTrackMatcher.canonicalKey(item.title, item.artist)
+                    .ifBlank { "${item.title.trim().lowercase()}|${item.artist.trim().lowercase()}" }
                 if (seenKeys.add(key)) {
                     out += item
                 }
             }
         }
         return out
+    }
+
+    /**
+     * Finds similar open-license tracks across all integrated free catalogs using
+     * seed artist, genre/title tokens, and canonical deduplication.
+     */
+    suspend fun fetchSimilarFreeTracks(
+        seedTitle: String,
+        seedArtist: String,
+        seedGenreHint: String = "",
+        limit: Int = 12
+    ): Result<List<LegalCatalogTrack>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val seedKey = CanonicalTrackMatcher.canonicalKey(seedTitle, seedArtist)
+            val queryParts = listOf(seedArtist, seedGenreHint, seedTitle)
+                .map { InputSanitizer.sanitizeSearchQuery(it) }
+                .filter { it.length >= 3 && !it.equals("unknown artist", ignoreCase = true) }
+            val primaryQuery = queryParts.firstOrNull().orEmpty().ifBlank { "indie instrumental" }
+            val candidates = fetchUnifiedPage(query = primaryQuery, pageIndex = 1, limitPerSource = 8)
+                .getOrNull().orEmpty()
+                .filter { track ->
+                    val k = CanonicalTrackMatcher.canonicalKey(track.title, track.artist)
+                    k != seedKey && !track.title.equals(seedTitle, ignoreCase = true)
+                }
+            candidates.take(limit)
+        }
     }
 }
 
