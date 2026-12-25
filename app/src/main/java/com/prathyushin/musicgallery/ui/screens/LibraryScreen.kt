@@ -125,6 +125,9 @@ fun LibraryScreen(
     onDeletePlaylist: (Long) -> Unit,
     onImportFolderAsPlaylist: (() -> Unit)? = null,
     onImportM3u8AsPlaylist: (() -> Unit)? = null,
+    onImportCsvAsPlaylist: (() -> Unit)? = null,
+    wantedTracksCount: Int = 0,
+    onOpenWantedTracks: (() -> Unit)? = null,
     onSaveFolderAsPlaylist: ((FolderGroup) -> Unit)? = null,
     savedStreamTracks: List<Track> = emptyList(),
     downloadStatuses: Map<Long, TrackDownloadStatus> = emptyMap(),
@@ -822,7 +825,12 @@ fun LibraryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (onImportFolderAsPlaylist != null || onImportM3u8AsPlaylist != null) {
+                            val importOptionsCount = listOfNotNull(
+                                onImportFolderAsPlaylist,
+                                onImportM3u8AsPlaylist,
+                                onImportCsvAsPlaylist
+                            ).size
+                            if (importOptionsCount > 0) {
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
@@ -832,8 +840,10 @@ fun LibraryScreen(
                                         .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(16.dp))
                                         .clickable {
                                             when {
-                                                onImportFolderAsPlaylist != null && onImportM3u8AsPlaylist != null ->
+                                                importOptionsCount > 1 ->
                                                     showImportDialog = true
+                                                onImportCsvAsPlaylist != null ->
+                                                    onImportCsvAsPlaylist()
                                                 onImportFolderAsPlaylist != null ->
                                                     onImportFolderAsPlaylist()
                                                 onImportM3u8AsPlaylist != null ->
@@ -852,6 +862,44 @@ fun LibraryScreen(
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (wantedTracksCount > 0 && onOpenWantedTracks != null) {
+                        item {
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenWantedTracks),
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.QueueMusic, null, tint = accentColor, modifier = Modifier.size(20.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Wanted Tracks ($wantedTracksCount)",
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                        Text(
+                                            text = "Unmatched songs from CSV imports saved locally",
+                                            color = LiquidColors.TextSecondary,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        null,
+                                        tint = LiquidColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -1006,6 +1054,39 @@ fun LibraryScreen(
                             }
                         }
                     }
+                    if (onImportCsvAsPlaylist != null) {
+                        CalmSurfaceCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showImportDialog = false
+                                    onImportCsvAsPlaylist()
+                                },
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.FileOpen, null, tint = accentColor, modifier = Modifier.size(22.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "From Spotify / Apple Music CSV",
+                                        color = LiquidColors.TextPrimary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "Exportify or TuneMyMusic CSV · matched locally & open catalogs",
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (onImportM3u8AsPlaylist != null) {
                         CalmSurfaceCard(
                             modifier = Modifier
@@ -1031,7 +1112,7 @@ fun LibraryScreen(
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                                     )
                                     Text(
-                                        text = "Import a playlist file from your device",
+                                        text = "Import an M3U / M3U8 playlist file from your device",
                                         color = LiquidColors.TextSecondary,
                                         style = MaterialTheme.typography.bodySmall
                                     )

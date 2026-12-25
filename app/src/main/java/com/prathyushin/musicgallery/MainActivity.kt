@@ -606,6 +606,44 @@ fun MusicGalleryApp(
         }
     }
 
+    var wantedTracks by remember { mutableStateOf(com.prathyushin.musicgallery.data.WantedTracksStore.load(context.applicationContext)) }
+    var showWantedTracksDialog by remember { mutableStateOf(false) }
+
+    val csvImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            Toast.makeText(context, "Importing CSV playlist locally…", Toast.LENGTH_SHORT).show()
+            appScope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    com.prathyushin.musicgallery.data.PlaylistImportUriRunner.importCsvUri(
+                        context = context.applicationContext,
+                        uri = uri,
+                        localTracks = libraryViewModel.tracks.value
+                    )
+                }
+                if (summary.catalogMatches.isNotEmpty()) {
+                    streamTracksById = streamTracksById + summary.catalogMatches.associate { it.track.id to it.track }
+                }
+                val matched = summary.allMatchedTracks
+                if (matched.isNotEmpty()) {
+                    libraryViewModel.createPlaylistWithTracks(
+                        name = summary.playlistName,
+                        trackIds = matched.map { it.id }
+                    )
+                }
+                wantedTracks = com.prathyushin.musicgallery.data.WantedTracksStore.load(context.applicationContext)
+                val msg = if (summary.totalRows == 0) {
+                    "No valid CSV playlist rows found. Expected Track Name & Artist columns."
+                } else {
+                    "Imported '${summary.playlistName}': ${summary.localMatches.size} local, " +
+                        "${summary.catalogMatches.size} open catalog, ${summary.unmatchedRows.size} wanted"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     val m3u8ImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -1657,6 +1695,9 @@ fun MusicGalleryApp(
                                         onDeletePlaylist = libraryViewModel::deletePlaylist,
                                         onImportFolderAsPlaylist = { folderPlaylistImportLauncher.launch(null) },
                                         onImportM3u8AsPlaylist = { m3u8ImportLauncher.launch(arrayOf("*/*")) },
+                                        onImportCsvAsPlaylist = { csvImportLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")) },
+                                        wantedTracksCount = wantedTracks.size,
+                                        onOpenWantedTracks = { showWantedTracksDialog = true },
                                         onSaveFolderAsPlaylist = { folder ->
                                             libraryViewModel.createPlaylistWithTracks(
                                                 name = folder.name,
@@ -3240,7 +3281,59 @@ fun MusicGalleryApp(
                 )
             }
 
-            if (showSeasonDialog) {
+            if (showWantedTracksDialog) {
+        AlertDialog(
+            onDismissRequest = { showWantedTracksDialog = false },
+            title = { Text("Wanted Tracks (${wantedTracks.size})") },
+            text = {
+                if (wantedTracks.isEmpty()) {
+                    Text("No unmatched tracks saved.")
+                } else {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(wantedTracks.take(100)) { row ->
+                            Column {
+                                Text(
+                                    text = row.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        row.artist.takeIf { it.isNotBlank() },
+                                        row.album?.takeIf { it.isNotBlank() }
+                                    ).joinToString(" · ").ifBlank { "Unknown Artist" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWantedTracksDialog = false }) { Text("Close") }
+            },
+            dismissButton = {
+                if (wantedTracks.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            com.prathyushin.musicgallery.data.WantedTracksStore.clear(context.applicationContext)
+                            wantedTracks = emptyList()
+                            showWantedTracksDialog = false
+                        }
+                    ) { Text("Clear List") }
+                }
+            }
+        )
+    }
+
+    if (showSeasonDialog) {
                 var editName by remember(showSeasonDialog) { mutableStateOf(userName) }
                 AlertDialog(
                     onDismissRequest = { showSeasonDialog = false },
