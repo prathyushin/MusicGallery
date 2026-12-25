@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -168,7 +169,8 @@ private enum class SettingsPage {
     NETWORK_AUDIO,
     COMMERCIAL_REMOTES,
     UPDATES,
-    FEEDBACK
+    FEEDBACK,
+    PRIVACY_AND_TERMS
 }
 
 @Composable
@@ -378,6 +380,11 @@ fun SettingsScreen(
                 accentColor = accentColor,
                 onBack = { activePage = SettingsPage.HOME }
             )
+
+            SettingsPage.PRIVACY_AND_TERMS -> PrivacyPolicyAndTermsPage(
+                accentColor = accentColor,
+                onBack = { activePage = SettingsPage.HOME }
+            )
         }
     }
 }
@@ -563,6 +570,14 @@ private fun SettingsHomeList(
                         title = "Report a Bug or Send Feedback",
                         subtitle = "Share issues or ideas",
                         onClick = { onNavigate(SettingsPage.FEEDBACK) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Lock,
+                        badgeColor = Color(0xFF10B981),
+                        title = "Privacy Policy & Terms",
+                        subtitle = "Offline-first privacy policy, EULA & Terms of Service",
+                        onClick = { onNavigate(SettingsPage.PRIVACY_AND_TERMS) }
                     )
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
@@ -2990,6 +3005,200 @@ private fun HomeSectionReorderEditor(
                     onCheckedChange = { checked ->
                         onUpdateCustomization(customization.withSectionEnabled(section, checked))
                     }
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun PrivacyPolicyAndTermsPage(
+    accentColor: Color,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var selectedPart by remember { mutableStateOf(com.prathyushin.musicgallery.data.LegalPart.ALL) }
+    val sections = remember(selectedPart) {
+        when (selectedPart) {
+            com.prathyushin.musicgallery.data.LegalPart.ALL ->
+                com.prathyushin.musicgallery.data.LegalAgreementContent.allSections
+            com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY ->
+                com.prathyushin.musicgallery.data.LegalAgreementContent.privacySections
+            com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE ->
+                com.prathyushin.musicgallery.data.LegalAgreementContent.termsSections
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            SettingsPageTopBar(
+                title = "Privacy Policy & Terms",
+                subtitle = "Effective ${com.prathyushin.musicgallery.data.LegalAgreementContent.EFFECTIVE_DATE}",
+                onBack = onBack
+            )
+        }
+
+        item {
+            SettingsGroupCard(
+                title = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_TITLE,
+                accentColor = accentColor
+            ) {
+
+                Text(
+                    text = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_SUBTITLE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                AboutMetaRow("Effective Date", com.prathyushin.musicgallery.data.LegalAgreementContent.EFFECTIVE_DATE)
+                AboutMetaRow("Developer & Controller", com.prathyushin.musicgallery.data.LegalAgreementContent.DEVELOPER)
+                AboutMetaRow("Architecture", "100% Offline-First · Zero Trackers")
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .border(0.75.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            runCatching {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL)
+                                )
+                                context.startActivity(intent)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Official GitHub Repository",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.prathyushin.musicgallery.data.LegalPart.entries.forEach { part ->
+                    val active = selectedPart == part
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (active) accentColor.copy(alpha = 0.22f)
+                                else LiquidColors.Surface.copy(alpha = 0.65f)
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = if (active) accentColor.copy(alpha = 0.65f) else LiquidColors.GlassBorder,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { selectedPart = part }
+                            .padding(vertical = 9.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = part.tabLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (active) accentColor else LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE) {
+            item {
+                SettingsSectionLabel("PART I: COMPREHENSIVE PRIVACY POLICY")
+            }
+        }
+
+        val privacyList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY }
+        items(privacyList, key = { "priv_${it.title}" }) { sec ->
+            LegalSectionCard(section = sec, accentColor = accentColor)
+        }
+
+        if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY) {
+            item {
+                SettingsSectionLabel("PART II: TERMS OF SERVICE AGREEMENT")
+            }
+        }
+
+        val termsList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE }
+        items(termsList, key = { "tos_${it.title}" }) { sec ->
+            LegalSectionCard(section = sec, accentColor = accentColor)
+        }
+    }
+}
+
+@Composable
+private fun LegalSectionCard(
+    section: com.prathyushin.musicgallery.data.LegalSection,
+    accentColor: Color
+) {
+    SettingsGroupCard(
+        title = section.title,
+        accentColor = accentColor
+    ) {
+        if (section.body.isNotBlank()) {
+            Text(
+                text = section.body,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                color = LiquidColors.TextSecondary
+            )
+        }
+        section.bullets.forEach { (lead, detail) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "• $lead",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = accentColor.copy(alpha = 0.92f)
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                    color = LiquidColors.TextSecondary,
+                    modifier = Modifier.padding(start = 10.dp)
                 )
             }
         }
