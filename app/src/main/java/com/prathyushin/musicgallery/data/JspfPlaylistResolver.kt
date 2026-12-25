@@ -197,7 +197,7 @@ object JspfPlaylistResolver {
 
     internal fun normalizeForMatch(text: String): String =
         text.lowercase()
-            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+            .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
 }

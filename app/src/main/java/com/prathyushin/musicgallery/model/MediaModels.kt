@@ -162,7 +162,7 @@ data class Track(
     companion object {
         fun normalizeIdentityToken(raw: String): String {
             return raw.lowercase()
-                .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+                .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
                 .replace(Regex("[^a-z0-9\\p{L}]+"), " ")
                 .trim()
                 .replace(Regex("\\s+"), " ")

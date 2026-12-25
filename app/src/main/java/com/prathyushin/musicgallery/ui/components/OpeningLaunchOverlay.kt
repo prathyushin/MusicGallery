@@ -316,6 +316,7 @@ fun OpeningLaunchOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
             val minDim = minOf(w, h)
             val cx = w * 0.5f
 
@@ -424,14 +425,15 @@ fun OpeningLaunchOverlay(
                         )
                         // Subtle ink-tip feather along the active writing front (zero glow)
                         val fadeStart = (activeEdgeX - featherPx).coerceAtLeast(wordLeft)
+                        val fadeEnd = (activeEdgeX + slantPx * 0.45f).coerceAtLeast(fadeStart + 1f)
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(Color.Transparent, Color.White),
                                 startX = fadeStart,
-                                endX = activeEdgeX + slantPx * 0.45f
+                                endX = fadeEnd
                             ),
                             topLeft = Offset(fadeStart, wordTop - 2f),
-                            size = Size((activeEdgeX + slantPx * 0.45f - fadeStart).coerceAtLeast(1f), wordH + 4f),
+                            size = Size((fadeEnd - fadeStart).coerceAtLeast(1f), wordH + 4f),
                             blendMode = BlendMode.SrcOver
                         )
                     }

@@ -45,15 +45,15 @@ class RadioAndAggregatorTest {
     @Test
     fun megaAggregatorInterleavesAndDeduplicatesAcrossProviders() {
         val audius = listOf(
-            LegalCatalogTrack(id = "a1", provider = "Audius", title = "Sunset Drive", artist = "Kochi Beats", streamUrl = "https://a.example/1"),
-            LegalCatalogTrack(id = "a2", provider = "Audius", title = "Monsoon Tape", artist = "Wave Lab", streamUrl = "https://a.example/2")
+            LegalCatalogTrack(id = "a1", provider = "Audius", title = "Sunset Drive", artist = "Kochi Beats", streamUrl = "https://a.example/1", durationMs = 180_000L),
+            LegalCatalogTrack(id = "a2", provider = "Audius", title = "Monsoon Tape", artist = "Wave Lab", streamUrl = "https://a.example/2", durationMs = 195_000L)
         )
         val ccmixter = listOf(
-            LegalCatalogTrack(id = "c1", provider = "ccMixter", title = "Sunset Drive", artist = "Kochi Beats", streamUrl = "https://c.example/dup"),
-            LegalCatalogTrack(id = "c2", provider = "ccMixter", title = "Acoustic Breeze", artist = "Indie Folk", streamUrl = "https://c.example/2")
+            LegalCatalogTrack(id = "c1", provider = "ccMixter", title = "Sunset Drive", artist = "Kochi Beats", streamUrl = "https://c.example/dup", durationMs = 180_000L),
+            LegalCatalogTrack(id = "c2", provider = "ccMixter", title = "Acoustic Breeze", artist = "Indie Folk", streamUrl = "https://c.example/2", durationMs = 210_000L)
         )
         val openverse = listOf(
-            LegalCatalogTrack(id = "o1", provider = "Openverse", title = "Midnight Piano", artist = "CC Artist", streamUrl = "https://o.example/1")
+            LegalCatalogTrack(id = "o1", provider = "Openverse", title = "Midnight Piano", artist = "CC Artist", streamUrl = "https://o.example/1", durationMs = 200_000L)
         )
 
         val merged = FreeMusicMegaAggregator.interleaveDeduplicated(listOf(audius, ccmixter, openverse))

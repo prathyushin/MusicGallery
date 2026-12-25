@@ -67,7 +67,7 @@ object RecommendationPolicy {
     private fun stripNoise(lowerTitle: String, versionTag: String): String {
         var cleaned = lowerTitle
             .replace(Regex("\\((official|audio|video|lyric|lyrics|hd|hq|4k)[^)]*\\)"), " ")
-            .replace(Regex("\\[(official|audio|video|lyric|lyrics|hd|hq|4k)[^]]*]"), " ")
+            .replace(Regex("\\[(official|audio|video|lyric|lyrics|hd|hq|4k)[^\\]]*\\]"), " ")
         if (versionTag != "studio") {
             for (marker in versionTag.split("+")) {
                 cleaned = cleaned.replace(Regex("\\b${Regex.escape(marker)}\\b"), " ")

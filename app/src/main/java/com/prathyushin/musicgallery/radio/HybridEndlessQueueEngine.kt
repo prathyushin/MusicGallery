@@ -184,8 +184,8 @@ object HybridEndlessQueueEngine {
         val stripped = track.title
             .lowercase()
             .replace(Regex("""\([^)]*\)"""), " ")
-            .replace(Regex("""\[[^\]]*]"""), " ")
-            .replace(Regex("""\{[^}]*}"""), " ")
+            .replace(Regex("""\[[^\]]*\]"""), " ")
+            .replace(Regex("""\{[^\}]*\}"""), " ")
             .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
         val coreTokens = stripped
             .split(Regex("""\s+"""))

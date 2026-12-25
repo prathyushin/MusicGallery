@@ -307,8 +307,8 @@ object YouTubeDataApiClient {
  * YouTube concert/DJ-set descriptions or user-pasted tracklists.
  */
 object YouTubeChapterParser {
-    private val CHAPTER_REGEX = Regex("""^(?:\d+[.)]\s*)?[\[(]?(\d{1,2}:\d{2}(?::\d{2})?)[\])]?\s*[-–—|:•]?\s*(.+)""")
-    private val TRAILING_TS_REGEX = Regex("""^(.+?)\s*[-–—|:•]?\s*[\[(]?(\d{1,2}:\d{2}(?::\d{2})?)[\])]?\s*$""")
+    private val CHAPTER_REGEX = Regex("""^(?:\d+[.)]\s*)?[\[\(]?(\d{1,2}:\d{2}(?::\d{2})?)[\]\)]?\s*[-–—|:•]?\s*(.+)""")
+    private val TRAILING_TS_REGEX = Regex("""^(.+?)\s*[-–—|:•]?\s*[\[\(]?(\d{1,2}:\d{2}(?::\d{2})?)[\]\)]?\s*$""")
 
     fun parseChapters(description: String): List<YouTubeVideoChapter> {
         if (description.isBlank()) return emptyList()

@@ -4,7 +4,7 @@ import com.prathyushin.musicgallery.model.LyricLine
 import java.io.File
 
 object LyricsParser {
-    private val lineRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)""")
+    private val lineRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)""")
     private val wordTagRegex = Regex("""<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>""")
 
     data class LyricWordSpan(val timestampMs: Long, val word: String)

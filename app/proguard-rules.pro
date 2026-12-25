@@ -1,6 +1,8 @@
 # Keep Android entry points (Activity, Service, WorkManager, Widgets, ViewModels)
 -keep class com.prathyushin.musicgallery.MainActivity { *; }
 -keep class com.prathyushin.musicgallery.playback.MusicPlaybackService { *; }
+-keep class com.prathyushin.musicgallery.playback.BluetoothPlaybackReceiver { *; }
+-keep class com.prathyushin.musicgallery.data.ListeningReminderReceiver { *; }
 -keep class com.prathyushin.musicgallery.radio.LibraryIndexWorker { *; }
 -keep class com.prathyushin.musicgallery.library.RealLibraryViewModel { *; }
 -keep class com.prathyushin.musicgallery.widget.** { *; }

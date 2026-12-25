@@ -643,7 +643,7 @@ fun HomeScreen(
                     }
                 }
             }
-            items(moodMatches.take(24), key = { "filter-mood-${selectedFilter.name}-${it.id}" }) { track ->
+            items(moodMatches.distinctBy { it.id }.take(24), key = { "filter-mood-${selectedFilter.name}-${it.id}" }) { track ->
                 TrackRow(
                     track = track,
                     isPlayingCurrent = track.id == currentTrackId,
@@ -665,7 +665,7 @@ fun HomeScreen(
             item {
                 SectionHeader("Recently Played & Added", "${recentList.size} recent tracks")
             }
-            items(recentList, key = { "filter-recent-${it.id}" }) { track ->
+            items(recentList.distinctBy { it.id }, key = { "filter-recent-${it.id}" }) { track ->
                 TrackRow(
                     track = track,
                     isPlayingCurrent = track.id == currentTrackId,
@@ -716,7 +716,7 @@ fun HomeScreen(
             item {
                 SectionHeader("Albums", "${albums.size} albums in your library")
             }
-            items(albums, key = { "filter-album-${it.id}-${it.name}" }) { album ->
+            items(albums.distinctBy { "${it.id}-${it.name}" }, key = { "filter-album-${it.id}-${it.name}" }) { album ->
                 LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1035,7 +1035,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        items(pinned, key = { "pin-${it.title}" }) { mix ->
+                        items(pinned.distinctBy { it.title }, key = { "pin-${it.title}" }) { mix ->
                             LiquidGlassContainer(
                                 modifier = Modifier.clickable { onOpenMix(mix.title, mix.subtitle, mix.tracks) },
                                 shape = CircleShape
@@ -1374,7 +1374,7 @@ fun HomeScreen(
                             }
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    items(albums.take(12), key = { "${it.id}-${it.name}" }) { album ->
+                                    items(albums.distinctBy { "${it.id}-${it.name}" }.take(12), key = { "${it.id}-${it.name}" }) { album ->
                                         Column(
                                             modifier = Modifier
                                                 .width(142.dp)

@@ -177,6 +177,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 runCatching { indicSearchDb.indexTracks(scanned) }
                 syncSmartQueueIndex(scanned)
                 autoEnrichMissingArtistsInBackground(scanned)
+            } catch (e: Throwable) {
+                android.util.Log.w("RealLibraryViewModel", "scanLibrary failed safely", e)
             } finally {
                 _isScanning.value = false
             }

@@ -641,7 +641,7 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
-                        items(albums, key = { "${it.id}-${it.name}" }) { album ->
+                        items(albums.distinctBy { "${it.id}-${it.name}" }, key = { "${it.id}-${it.name}" }) { album ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -684,7 +684,7 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
-                        items(artists, key = { it.name }) { artist ->
+                        items(artists.distinctBy { it.name }, key = { it.name }) { artist ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -730,7 +730,7 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
-                        items(folders, key = { it.path }) { folder ->
+                        items(folders.distinctBy { it.path }, key = { it.path }) { folder ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -908,7 +908,7 @@ fun LibraryScreen(
                         }
                     }
 
-                    items(playlists, key = { it.id }) { playlist ->
+                    items(playlists.distinctBy { it.id }, key = { it.id }) { playlist ->
                         val playlistTracks = remember(playlist.trackIds, tracksById) {
                             playlist.trackIds.mapNotNull { tracksById[it] }
                         }
