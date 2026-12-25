@@ -6,32 +6,52 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import java.util.Calendar
+import java.util.TimeZone
 
 enum class EngagementTriggerKind {
-    DAYLIST_READY,
-    RESUME_COLLECTION,
-    STREAK_RHYTHM,
     WEEKLY_RECAP,
+    RESUME_COLLECTION,
     REDISCOVER_GEMS
 }
 
 data class PlannedEngagementNotification(
     val kind: EngagementTriggerKind,
+    val category: NotificationCategory,
+    val candidateKey: String,
     val title: String,
     val message: String,
     val actionLabel: String,
-    val deepLinkAction: String
-)
+    val deepLinkAction: String,
+    val actionPayload: NotificationActionPayload,
+    val confidenceScore: Float = 0.85f
+) {
+    fun toCoordinatorCandidate(hasPlayableDestination: Boolean = true): ProactiveNotificationCandidate =
+        ProactiveNotificationCandidate(
+            candidateKey = candidateKey,
+            category = category,
+            title = title,
+            message = message,
+            actionLabel = actionLabel,
+            actionPayload = actionPayload,
+            confidenceScore = confidenceScore,
+            scoreBand = if (confidenceScore >= 0.85f) "HIGH" else "MEDIUM",
+            hasPlayableDestination = hasPlayableDestination
+        )
+}
 
 /**
- * Pure, offline-first smart engagement notification planner for Music Gallery.
- * Chooses one timely, personal, high-value prompt based on listening rhythm,
- * time of day, and saved context — strictly respecting quiet hours and anti-spam caps.
+ * Pure, offline-first smart notification planner for Music Gallery.
+ *
+ * Anti-annoyance contract (P0):
+ * - No candidate / insufficient evidence -> returns `null` (NO_NOTIFICATION).
+ * - Never falls back to a generic Daylist notification on an arbitrary timer.
+ * - Never sends streak-loss or guilt-pressure notifications.
  */
 object ListeningNotificationPlanner {
 
-    const val MIN_GAP_BETWEEN_ENGAGEMENT_MS = 18L * 3600L * 1000L
+    const val MIN_GAP_BETWEEN_ENGAGEMENT_MS = 24L * 3600L * 1000L
     const val RECENT_PLAY_SUPPRESS_MS = 4L * 3600L * 1000L
+    const val MIN_WEEKLY_RECAP_MINUTES = 30L
 
     fun shouldSuppress(
         nowMs: Long,
@@ -54,89 +74,65 @@ object ListeningNotificationPlanner {
         return false
     }
 
+    /**
+     * Generates a single high-confidence candidate from real local state, or returns `null`
+     * (`NO_NOTIFICATION`) when nothing meets the bar.
+     */
     fun planPrompt(
         localHour: Int,
         dayOfWeek: Int,
-        userName: String,
         lastCollectionTitle: String?,
-        currentStreakDays: Int,
-        playedToday: Boolean,
         weeklyMinutes: Long,
         hoursSinceLastPlay: Long,
-        listeningFocus: ListeningFocus
-    ): PlannedEngagementNotification {
-        val cleanName = userName.trim()
-        val nameSuffix = if (cleanName.isNotEmpty()) ", $cleanName" else ""
-
-        // 1. Sunday evening Weekly Recap gift (when listener logged >= 15 min)
-        if (dayOfWeek == Calendar.SUNDAY && localHour in 17..20 && weeklyMinutes >= 15L) {
+        weekBucketKey: String = ""
+    ): PlannedEngagementNotification? {
+        // 1. Sunday evening Weekly Listening Recap — only when substantial listening data exists
+        if (dayOfWeek == Calendar.SUNDAY && localHour in 17..20 && weeklyMinutes >= MIN_WEEKLY_RECAP_MINUTES) {
+            val recapKey = "weekly_recap:${weekBucketKey.ifBlank { "w" }}"
             return PlannedEngagementNotification(
                 kind = EngagementTriggerKind.WEEKLY_RECAP,
-                title = "Your Weekly Listening Recap is ready$nameSuffix",
-                message = "You logged $weeklyMinutes min this week. Tap to explore your top tracks and goal progress.",
-                actionLabel = "View Recap",
-                deepLinkAction = MusicGalleryNotificationCenter.ACTION_OPEN_STATS
+                category = NotificationCategory.LISTENING_INSIGHTS,
+                candidateKey = recapKey,
+                title = "Your Music Gallery week",
+                message = "Your listening recap is ready, with $weeklyMinutes minutes logged this week.",
+                actionLabel = "View recap",
+                deepLinkAction = MusicGalleryNotificationCenter.ACTION_OPEN_STATS,
+                actionPayload = NotificationActionPayload.OpenWeeklyRecap(weekStartMs = 0L),
+                confidenceScore = 0.90f
             )
         }
 
-        // 2. Gentle streak rhythm nudge in the evening if they haven't listened today
-        if (currentStreakDays >= 2 && !playedToday && localHour in 18..21) {
-            return PlannedEngagementNotification(
-                kind = EngagementTriggerKind.STREAK_RHYTHM,
-                title = "Keep your ${currentStreakDays}-day rhythm going$nameSuffix",
-                message = "One quick track keeps your listening streak alive. Tap to start a fresh mix.",
-                actionLabel = "Play Mix",
-                deepLinkAction = MusicGalleryNotificationCenter.ACTION_SURPRISE_ME
-            )
-        }
-
-        // 3. Pick up where you left off if idle >= 18h with a saved collection
-        if (!lastCollectionTitle.isNullOrBlank() && hoursSinceLastPlay >= 18L) {
+        // 2. Resume an interrupted collection if idle >= 18h with a real saved collection
+        val cleanCollection = lastCollectionTitle?.trim().orEmpty()
+        if (cleanCollection.isNotEmpty() && hoursSinceLastPlay >= 18L) {
+            val colKey = "resume_collection:${cleanCollection.lowercase()}"
             return PlannedEngagementNotification(
                 kind = EngagementTriggerKind.RESUME_COLLECTION,
+                category = NotificationCategory.RECOMMENDATIONS,
+                candidateKey = colKey,
                 title = "Pick up where you left off",
-                message = "Continue \"$lastCollectionTitle\" right where you paused.",
+                message = "\"$cleanCollection\" is ready to resume right where you paused.",
                 actionLabel = "Resume",
-                deepLinkAction = MusicGalleryNotificationCenter.ACTION_RESUME_LAST
+                deepLinkAction = MusicGalleryNotificationCenter.ACTION_RESUME_LAST,
+                actionPayload = NotificationActionPayload.OpenTrack(cleanCollection),
+                confidenceScore = 0.82f
             )
         }
 
-        // 4. Open Music discovery prompt for Explore-focused listeners
-        if (listeningFocus == ListeningFocus.DISCOVER_OPEN_MUSIC) {
-            return PlannedEngagementNotification(
-                kind = EngagementTriggerKind.REDISCOVER_GEMS,
-                title = "Fresh open-catalog finds waiting$nameSuffix",
-                message = "Zero-ad indie tracks and live radio stations ready to stream offline-friendly.",
-                actionLabel = "Explore",
-                deepLinkAction = MusicGalleryNotificationCenter.ACTION_OPEN_EXPLORE
-            )
-        }
-
-        // 5. Time-of-day Daylist ready (classic daily music cue)
-        val slotLabel = when (localHour) {
-            in 8..11 -> "Morning"
-            in 12..16 -> "Afternoon"
-            in 17..20 -> "Evening"
-            else -> "Late-Night"
-        }
-        return PlannedEngagementNotification(
-            kind = EngagementTriggerKind.DAYLIST_READY,
-            title = "Your $slotLabel Daylist is ready$nameSuffix",
-            message = "Freshly tuned to your ${slotLabel.lowercase()} vibe from your library. Tap to press play.",
-            actionLabel = "Play Now",
-            deepLinkAction = MusicGalleryNotificationCenter.ACTION_PLAY_DAYLIST
-        )
+        // No unconditional Daylist fallback and no streak-loss nudges.
+        return null
     }
 
     /**
-     * Computes the next trigger timestamp (in millis) at [targetHour]:15 local time,
+     * Computes the next trigger timestamp (in millis) at [targetHour]:15 local time in [timeZone],
      * automatically pushing to tomorrow if today's window has already passed or falls in quiet hours.
      */
     fun computeNextTriggerAtMs(
         nowMs: Long,
         preferredHour: Int?,
         quietStartHour: Int = 22,
-        quietEndHour: Int = 8
+        quietEndHour: Int = 8,
+        timeZone: TimeZone = TimeZone.getDefault()
     ): Long {
         val rawHour = (preferredHour ?: 19).coerceIn(0, 23)
         val safeHour = if (NotificationPolicyEngine.isWithinQuietHours(rawHour, quietStartHour, quietEndHour)) {
@@ -144,7 +140,7 @@ object ListeningNotificationPlanner {
         } else {
             rawHour
         }
-        val cal = Calendar.getInstance().apply {
+        val cal = Calendar.getInstance(timeZone).apply {
             timeInMillis = nowMs
             set(Calendar.HOUR_OF_DAY, safeHour)
             set(Calendar.MINUTE, 15)
@@ -159,13 +155,13 @@ object ListeningNotificationPlanner {
 }
 
 /**
- * Battery-friendly offline alarm scheduler for daily smart listening notifications.
+ * Battery-friendly offline alarm scheduler for user-opted-in smart listening suggestions.
  * Uses inexact `AlarmManager.setAndAllowWhileIdle` (no exact-alarm permission needed).
  */
 object ListeningNotificationScheduler {
 
     private const val REQUEST_CODE = 7401
-    private const val ACTION_FIRE_ENGAGEMENT = "com.prathyushin.musicgallery.ACTION_FIRE_LISTENING_CUE"
+    const val ACTION_FIRE_ENGAGEMENT = "com.prathyushin.musicgallery.ACTION_FIRE_LISTENING_CUE"
 
     fun scheduleNext(context: Context, preferredHour: Int? = null) {
         val appContext = context.applicationContext
@@ -180,7 +176,8 @@ object ListeningNotificationScheduler {
             nowMs = System.currentTimeMillis(),
             preferredHour = targetHour,
             quietStartHour = prefs.quietStartHour,
-            quietEndHour = prefs.quietEndHour
+            quietEndHour = prefs.quietEndHour,
+            timeZone = TimeZone.getDefault()
         )
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pendingIntent = buildPendingIntent(appContext)
@@ -213,75 +210,66 @@ object ListeningNotificationScheduler {
 class ListeningReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val appContext = context.applicationContext
-        val action = intent?.action.orEmpty()
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            ListeningNotificationScheduler.scheduleNext(appContext)
-            return
+        when (intent?.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                ListeningNotificationScheduler.scheduleNext(appContext)
+                return
+            }
+            ListeningNotificationScheduler.ACTION_FIRE_ENGAGEMENT -> {
+                // Proceed to coordinator-governed evaluation below.
+            }
+            else -> return
         }
 
         val store = SessionStore(appContext)
-        if (!store.isSmartRemindersEnabled()) return
-
-        val nowMs = System.currentTimeMillis()
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val localHour = cal.get(Calendar.HOUR_OF_DAY)
-        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
-        val prefs = MusicGalleryNotificationCenter.loadPreferences(appContext)
-        val lastPlayAtMs = store.getLastActivePlayAtMs()
-        val lastEngagementMs = store.getLastEngagementNotifAtMs()
-
-        val suppressed = ListeningNotificationPlanner.shouldSuppress(
-            nowMs = nowMs,
-            localHour = localHour,
-            lastPlayAtMs = lastPlayAtMs,
-            lastEngagementSentAtMs = lastEngagementMs,
-            quietHoursEnabled = prefs.quietHoursEnabled,
-            quietStartHour = prefs.quietStartHour,
-            quietEndHour = prefs.quietEndHour
-        )
-
-        if (!suppressed) {
-            val db = runCatching { MusicGalleryDatabase(appContext) }.getOrNull()
-            val allEvents = runCatching { db?.getAllPlayEvents().orEmpty() }.getOrDefault(emptyList())
-            val weekCutoff = nowMs - (7L * 24L * 3600L * 1000L)
-            val weeklyMinutes = allEvents
-                .filter { it.playedAt >= weekCutoff }
-                .sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
-            val streaks = RecapEngine.computeStreaksAndBadges(allEvents, nowMs = nowMs)
-            val startOfToday = Calendar.getInstance().apply {
-                timeInMillis = nowMs
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val playedToday = lastPlayAtMs >= startOfToday || allEvents.any { it.playedAt >= startOfToday }
-            val hoursSinceLastPlay = if (lastPlayAtMs > 0L) ((nowMs - lastPlayAtMs) / 3_600_000L).coerceAtLeast(0L) else 24L
-
-            val planned = ListeningNotificationPlanner.planPrompt(
-                localHour = localHour,
-                dayOfWeek = dayOfWeek,
-                userName = store.getUserName(),
-                lastCollectionTitle = store.getLastCollection()?.first,
-                currentStreakDays = streaks.currentStreakDays,
-                playedToday = playedToday,
-                weeklyMinutes = weeklyMinutes,
-                hoursSinceLastPlay = hoursSinceLastPlay,
-                listeningFocus = store.getListeningFocus()
-            )
-            val sent = MusicGalleryNotificationCenter.postSmartEngagementNotification(
-                context = appContext,
-                title = planned.title,
-                message = planned.message,
-                actionLabel = planned.actionLabel,
-                deepLinkAction = planned.deepLinkAction
-            )
-            if (sent) {
-                store.saveLastEngagementNotifAtMs(nowMs)
-            }
+        if (!store.isSmartRemindersEnabled()) {
+            ListeningNotificationScheduler.cancel(appContext)
+            return
         }
 
-        // Always arm the next day's reminder
+        val nowMs = System.currentTimeMillis()
+        val timeZone = TimeZone.getDefault()
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
+        val localHour = cal.get(Calendar.HOUR_OF_DAY)
+        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+        val weekBucketKey = "${cal.get(Calendar.YEAR)}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
+        val lastPlayAtMs = store.getLastActivePlayAtMs()
+
+        val db = runCatching { MusicGalleryDatabase(appContext) }.getOrNull()
+        val allEvents = runCatching { db?.getAllPlayEvents().orEmpty() }.getOrDefault(emptyList())
+        val weekCutoff = nowMs - (7L * 24L * 3600L * 1000L)
+        val weeklyMinutes = allEvents
+            .filter { it.playedAt >= weekCutoff }
+            .sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
+        val hoursSinceLastPlay = if (lastPlayAtMs > 0L) {
+            ((nowMs - lastPlayAtMs) / 3_600_000L).coerceAtLeast(0L)
+        } else {
+            24L
+        }
+
+        val planned = ListeningNotificationPlanner.planPrompt(
+            localHour = localHour,
+            dayOfWeek = dayOfWeek,
+            lastCollectionTitle = store.getLastCollection()?.first,
+            weeklyMinutes = weeklyMinutes,
+            hoursSinceLastPlay = hoursSinceLastPlay,
+            weekBucketKey = weekBucketKey
+        )
+
+        val coordinator = NotificationCoordinator.createDefault(appContext)
+        val result = coordinator.evaluateAndDeliver(
+            candidate = planned?.toCoordinatorCandidate(hasPlayableDestination = true),
+            nowMs = nowMs,
+            timeZone = timeZone
+        )
+        if (result is NotificationDeliveryResult.Sent) {
+            store.saveLastEngagementNotifAtMs(nowMs)
+        }
+
+        // Re-arm next inexact reminder window if still enabled
         ListeningNotificationScheduler.scheduleNext(appContext)
     }
 }

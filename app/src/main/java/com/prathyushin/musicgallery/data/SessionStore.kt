@@ -498,11 +498,69 @@ class SessionStore(context: Context) {
         prefs.edit().putInt(KEY_DAILY_REMINDER_HOUR, hour?.coerceIn(0, 23) ?: -1).apply()
     }
 
-    fun isSmartRemindersEnabled(): Boolean =
-        prefs.getBoolean(KEY_SMART_REMINDERS_ENABLED, true)
+    /**
+     * Exact, idempotent migration for smart notification opt-in:
+     * - If KEY_SMART_REMINDERS_ENABLED was explicitly stored previously (true or false), preserve it
+     *   and mark KEY_SMART_REMINDERS_EXPLICIT_CHOICE = true.
+     * - If KEY_SMART_REMINDERS_ENABLED is absent (legacy implicit-on or brand-new install), set it to
+     *   false and mark KEY_SMART_REMINDERS_EXPLICIT_CHOICE = false.
+     * - Writes schema version + explicit-choice marker atomically so reopening never resets user choice.
+     */
+    fun ensureNotificationPrefsMigrated() {
+        val currentVersion = prefs.getInt(KEY_NOTIF_PREFS_SCHEMA_VERSION, 0)
+        if (currentVersion >= NOTIF_PREFS_SCHEMA_VERSION) return
+        synchronized(SessionStore::class.java) {
+            if (prefs.getInt(KEY_NOTIF_PREFS_SCHEMA_VERSION, 0) >= NOTIF_PREFS_SCHEMA_VERSION) return
+            val hasStoredChoice = prefs.contains(KEY_SMART_REMINDERS_ENABLED)
+            val resolvedEnabled = if (hasStoredChoice) {
+                prefs.getBoolean(KEY_SMART_REMINDERS_ENABLED, false)
+            } else {
+                false
+            }
+            prefs.edit()
+                .putBoolean(KEY_SMART_REMINDERS_ENABLED, resolvedEnabled)
+                .putBoolean(KEY_SMART_REMINDERS_EXPLICIT_CHOICE, hasStoredChoice)
+                .putInt(KEY_NOTIF_PREFS_SCHEMA_VERSION, NOTIF_PREFS_SCHEMA_VERSION)
+                .commit()
+        }
+    }
+
+    fun isSmartRemindersEnabled(): Boolean {
+        ensureNotificationPrefsMigrated()
+        return prefs.getBoolean(KEY_SMART_REMINDERS_ENABLED, false)
+    }
+
+    fun hasExplicitSmartRemindersChoice(): Boolean {
+        ensureNotificationPrefsMigrated()
+        return prefs.getBoolean(KEY_SMART_REMINDERS_EXPLICIT_CHOICE, false)
+    }
 
     fun setSmartRemindersEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SMART_REMINDERS_ENABLED, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_SMART_REMINDERS_ENABLED, enabled)
+            .putBoolean(KEY_SMART_REMINDERS_EXPLICIT_CHOICE, true)
+            .putInt(KEY_NOTIF_PREFS_SCHEMA_VERSION, NOTIF_PREFS_SCHEMA_VERSION)
+            .commit()
+    }
+
+    fun getSmartSuggestionsWeeklyBudget(): Int =
+        prefs.getInt(KEY_SMART_WEEKLY_BUDGET, NotificationPolicyEngine.DEFAULT_GLOBAL_WEEKLY_BUDGET)
+            .coerceIn(1, NotificationPolicyEngine.HARD_MAX_GLOBAL_WEEKLY_BUDGET)
+
+    fun setSmartSuggestionsWeeklyBudget(budget: Int) {
+        prefs.edit()
+            .putInt(
+                KEY_SMART_WEEKLY_BUDGET,
+                budget.coerceIn(1, NotificationPolicyEngine.HARD_MAX_GLOBAL_WEEKLY_BUDGET)
+            )
+            .apply()
+    }
+
+    fun getSmartSuggestionsPausedUntilMs(): Long =
+        prefs.getLong(KEY_SMART_PAUSED_UNTIL_MS, 0L)
+
+    fun setSmartSuggestionsPausedUntilMs(pausedUntilMs: Long) {
+        prefs.edit().putLong(KEY_SMART_PAUSED_UNTIL_MS, pausedUntilMs.coerceAtLeast(0L)).apply()
     }
 
     fun getLastActivePlayAtMs(): Long =
@@ -667,6 +725,11 @@ class SessionStore(context: Context) {
         private const val KEY_COMPLETED_SESSIONS = "core_loop_completed_sessions"
         private const val KEY_DAILY_REMINDER_HOUR = "core_loop_daily_reminder_hour"
         private const val KEY_SMART_REMINDERS_ENABLED = "core_loop_smart_reminders_enabled"
+        private const val KEY_SMART_REMINDERS_EXPLICIT_CHOICE = "core_loop_smart_reminders_explicit_choice"
+        private const val KEY_NOTIF_PREFS_SCHEMA_VERSION = "notif_prefs_schema_version"
+        private const val KEY_SMART_WEEKLY_BUDGET = "notif_smart_weekly_budget"
+        private const val KEY_SMART_PAUSED_UNTIL_MS = "notif_smart_paused_until_ms"
+        private const val NOTIF_PREFS_SCHEMA_VERSION = 2
         private const val KEY_LAST_ACTIVE_PLAY_MS = "core_loop_last_active_play_ms"
         private const val KEY_LAST_ENGAGEMENT_NOTIF_MS = "core_loop_last_engagement_notif_ms"
         private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"

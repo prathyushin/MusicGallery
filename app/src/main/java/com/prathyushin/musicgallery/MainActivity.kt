@@ -267,11 +267,7 @@ class MainActivity : ComponentActivity() {
         if (!hasAudioPermission()) {
             needed += audioPermission()
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed += Manifest.permission.POST_NOTIFICATIONS
-        }
+
         if (needed.isNotEmpty()) {
             permissionsLauncher.launch(needed.toTypedArray())
         }
@@ -849,8 +845,21 @@ fun MusicGalleryApp(
         )
     }
 
+    val smartNotifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && sessionStore.isSmartRemindersEnabled()) {
+            ListeningNotificationScheduler.scheduleNext(context, dailyReminderHour)
+        }
+    }
+
     LaunchedEffect(Unit) {
-        ListeningNotificationScheduler.scheduleNext(context)
+        sessionStore.ensureNotificationPrefsMigrated()
+        if (sessionStore.isSmartRemindersEnabled()) {
+            ListeningNotificationScheduler.scheduleNext(context)
+        } else {
+            ListeningNotificationScheduler.cancel(context)
+        }
     }
 
 
@@ -1181,6 +1190,13 @@ fun MusicGalleryApp(
 
     LaunchedEffect(pendingNotifAction, tracks.size, daylistMix) {
         val action = pendingNotifAction ?: return@LaunchedEffect
+        val openedEventId = activity?.intent?.getLongExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_EVENT_ID, -1L) ?: -1L
+        val openedCandidateKey = activity?.intent?.getStringExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_CANDIDATE_KEY)
+        if (openedEventId > 0L || !openedCandidateKey.isNullOrBlank()) {
+            MusicGalleryNotificationCenter.recordNotificationOpened(context, openedEventId, openedCandidateKey)
+            activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_EVENT_ID)
+            activity?.intent?.removeExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_CANDIDATE_KEY)
+        }
         when (action) {
             MusicGalleryNotificationCenter.ACTION_OPEN_STATS -> {
                 destination = AppDestination.STATS
@@ -3028,6 +3044,11 @@ fun MusicGalleryApp(
                         sessionStore.saveDailyReminderHour(nextHour)
                         sessionStore.setSmartRemindersEnabled(enabled)
                         if (enabled) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !MusicGalleryNotificationCenter.hasNotificationPermission(context)
+                            ) {
+                                smartNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                             ListeningNotificationScheduler.scheduleNext(context, nextHour)
                         } else {
                             ListeningNotificationScheduler.cancel(context)
