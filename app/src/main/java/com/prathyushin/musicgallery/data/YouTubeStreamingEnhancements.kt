@@ -79,8 +79,21 @@ data class StreamQualitySettings(
     val wifiQuality: StreamQualityTier = StreamQualityTier.LOSSLESS_FLAC,
     val cellularQuality: StreamQualityTier = StreamQualityTier.DATA_SAVER_128K,
     val prefetchNextTrack: Boolean = true,
-    val autoCatalogFallback: Boolean = true
-)
+    val autoCatalogFallback: Boolean = true,
+    val cacheCapMb: Int = DEFAULT_CACHE_CAP_MB,
+    val onlineMixPercent: Int = DEFAULT_ONLINE_MIX_PERCENT
+) {
+    val onlineMixFraction: Double get() = onlineMixPercent.coerceIn(0, 100) / 100.0
+    val cacheCapBytes: Long get() = cacheCapMb.coerceIn(MIN_CACHE_CAP_MB, MAX_CACHE_CAP_MB).toLong() * 1024L * 1024L
+
+    companion object {
+        const val MIN_CACHE_CAP_MB = 512
+        const val MAX_CACHE_CAP_MB = 4096
+        const val DEFAULT_CACHE_CAP_MB = 512
+        const val DEFAULT_ONLINE_MIX_PERCENT = 20
+        val CACHE_CAP_PRESETS_MB = listOf(512, 1024, 2048, 4096)
+    }
+}
 
 data class OriginalMatchCandidate(
     val track: Track,
@@ -503,7 +516,11 @@ class StreamQualityPolicyStore(context: Context) {
                 StreamQualityTier.DATA_SAVER_128K
             ),
             prefetchNextTrack = prefs.getBoolean(KEY_PREFETCH, true),
-            autoCatalogFallback = prefs.getBoolean(KEY_FALLBACK, true)
+            autoCatalogFallback = prefs.getBoolean(KEY_FALLBACK, true),
+            cacheCapMb = prefs.getInt(KEY_CACHE_CAP_MB, StreamQualitySettings.DEFAULT_CACHE_CAP_MB)
+                .coerceIn(StreamQualitySettings.MIN_CACHE_CAP_MB, StreamQualitySettings.MAX_CACHE_CAP_MB),
+            onlineMixPercent = prefs.getInt(KEY_ONLINE_MIX_PERCENT, StreamQualitySettings.DEFAULT_ONLINE_MIX_PERCENT)
+                .coerceIn(0, 100)
         )
     }
 
@@ -513,6 +530,11 @@ class StreamQualityPolicyStore(context: Context) {
             .putString(KEY_CELLULAR, settings.cellularQuality.name)
             .putBoolean(KEY_PREFETCH, settings.prefetchNextTrack)
             .putBoolean(KEY_FALLBACK, settings.autoCatalogFallback)
+            .putInt(
+                KEY_CACHE_CAP_MB,
+                settings.cacheCapMb.coerceIn(StreamQualitySettings.MIN_CACHE_CAP_MB, StreamQualitySettings.MAX_CACHE_CAP_MB)
+            )
+            .putInt(KEY_ONLINE_MIX_PERCENT, settings.onlineMixPercent.coerceIn(0, 100))
             .apply()
     }
 
@@ -521,6 +543,8 @@ class StreamQualityPolicyStore(context: Context) {
         private const val KEY_CELLULAR = "cellular_quality"
         private const val KEY_PREFETCH = "prefetch_next_track"
         private const val KEY_FALLBACK = "auto_catalog_fallback"
+        private const val KEY_CACHE_CAP_MB = "audio_cache_cap_mb"
+        private const val KEY_ONLINE_MIX_PERCENT = "online_mix_percent"
     }
 }
 

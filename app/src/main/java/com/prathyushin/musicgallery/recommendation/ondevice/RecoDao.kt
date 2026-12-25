@@ -19,7 +19,9 @@ data class PlayEvent(
     val replay: Boolean,
     val slot: String,
     val features: List<String>,
-    val prevTrackId: String?
+    val prevTrackId: String?,
+    val isRemote: Boolean = false,
+    val listenedMs: Long = 0L
 )
 
 /**
@@ -31,7 +33,11 @@ class RecoDao(private val db: SQLiteDatabase) {
 
     fun ensureSchema() = RecoSchema.DDL.forEach(db::execSQL)
 
-    fun record(e: PlayEvent, reward: Double, lr: Double = 0.15) = db.runInTransaction {
+    fun record(e: PlayEvent, reward: Double, lr: Double = 0.15) {
+        if (!Scorer.countsAsRealPlay(e.isRemote, e.completion, e.listenedMs, e.earlySkip)) {
+            return
+        }
+        db.runInTransaction {
         val earlySkipInt = if (e.earlySkip) 1 else 0
         val replayInt = if (e.replay) 1 else 0
 
@@ -75,6 +81,7 @@ class RecoDao(private val db: SQLiteDatabase) {
                 "UPDATE track_cooc SET n = n + 1 WHERE a = ? AND b = ?",
                 arrayOf<Any>(e.prevTrackId, e.trackId)
             )
+        }
         }
     }
 

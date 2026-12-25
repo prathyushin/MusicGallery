@@ -306,6 +306,15 @@ object NetworkRateLimiter {
         return true
     }
 
+    suspend fun <T> run(
+        bucket: String,
+        minIntervalMs: Long = 350L,
+        block: suspend () -> T
+    ): T? {
+        if (!allowRequest(bucket, minIntervalMs)) return null
+        return block()
+    }
+
     internal fun reset() {
         lastRequestMs.clear()
     }

@@ -415,7 +415,28 @@ class SandboxedJsSourceProvider(
  * Ships ZERO built-in or bundled third-party repositories.
  */
 class PluginStore(context: Context) {
-    private val dir = File(context.applicationContext.filesDir, "source_plugins").apply { mkdirs() }
+    private val appCtx = context.applicationContext
+    private val dir = File(appCtx.filesDir, "source_plugins").apply { mkdirs() }
+    private val prefs = appCtx.getSharedPreferences("music_gallery_plugin_runtime", Context.MODE_PRIVATE)
+
+    /**
+     * User-installed source plugins are strictly debug-only and disabled in release builds.
+     */
+    fun isBuildSupported(): Boolean =
+        (appCtx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /**
+     * Plugins are off by default and require both a debug build and explicit user opt-in.
+     */
+    fun isPluginRuntimeEnabled(): Boolean =
+        isBuildSupported() && prefs.getBoolean(KEY_PLUGIN_RUNTIME_ENABLED, false)
+
+    fun setPluginRuntimeEnabled(enabled: Boolean): Boolean {
+        if (enabled && !isBuildSupported()) return false
+        prefs.edit().putBoolean(KEY_PLUGIN_RUNTIME_ENABLED, enabled).apply()
+        syncEnabledPluginsToRegistry()
+        return true
+    }
 
     fun listPlugins(): List<PluginManifest> {
         return dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
@@ -427,6 +448,11 @@ class PluginStore(context: Context) {
     }
 
     fun installPlugin(rawManifestJson: String): Result<PluginManifest> {
+        if (!isPluginRuntimeEnabled()) {
+            return Result.failure(
+                IllegalStateException("User-installed source plugins are disabled in this build")
+            )
+        }
         return PluginManifest.fromJson(rawManifestJson).mapCatching { manifest ->
             val verification = PluginSignatureVerifier.verifyManifest(manifest)
             require(verification.valid) { verification.reason }
@@ -460,12 +486,17 @@ class PluginStore(context: Context) {
     }
 
     fun syncEnabledPluginsToRegistry() {
+        val active = isPluginRuntimeEnabled()
         listPlugins().forEach { manifest ->
-            if (manifest.enabled) {
+            if (active && manifest.enabled) {
                 MusicSourceRegistry.register(SandboxedJsSourceProvider(manifest))
             } else {
                 MusicSourceRegistry.unregister("plugin:${manifest.id}")
             }
         }
+    }
+
+    companion object {
+        private const val KEY_PLUGIN_RUNTIME_ENABLED = "user_plugins_enabled_opt_in"
     }
 }

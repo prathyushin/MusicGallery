@@ -19,6 +19,7 @@ import com.prathyushin.musicgallery.data.StreamQualityPolicyStore
 import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.data.sources.ResolvedStream
+import com.prathyushin.musicgallery.data.sources.SourceHealthRegistry
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -88,6 +89,15 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
         return builder.build()
     }
 
+    /**
+     * Prefetches a virtual `mg-stream://` or `mg://` URI into the TTL cache without blocking
+     * playback, so the queue holds stable IDs while the next 2–3 tracks resolve ahead of time.
+     */
+    fun prefetchVirtualUri(uri: Uri): Boolean {
+        val parsed = parseStreamUri(uri) ?: return false
+        return resolveWithTtlCache(parsed.provider, parsed.itemId, parsed.qualityTier) != null
+    }
+
     internal fun resolveWithTtlCache(
         provider: String,
         itemId: String,
@@ -98,9 +108,35 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
             if (!cached.isExpired()) return cached
             ttlCache.remove(cacheKey)
         }
-        val fresh = resolveProviderStream(provider, itemId, qualityTier) ?: return null
-        ttlCache[cacheKey] = fresh
-        return fresh
+        val normProvider = provider.lowercase()
+        val primary = if (SourceHealthRegistry.isHealthy(normProvider)) {
+            runCatching { resolveProviderStream(normProvider, itemId, qualityTier) }.getOrNull()
+        } else {
+            null
+        }
+        if (primary != null) {
+            SourceHealthRegistry.markHealthy(normProvider)
+            ttlCache[cacheKey] = primary
+            return primary
+        }
+        // Mark primary unhealthy for cooldown window and fail over if autoCatalogFallback is enabled
+        SourceHealthRegistry.markUnhealthy(normProvider)
+        val allowFallback = runCatching { StreamQualityPolicyStore(context).load().autoCatalogFallback }.getOrDefault(true)
+        if (!allowFallback || normProvider in LOCAL_OR_RADIO_HTTP_PROVIDERS) return null
+
+        val fallbackProviders = MusicSourceRegistry.allProviders()
+            .filter { !it.sourceId.equals(normProvider, ignoreCase = true) && SourceHealthRegistry.isHealthy(it.sourceId) }
+        for (alt in fallbackProviders) {
+            val altResolved = runCatching {
+                runBlocking { alt.resolveStream(context, itemId, qualityTier).getOrNull() }
+            }.getOrNull()
+            if (altResolved != null) {
+                SourceHealthRegistry.markHealthy(alt.sourceId)
+                ttlCache[cacheKey] = altResolved
+                return altResolved
+            }
+        }
+        return null
     }
 
     internal fun resolveProviderStream(

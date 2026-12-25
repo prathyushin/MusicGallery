@@ -73,12 +73,15 @@ class QueuePreloadCoordinator(
     private val trackedWindow = linkedMapOf<Int, MediaItem>()
     private var byteRangeJob: Job? = null
 
+    private var virtualResolveJob: Job? = null
+
     fun syncWindow(
         preloadManager: DefaultPreloadManager?,
         queueItems: List<MediaItem>,
         currentIndex: Int,
         cacheDataSourceFactory: CacheDataSource.Factory? = null,
-        wifiOnlyPreCache: Boolean = true
+        wifiOnlyPreCache: Boolean = true,
+        streamUriResolver: MgStreamUriResolver? = null
     ) {
         preloadControl.currentPlayingIndex = currentIndex
         if (preloadManager != null) {
@@ -97,6 +100,22 @@ class QueuePreloadCoordinator(
                 }
             }
             runCatching { preloadManager.invalidate() }
+        }
+
+        // Lazily resolve virtual stream IDs (mg-stream:// / mg://) for the next 2–3 queue items
+        // while the current track plays so transitions stay instant without storing expiring URLs.
+        if (streamUriResolver != null) {
+            val upcomingVirtual = (1..3)
+                .mapNotNull { offset -> queueItems.getOrNull(currentIndex + offset)?.localConfiguration?.uri }
+                .filter { MgStreamUriResolver.isVirtualStreamScheme(it.scheme) }
+            if (upcomingVirtual.isNotEmpty()) {
+                virtualResolveJob?.cancel()
+                virtualResolveJob = scope.launch(Dispatchers.IO) {
+                    upcomingVirtual.forEach { uri ->
+                        runCatching { streamUriResolver.prefetchVirtualUri(uri) }
+                    }
+                }
+            }
         }
 
         if (cacheDataSourceFactory != null && (!wifiOnlyPreCache || isOnUnmeteredWifi(context))) {
@@ -119,6 +138,8 @@ class QueuePreloadCoordinator(
     fun cancelPendingPrefetch() {
         byteRangeJob?.cancel()
         byteRangeJob = null
+        virtualResolveJob?.cancel()
+        virtualResolveJob = null
     }
 
     private fun prefetchByteRanges(

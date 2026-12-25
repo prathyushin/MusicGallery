@@ -3,7 +3,12 @@ package com.prathyushin.musicgallery.data.sources
 import android.content.Context
 import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.data.AudiusCatalogClient
+import com.prathyushin.musicgallery.data.CcMixterCatalogClient
 import com.prathyushin.musicgallery.data.FunkwhaleCatalogClient
+import com.prathyushin.musicgallery.data.JamendoCatalogClient
+import com.prathyushin.musicgallery.data.LibriVoxCatalogClient
+import com.prathyushin.musicgallery.data.MusopenCommonsClient
+import com.prathyushin.musicgallery.data.RadioBrowserClient
 import com.prathyushin.musicgallery.data.SomaFmCatalogClient
 import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.LegalCatalogCredStore
@@ -42,8 +47,12 @@ data class ResolvedStream(
     val expiresAtEpochMs: Long = System.currentTimeMillis() + DEFAULT_TTL_MS,
     val customCacheKey: String? = null,
     val isHls: Boolean = false,
-    val loudnessDb: Float? = null
+    val loudnessDb: Float? = null,
+    val license: String? = null,
+    val isDash: Boolean = false
 ) {
+    val url: String get() = uri
+    val expiresAt: Long get() = expiresAtEpochMs
     fun isExpired(nowMs: Long = System.currentTimeMillis(), safetyBufferMs: Long = 60_000L): Boolean {
         return nowMs + safetyBufferMs >= expiresAtEpochMs
     }
@@ -224,6 +233,11 @@ object MusicSourceRegistry {
         register(SoundCloudSourceProvider)
         register(SomaFmSourceProvider)
         register(FunkwhaleSourceProvider)
+        register(JamendoSourceProvider)
+        register(CcMixterSourceProvider)
+        register(MusopenSourceProvider)
+        register(LibriVoxSourceProvider)
+        register(RadioBrowserSourceProvider)
     }
 
     fun register(provider: MusicSourceProvider) {
@@ -623,5 +637,216 @@ private object OpenverseSourceProvider : MusicSourceProvider {
         qualityTier: String
     ): Result<ResolvedStream> {
         return Result.failure(IllegalStateException("Openverse tracks stream directly via verified Creative Commons URL"))
+    }
+}
+
+private object JamendoSourceProvider : MusicSourceProvider {
+    override val sourceId = "jamendo"
+    override val displayName = "Jamendo"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        JamendoCatalogClient.searchTracks(context, query = query, limit = limit).map { items ->
+            items.map { item ->
+                item.toTrack().copy(
+                    folderName = "Jamendo",
+                    source = TrackSource.OpenCatalog("JAMENDO", item.id),
+                    stableTrackKey = "open:jamendo:${item.id}"
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = category.takeIf { it.isNotBlank() && !it.equals("trending", true) }.orEmpty(), limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val list = JamendoCatalogClient.searchTracks(context, query = remoteItemId, limit = 10).getOrNull()
+        val hit = list?.firstOrNull { it.id == remoteItemId }
+            ?: return Result.failure(IllegalStateException("Jamendo stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = hit.streamUrl,
+                customCacheKey = "jamendo:$remoteItemId:$qualityTier",
+                license = hit.licenseBadge
+            )
+        )
+    }
+}
+
+private object CcMixterSourceProvider : MusicSourceProvider {
+    override val sourceId = "ccmixter"
+    override val displayName = "ccMixter"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        CcMixterCatalogClient.searchTracks(query = query, limit = limit).map { items ->
+            items.map { item ->
+                item.toTrack().copy(
+                    folderName = "ccMixter",
+                    source = TrackSource.OpenCatalog("CCMIXTER", item.id),
+                    stableTrackKey = "open:ccmixter:${item.id}"
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = category.takeIf { it.isNotBlank() && !it.equals("trending", true) }.orEmpty(), limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val list = CcMixterCatalogClient.searchTracks(query = remoteItemId, limit = 10).getOrNull()
+        val hit = list?.firstOrNull { it.id == remoteItemId }
+            ?: return Result.failure(IllegalStateException("ccMixter stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = hit.streamUrl,
+                customCacheKey = "ccmixter:$remoteItemId:$qualityTier",
+                license = hit.licenseBadge
+            )
+        )
+    }
+}
+
+private object MusopenSourceProvider : MusicSourceProvider {
+    override val sourceId = "musopen"
+    override val displayName = "Musopen"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        MusopenCommonsClient.searchRecordings(query = query.ifBlank { "Musopen" }, limit = limit).map { items ->
+            items.map { item ->
+                item.toTrack().copy(
+                    folderName = "Musopen",
+                    source = TrackSource.OpenCatalog("MUSOPEN", item.id),
+                    stableTrackKey = "open:musopen:${item.id}"
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = category.ifBlank { "Musopen" }, limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val list = MusopenCommonsClient.searchRecordings(query = remoteItemId, limit = 10).getOrNull()
+        val hit = list?.firstOrNull { it.id == remoteItemId }
+            ?: return Result.failure(IllegalStateException("Musopen stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = hit.streamUrl,
+                customCacheKey = "musopen:$remoteItemId:$qualityTier",
+                license = hit.licenseBadge
+            )
+        )
+    }
+}
+
+private object LibriVoxSourceProvider : MusicSourceProvider {
+    override val sourceId = "librivox"
+    override val displayName = "LibriVox"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE,
+        SourceCapability.DOWNLOAD
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        LibriVoxCatalogClient.searchAudiobooks(query = query, limit = limit).map { items ->
+            items.map { item ->
+                item.toTrack().copy(
+                    folderName = "LibriVox",
+                    source = TrackSource.OpenCatalog("LIBRIVOX", item.id),
+                    stableTrackKey = "open:librivox:${item.id}"
+                )
+            }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> =
+        search(context, query = category.takeIf { it.isNotBlank() && !it.equals("trending", true) }.orEmpty(), limit = limit)
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val list = LibriVoxCatalogClient.searchAudiobooks(query = remoteItemId, limit = 10).getOrNull()
+        val hit = list?.firstOrNull { it.id == remoteItemId }
+            ?: return Result.failure(IllegalStateException("LibriVox stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = hit.streamUrl,
+                customCacheKey = "librivox:$remoteItemId:$qualityTier",
+                license = hit.licenseBadge
+            )
+        )
+    }
+}
+
+private object RadioBrowserSourceProvider : MusicSourceProvider {
+    override val sourceId = "radiobrowser"
+    override val displayName = "Internet Radio"
+    override val capabilities = setOf(
+        SourceCapability.SEARCH,
+        SourceCapability.BROWSE,
+        SourceCapability.STREAM_PROGRESSIVE
+    )
+
+    override suspend fun search(context: Context, query: String, limit: Int): Result<List<Track>> =
+        RadioBrowserClient.searchStations(query = query, limit = limit).map { stations ->
+            stations.map { RadioBrowserClient.toTrack(it) }
+        }
+
+    override suspend fun browse(context: Context, category: String, limit: Int): Result<List<Track>> {
+        val q = when (category.lowercase()) {
+            "indic", "regional", "malayalam", "tamil", "hindi", "carnatic" -> category
+            else -> ""
+        }
+        return RadioBrowserClient.searchStations(query = q, limit = limit).map { stations ->
+            stations.map { RadioBrowserClient.toTrack(it) }
+        }
+    }
+
+    override suspend fun resolveStream(
+        context: Context,
+        remoteItemId: String,
+        qualityTier: String
+    ): Result<ResolvedStream> {
+        val url = RadioBrowserClient.resolveStationClickUrl(remoteItemId)
+            ?: RadioBrowserClient.peekCachedStreamUrl(remoteItemId)
+            ?: return Result.failure(IllegalStateException("Radio station stream unavailable"))
+        return Result.success(
+            ResolvedStream(
+                uri = url,
+                expiresAtEpochMs = System.currentTimeMillis() + 30L * 60L * 1000L,
+                customCacheKey = "radiobrowser:$remoteItemId:live",
+                license = "Public Broadcast"
+            )
+        )
     }
 }

@@ -6,6 +6,8 @@ import com.prathyushin.musicgallery.model.TrackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.tanh
 
@@ -20,7 +22,9 @@ data class Candidate(
     val language: String? = null,
     val tradition: String? = null,
     val energy: Float = 0.5f,
-    val source: Source = Source.LOCAL
+    val source: Source = Source.LOCAL,
+    val catalogId: String? = null,
+    val isCached: Boolean = false
 ) {
     fun features(slot: String): List<String> = buildList {
         add("artist:${artist.lowercase()}")
@@ -38,7 +42,8 @@ data class Candidate(
 fun Track.toRecoCandidate(
     language: String? = null,
     tradition: String? = null,
-    energy: Float = 0.5f
+    energy: Float = 0.5f,
+    isCached: Boolean = false
 ): Candidate {
     val mappedSource = when (val src = source) {
         is TrackSource.OpenCatalog -> when (src.providerId.uppercase()) {
@@ -49,6 +54,13 @@ fun Track.toRecoCandidate(
         is TrackSource.SelfHosted -> Source.LOCAL
         is TrackSource.LocalFile, is TrackSource.PodcastEpisodeSource, null -> Source.LOCAL
     }
+    val mappedCatalogId = when (val src = source) {
+        is TrackSource.OpenCatalog -> src.providerId.lowercase()
+        is TrackSource.SelfHosted -> src.protocol.lowercase()
+        is TrackSource.PluginStream -> "plugin:${src.pluginId.lowercase()}"
+        is TrackSource.PodcastEpisodeSource -> "podcast"
+        is TrackSource.LocalFile, null -> "local"
+    }
     return Candidate(
         id = stableTrackKey.ifBlank { id.toString() },
         artist = artist,
@@ -56,7 +68,9 @@ fun Track.toRecoCandidate(
         language = language,
         tradition = tradition,
         energy = energy.coerceIn(0f, 1f),
-        source = mappedSource
+        source = mappedSource,
+        catalogId = mappedCatalogId,
+        isCached = isCached || mappedSource == Source.LOCAL
     )
 }
 
@@ -145,6 +159,26 @@ class Scorer(private val now: () -> Long = System::currentTimeMillis) {
         return (alpha * personal + (0.20 + 0.5 * (1.0 - alpha)) * contextFit(c, ctx) +
             0.10 * explore(c.id, ctx.dayEpoch) - repeatPen) * prior
     }
+
+    companion object {
+        const val REMOTE_PLAY_MIN_COMPLETION = 0.35f
+        const val REMOTE_PLAY_MIN_LISTENED_MS = 30_000L
+
+        /**
+         * Counts a remote track as a real play only when the user listens past the threshold
+         * so a quickly skipped stream never pollutes taste vectors.
+         */
+        fun countsAsRealPlay(
+            isRemote: Boolean,
+            completion: Float,
+            listenedMs: Long = 0L,
+            earlySkip: Boolean = false
+        ): Boolean {
+            if (!isRemote) return true
+            if (earlySkip) return false
+            return completion >= REMOTE_PLAY_MIN_COMPLETION || listenedMs >= REMOTE_PLAY_MIN_LISTENED_MS
+        }
+    }
 }
 
 data class SessionState(
@@ -165,15 +199,32 @@ class RecommendationEngine(
         cands: List<Candidate>,
         ctx: Context,
         session: SessionState = SessionState(),
-        size: Int = 30
+        size: Int = 30,
+        onlineMix: Double = 0.0,
+        offlineOnly: Boolean = false,
+        maxPerCatalogShare: Double = DEFAULT_MAX_PER_CATALOG_SHARE
     ): List<Candidate> {
         if (cands.isEmpty()) return emptyList()
+        val eligible = if (offlineOnly) {
+            cands.filter { it.source == Source.LOCAL || it.isCached }
+        } else {
+            cands
+        }
+        if (eligible.isEmpty()) return emptyList()
         val a = alpha()
-        val sigs = dao.signals(cands.map { it.id })
-        val tw = dao.taste(cands.flatMap { it.features(slotOf(ctx.hour)) })
+        val sigs = dao.signals(eligible.map { it.id })
+        val tw = dao.taste(eligible.flatMap { it.features(slotOf(ctx.hour)) })
         val cooc = ctx.lastTrackId?.let(dao::coocFrom).orEmpty()
-        val base = cands.associateWith { scorer.score(it, ctx, sigs[it.id], tw, cooc, a) }
-        return selectWithQuota(base, session, a, size)
+        val base = eligible.associateWith { scorer.score(it, ctx, sigs[it.id], tw, cooc, a) }
+        return selectWithQuota(
+            base = base,
+            session = session,
+            alpha = a,
+            size = size,
+            onlineMix = onlineMix,
+            offlineOnly = offlineOnly,
+            maxPerCatalogShare = maxPerCatalogShare
+        )
     }
 
     /** Call when skipStreak >= 2 or mood/weather changed. Keeps [keep] head items intact. */
@@ -181,12 +232,21 @@ class RecommendationEngine(
         upcoming: List<Candidate>,
         ctx: Context,
         session: SessionState,
-        keep: Int = 1
+        keep: Int = 1,
+        onlineMix: Double = 0.0,
+        offlineOnly: Boolean = false
     ): List<Candidate> {
         if (upcoming.size <= keep) return upcoming
         val head = upcoming.take(keep)
         val tail = upcoming.drop(keep)
-        val ranked = rank(tail, ctx, session.copy(recent = session.recent + head), tail.size)
+        val ranked = rank(
+            cands = tail,
+            ctx = ctx,
+            session = session.copy(recent = session.recent + head),
+            size = tail.size,
+            onlineMix = onlineMix,
+            offlineOnly = offlineOnly
+        )
         return head + ranked
     }
 
@@ -197,9 +257,17 @@ class RecommendationEngine(
         base: Map<Candidate, Double>,
         session: SessionState,
         alpha: Double,
-        size: Int
+        size: Int,
+        onlineMix: Double = 0.0,
+        offlineOnly: Boolean = false,
+        maxPerCatalogShare: Double = DEFAULT_MAX_PER_CATALOG_SHARE
     ): List<Candidate> {
-        val remoteShare = 0.1 + 0.4 * (1.0 - alpha)
+        val coldStartRemote = 0.1 + 0.4 * (1.0 - alpha)
+        val remoteShare = if (offlineOnly) {
+            0.0
+        } else {
+            max(coldStartRemote, onlineMix.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
+        }
         val share = mapOf(
             Source.LOCAL to (1.0 - remoteShare),
             Source.LISTENBRAINZ to (remoteShare * 0.6),
@@ -207,19 +275,42 @@ class RecommendationEngine(
         )
         val pools = base.keys.groupBy { it.source }.mapValues { it.value.toMutableList() }.toMutableMap()
         val taken = Source.entries.associateWith { 0 }.toMutableMap()
+        val takenByCatalog = HashMap<String, Int>()
+        val targetRemoteSlots = max(1, ceil(size * remoteShare).toInt())
+        val perCatalogCap = max(2, ceil(targetRemoteSlots * maxPerCatalogShare.coerceIn(0.15, 1.0)).toInt())
         val out = ArrayList<Candidate>()
         val history = ArrayList(session.recent)
         while (out.size < size && pools.values.any { it.isNotEmpty() }) {
-            val src = pools.filter { it.value.isNotEmpty() }.keys
+            val availableSources = pools.filter { it.value.isNotEmpty() }.keys
+            val src = availableSources
                 .maxByOrNull { (share[it] ?: 0.0) * (out.size + 1) - taken.getValue(it) } ?: break
-            val pick = pools.getValue(src)
+            val pool = pools.getValue(src)
+            val eligibleInPool = if (src != Source.LOCAL) {
+                val underCap = pool.filter { cand ->
+                    val cat = cand.catalogId?.lowercase()
+                    cat == null || (takenByCatalog[cat] ?: 0) < perCatalogCap
+                }
+                if (underCap.isNotEmpty()) underCap else pool
+            } else {
+                pool
+            }
+            val pick = eligibleInPool
                 .maxByOrNull { adjusted(it, base.getValue(it), history, session) } ?: break
-            pools.getValue(src).remove(pick)
+            pool.remove(pick)
             out += pick
             history += pick
             taken[src] = taken.getValue(src) + 1
+            if (src != Source.LOCAL) {
+                pick.catalogId?.lowercase()?.let { cat ->
+                    takenByCatalog[cat] = (takenByCatalog[cat] ?: 0) + 1
+                }
+            }
         }
         return out
+    }
+
+    companion object {
+        const val DEFAULT_MAX_PER_CATALOG_SHARE = 0.40
     }
 
     private fun adjusted(

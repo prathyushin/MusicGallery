@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -664,6 +666,78 @@ fun StreamQualitySettingsCard(accentColor: Color) {
                     onCheckedChange = { update(settings.copy(autoCatalogFallback = it)) },
                     colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accentColor)
                 )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Online mix", style = MaterialTheme.typography.bodyMedium, color = LiquidColors.TextPrimary)
+                    Text(
+                        text = "${settings.onlineMixPercent}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = readableAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "Balances your local library with open online catalogs",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextSecondary
+                )
+                Slider(
+                    value = settings.onlineMixPercent.toFloat(),
+                    onValueChange = { v ->
+                        val stepped = ((v / 5f).toInt() * 5).coerceIn(0, 100)
+                        update(settings.copy(onlineMixPercent = stepped))
+                    },
+                    valueRange = 0f..100f,
+                    steps = 19,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor
+                    )
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Audio Cache Limit", style = MaterialTheme.typography.labelMedium, color = LiquidColors.TextSecondary)
+                Text(
+                    text = "Keeps finished and liked songs ready for instant replay",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StreamQualitySettings.CACHE_CAP_PRESETS_MB.forEach { presetMb ->
+                        val selected = settings.cacheCapMb == presetMb
+                        val label = if (presetMb >= 1024) "${presetMb / 1024} GB" else "$presetMb MB"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) accentColor else LiquidColors.GlassDarkFill)
+                                .clickable {
+                                    com.prathyushin.musicgallery.playback.DualAudioCacheManager.updateCacheCapMb(
+                                        context,
+                                        presetMb
+                                    )
+                                    update(settings.copy(cacheCapMb = presetMb))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) onAccent else LiquidColors.TextPrimary,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
             }
         }
     }

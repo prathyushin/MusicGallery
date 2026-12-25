@@ -89,6 +89,10 @@ class MusicPlaybackService : MediaLibraryService() {
     private val preloadControl = QueueTargetPreloadControl()
     private var preloadCoordinator: QueuePreloadCoordinator? = null
     private var cachedStreamFactoryRef: androidx.media3.datasource.cache.CacheDataSource.Factory? = null
+    private var streamUriResolverRef: MgStreamUriResolver? = null
+    private var resolvingFactoryRef: androidx.media3.datasource.DataSource.Factory? = null
+    private var activeTrackUri: String? = null
+    private var activeTrackCacheKey: String? = null
     private val linUcbBandit = com.prathyushin.musicgallery.radio.OnDeviceLinUcbBandit()
     private val telemetrySessionId = "sess_${System.currentTimeMillis()}"
     private var activeTrackId: String? = null
@@ -176,10 +180,13 @@ class MusicPlaybackService : MediaLibraryService() {
             .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
 
         val upstreamFactory = DefaultDataSource.Factory(applicationContext, httpFactory)
+        val streamResolver = MgStreamUriResolver(applicationContext)
+        streamUriResolverRef = streamResolver
         val resolvingFactory = ResolvingDataSource.Factory(
             upstreamFactory,
-            MgStreamUriResolver(applicationContext)
+            streamResolver
         )
+        resolvingFactoryRef = resolvingFactory
         DualAudioCacheManager.warmUpAsync(applicationContext)
         serviceScope.launch(Dispatchers.IO) {
             runCatching { PluginStore(applicationContext).syncEnabledPluginsToRegistry() }
@@ -349,25 +356,44 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                     }
                     prevTrackCompleted = naturalAuto || (durMs > 0L && listenMs >= (durMs * 0.75).toLong())
+                    if (prevTrackCompleted) {
+                        val finishedUri = activeTrackUri
+                        val finishedKey = activeTrackCacheKey
+                        val upstream = resolvingFactoryRef
+                        if (upstream != null && !finishedUri.isNullOrBlank()) {
+                            DualAudioCacheManager.cacheCompletedOrLikedTrackAsync(
+                                context = applicationContext,
+                                uri = finishedUri,
+                                cacheKey = finishedKey,
+                                upstreamFactory = upstream
+                            )
+                        }
+                    }
                     prevTrackId = outgoingId
                 }
 
                 // Start tracking incoming track
                 activeTrackId = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
+                activeTrackUri = mediaItem?.localConfiguration?.uri?.toString()
+                activeTrackCacheKey = mediaItem?.localConfiguration?.customCacheKey
+                    ?.takeIf { it.isNotBlank() }
+                    ?: mediaItem?.mediaId?.takeIf { it.isNotBlank() }
                 activeTrackArtist = mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
                 activeTrackStartedMs = nowMs
                 activeTrackDurationMs = player.duration.takeIf { it > 0L } ?: 0L
                 activeTrackSeekBacks = 0
                 activeTrackReplays = 0
 
-                // Sync Media3 sliding-window preloading & Wi-Fi-gated 96 KB byte-range pre-caching
+                // Sync Media3 sliding-window preloading, virtual stream ID prefetch (next 2-3 items),
+                // and Wi-Fi-gated byte-range pre-caching
                 val queueList = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
                 preloadCoordinator?.syncWindow(
                     preloadManager = null,
                     queueItems = queueList,
                     currentIndex = player.currentMediaItemIndex,
                     cacheDataSourceFactory = cachedStreamFactoryRef,
-                    wifiOnlyPreCache = sessionStore.isWifiOnlyHybridEnabled()
+                    wifiOnlyPreCache = sessionStore.isWifiOnlyHybridEnabled(),
+                    streamUriResolver = streamUriResolverRef
                 )
 
                 latestIcyTitle = null
@@ -412,6 +438,23 @@ class MusicPlaybackService : MediaLibraryService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("MusicPlaybackService", "Playback error (${error.errorCodeName}): ${error.message}", error)
+                val failedItem = player.currentMediaItem
+                val failedUri = failedItem?.localConfiguration?.uri
+                if (failedUri != null && MgStreamUriResolver.isVirtualStreamScheme(failedUri.scheme)) {
+                    MgStreamUriResolver.parseStreamUri(failedUri)?.let { parsed ->
+                        MgStreamUriResolver.invalidate(parsed.provider, parsed.itemId, parsed.qualityTier)
+                        com.prathyushin.musicgallery.data.sources.SourceHealthRegistry.markUnhealthy(parsed.provider)
+                    }
+                }
+                // Offline fallback: if network is unavailable, skip uncached remote items to the next local/cached track
+                val nextLocalOrCachedIdx = findNextPlayableOfflineIndex(player)
+                if (nextLocalOrCachedIdx != null && nextLocalOrCachedIdx != player.currentMediaItemIndex) {
+                    runCatching {
+                        player.seekToDefaultPosition(nextLocalOrCachedIdx)
+                        player.prepare()
+                        player.play()
+                    }
+                }
             }
         })
 
@@ -472,9 +515,25 @@ class MusicPlaybackService : MediaLibraryService() {
             ): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
                     CMD_TOGGLE_FAVORITE -> {
-                        val trackId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
+                        val current = session.player.currentMediaItem
+                        val trackId = current?.mediaId?.toLongOrNull()
                         if (trackId != null) {
-                            database.toggleFavorite(trackId)
+                            val nowLiked = database.toggleFavorite(trackId)
+                            if (nowLiked) {
+                                val upstream = resolvingFactoryRef
+                                val uri = current.localConfiguration?.uri?.toString()
+                                val key = current.localConfiguration?.customCacheKey
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: current.mediaId.takeIf { it.isNotBlank() }
+                                if (upstream != null && !uri.isNullOrBlank()) {
+                                    DualAudioCacheManager.cacheCompletedOrLikedTrackAsync(
+                                        context = applicationContext,
+                                        uri = uri,
+                                        cacheKey = key,
+                                        upstreamFactory = upstream
+                                    )
+                                }
+                            }
                             refreshCustomLayout()
                         }
                     }
@@ -1208,6 +1267,25 @@ class MusicPlaybackService : MediaLibraryService() {
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
+    }
+
+    private fun findNextPlayableOfflineIndex(player: ExoPlayer): Int? {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        val hasNetwork = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        if (hasNetwork) return null
+        val start = (player.currentMediaItemIndex + 1).coerceAtLeast(0)
+        for (i in start until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            val uri = item.localConfiguration?.uri ?: continue
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            val isLocal = scheme == "content" || scheme == "file" || scheme.isEmpty()
+            val key = item.localConfiguration?.customCacheKey?.takeIf { it.isNotBlank() } ?: item.mediaId
+            if (isLocal || DualAudioCacheManager.isTrackCached(applicationContext, key)) {
+                return i
+            }
+        }
+        return null
     }
 
     override fun onDestroy() {
