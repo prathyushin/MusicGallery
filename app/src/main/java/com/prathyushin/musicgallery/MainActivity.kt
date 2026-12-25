@@ -1795,36 +1795,53 @@ fun MusicGalleryApp(
                             }
                         }
 
+                        val playerReducedMotion = remember {
+                            runCatching {
+                                android.provider.Settings.Global.getFloat(
+                                    context.contentResolver,
+                                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                                    1f
+                                ) == 0f
+                            }.getOrDefault(false)
+                        }
                         AnimatedVisibility(
                             visible = showPlayer && currentTrack != null,
-                            enter = scaleIn(
-                                initialScale = 0.94f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + slideInVertically(
-                                initialOffsetY = { it / 5 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + fadeIn(animationSpec = tween(220)),
-                            exit = scaleOut(
-                                targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + slideOutVertically(
-                                targetOffsetY = { it / 5 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + fadeOut(animationSpec = tween(170))
+                            enter = if (playerReducedMotion) {
+                                fadeIn(animationSpec = tween(160))
+                            } else {
+                                scaleIn(
+                                    initialScale = 0.88f,
+                                    transformOrigin = TransformOrigin(0.5f, 1f),
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = 380f
+                                    )
+                                ) + slideInVertically(
+                                    initialOffsetY = { it / 6 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = 380f
+                                    )
+                                ) + fadeIn(animationSpec = tween(240))
+                            },
+                            exit = if (playerReducedMotion) {
+                                fadeOut(animationSpec = tween(120))
+                            } else {
+                                scaleOut(
+                                    targetScale = 0.90f,
+                                    transformOrigin = TransformOrigin(0.5f, 1f),
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = 520f
+                                    )
+                                ) + slideOutVertically(
+                                    targetOffsetY = { it / 6 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = 520f
+                                    )
+                                ) + fadeOut(animationSpec = tween(150))
+                            }
                         ) {
                             currentTrack?.let { track ->
                                 val effectiveQueue = if (queueTracks.isNotEmpty()) queueTracks else listOf(track)

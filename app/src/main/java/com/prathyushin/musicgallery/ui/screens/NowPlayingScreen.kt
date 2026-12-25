@@ -149,6 +149,11 @@ import com.prathyushin.musicgallery.ui.components.EqualizerSheetContent
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
+import com.prathyushin.musicgallery.ui.components.GlassActionRow
+import com.prathyushin.musicgallery.ui.components.ImmersiveFullBleedArtworkLayer
+import com.prathyushin.musicgallery.ui.components.ImmersiveLowerThirdHeader
+import com.prathyushin.musicgallery.ui.components.formatMonoMetadataFooter
+import com.prathyushin.musicgallery.ui.components.resolveMonoContrastTokens
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
@@ -323,6 +328,298 @@ fun NowPlayingScreen(
                 modifier = Modifier.fillMaxSize().zIndex(5f)
             )
         }
+
+        val useMonoImmersive = customization.uiDesignStyle == UiDesignStyle.LIQUID_GLASS &&
+            customization.playerCoverStyle != PlayerCoverStyle.SPATIAL_GLASS &&
+            customization.playerCoverStyle != PlayerCoverStyle.VINYL_DISC
+
+        val hasActiveTool = carMode ||
+            kotlin.math.abs(playbackSpeed - 1.0f) > 0.02f ||
+            abLoop.first != null ||
+            songNotes.isNotEmpty() ||
+            audioEffects.enabled ||
+            sleepTimerRemainingMs != null ||
+            repeatMode != Player.REPEAT_MODE_OFF
+
+        if (useMonoImmersive) {
+            val monoContrast = remember(palette) { resolveMonoContrastTokens(palette) }
+            val metadataFooter = remember(track.id, track.album, track.albumId, track.year, localLibraryTracks.size, queueTracks.size) {
+                formatMonoMetadataFooter(
+                    track = track,
+                    albumTracks = localLibraryTracks,
+                    queueTracks = queueTracks
+                )
+            }
+            val isLiveRadioStream = track.album.equals("Live Radio", ignoreCase = true) ||
+                track.folderName.equals("Live Radio", ignoreCase = true) ||
+                (track.durationMs <= 0L && (track.contentUri?.startsWith("http") == true || track.contentUri?.startsWith("mg://radio/") == true))
+
+            ImmersiveFullBleedArtworkLayer(
+                queueTracks = queueTracks,
+                pagerState = pagerState,
+                playing = playing,
+                palette = palette,
+                contrast = monoContrast,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onTogglePlayPause = onPlayPause,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Minimal floating top bar: dismiss glass circle + active status pill only when needed
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.24f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable(onClick = onClose),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Close player",
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    val statusSubtitle = when {
+                        sleepTimerRemainingMs != null -> "Sleep · ${formatDuration(sleepTimerRemainingMs)}"
+                        abLoop.first != null && abLoop.second != null -> "A-B Loop"
+                        kotlin.math.abs(playbackSpeed - 1.0f) > 0.02f -> String.format("%.2fx", playbackSpeed)
+                        else -> null
+                    }
+                    if (statusSubtitle != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.34f))
+                                .border(0.75.dp, monoContrast.accent.copy(alpha = 0.45f), CircleShape)
+                                .clickable { activeSheet = PlayerSheet.TOOLS }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = statusSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = monoContrast.accent,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.size(44.dp))
+                    }
+                }
+
+                // Push composition cleanly into the lower third so upper artwork remains pure & unobstructed
+                Spacer(Modifier.weight(1f))
+
+                // Bold lower-third title & artist
+                ImmersiveLowerThirdHeader(
+                    track = track,
+                    contrast = monoContrast,
+                    onOpenArtist = onOpenArtist
+                )
+
+                // Whisper-quiet active note or synced lyric line only when present
+                val activeNote = remember(songNotes, positionMs) {
+                    songNotes.firstOrNull { kotlin.math.abs(it.timestampMs - positionMs) <= 4_500L }
+                }
+                if (activeNote != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "${formatDuration(activeNote.timestampMs)} · ${activeNote.note}",
+                        color = monoContrast.accent,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(monoContrast.accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
+                } else if (lyrics.isNotEmpty()) {
+                    val previewPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
+                    val previewIdx = lyrics.indexOfLast { it.timestampMs <= previewPos }.coerceAtLeast(0)
+                    val currentLine = lyrics.getOrNull(previewIdx)?.text.orEmpty()
+                    if (currentLine.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = currentLine,
+                            color = Color.White.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { activeSheet = PlayerSheet.LYRICS }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                // Clean minimal scrubber
+                if (isLiveRadioStream) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(monoContrast.accent)
+                        )
+                        Text(
+                            text = "LIVE · ${formatDuration(positionMs)}",
+                            color = Color.White.copy(alpha = 0.86f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.0.sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
+                } else {
+                    when (customization.scrubberStyle) {
+                        ScrubberStyle.WAVEFORM -> {
+                            WaveformScrubber(
+                                trackId = track.id,
+                                progress = progress,
+                                activeColor = Color.White,
+                                onSeekFraction = { fraction -> onSeekTo((fraction * effectiveDuration).toLong()) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp)
+                            )
+                        }
+                        ScrubberStyle.WAVY -> {
+                            ExpressiveWavyScrubber(
+                                progress = progress,
+                                playing = playing,
+                                activeColor = Color.White,
+                                onSeekFraction = { fraction -> onSeekTo((fraction * effectiveDuration).toLong()) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(30.dp)
+                            )
+                        }
+                        ScrubberStyle.SMOOTH_BAR -> {
+                            var dragFraction by remember(track.id) { mutableStateOf<Float?>(null) }
+                            val displayFraction = dragFraction ?: progress
+                            Slider(
+                                value = displayFraction,
+                                onValueChange = { frac -> dragFraction = frac },
+                                onValueChangeFinished = {
+                                    dragFraction?.let { frac -> onSeekTo((frac * effectiveDuration).toLong()) }
+                                    dragFraction = null
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatDuration(positionMs),
+                            color = Color.White.copy(alpha = 0.52f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                        Text(
+                            text = formatDuration(effectiveDuration),
+                            color = Color.White.copy(alpha = 0.52f),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                // 5-button Liquid Glass circular action row
+                GlassActionRow(
+                    playing = playing,
+                    shuffleMode = shuffleMode,
+                    isFavorite = isFavorite,
+                    hasActiveTool = hasActiveTool,
+                    contrast = monoContrast,
+                    onToggleShuffle = onToggleShuffle,
+                    onToggleFavorite = onToggleFavorite,
+                    onPinNote = { showPinNoteDialog = true },
+                    onPlayPause = onPlayPause,
+                    onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
+                    onOpenMore = { activeSheet = PlayerSheet.TOOLS }
+                )
+
+                Spacer(Modifier.height(22.dp))
+
+                // Minimal uppercase metadata footer
+                Text(
+                    text = metadataFooter,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 1.4.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = monoContrast.footerColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(bottom = 14.dp)
+                        .let { m ->
+                            if (onOpenAlbum != null && track.album.isNotBlank()) {
+                                m.clickable { onOpenAlbum(track.album) }
+                            } else {
+                                m
+                            }
+                        }
+                )
+            }
+        } else {
         if (backdropBitmap != null) {
             // Full-bleed atmospheric artwork wash that softly melts into the glass transport dock
             Image(
@@ -383,10 +680,6 @@ fun NowPlayingScreen(
                 )
         )
 
-        val hasActiveTool = carMode ||
-            kotlin.math.abs(playbackSpeed - 1.0f) > 0.02f ||
-            abLoop.first != null ||
-            songNotes.isNotEmpty()
 
         Column(
             modifier = Modifier
@@ -989,6 +1282,8 @@ fun NowPlayingScreen(
             }
         }
 
+        }
+
         if (carMode) {
             CarWorkoutOverlay(
                 track = track,
@@ -1022,6 +1317,56 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = Color.White
                 )
+
+                // Quick-access utilities (Lyrics, Video, EQ, Timer, Repeat)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.Lyrics,
+                        label = "Lyrics",
+                        active = lyrics.isNotEmpty(),
+                        accentColor = Color.White,
+                        onClick = { activeSheet = PlayerSheet.LYRICS }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.SmartDisplay,
+                        label = "Video",
+                        active = false,
+                        accentColor = palette.accent,
+                        onClick = { activeSheet = PlayerSheet.VIDEO_COMPANION }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.GraphicEq,
+                        label = "EQ",
+                        active = audioEffects.enabled || audioEffects.crossfadeSeconds > 0,
+                        accentColor = palette.accent,
+                        onClick = { activeSheet = PlayerSheet.EQ }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = Icons.Rounded.Timer,
+                        label = if (sleepTimerRemainingMs != null) formatDuration(sleepTimerRemainingMs) else "Timer",
+                        active = sleepTimerRemainingMs != null,
+                        accentColor = palette.accent,
+                        onClick = {
+                            activeSheet = PlayerSheet.NONE
+                            showTimerDialog = true
+                        }
+                    )
+                    NowPlayingUtilityItem(
+                        icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        label = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "Repeat 1"
+                            Player.REPEAT_MODE_ALL -> "Repeat All"
+                            else -> "Repeat"
+                        },
+                        active = repeatMode != Player.REPEAT_MODE_OFF,
+                        accentColor = palette.accent,
+                        onClick = onCycleRepeat
+                    )
+                }
 
                 // Speed presets row
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
