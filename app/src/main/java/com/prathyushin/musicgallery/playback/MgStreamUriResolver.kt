@@ -109,15 +109,28 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
             ttlCache.remove(cacheKey)
         }
         val normProvider = provider.lowercase()
-        val primary = if (SourceHealthRegistry.isHealthy(normProvider)) {
-            runCatching { resolveProviderStream(normProvider, itemId, qualityTier) }.getOrNull()
-        } else {
-            null
-        }
-        if (primary != null) {
-            SourceHealthRegistry.markHealthy(normProvider)
-            ttlCache[cacheKey] = primary
-            return primary
+        val pipelineHealth = StreamingPipelineRuntime.engine.healthTracker
+        if (SourceHealthRegistry.isHealthy(normProvider) &&
+            pipelineHealth.isHealthy(normProvider) &&
+            !pipelineHealth.isRateLimited(normProvider)
+        ) {
+            // Stage 4: resolve late with 1 retry (1s backoff) and rolling 20-attempt health tracking
+            for (attempt in 0..1) {
+                if (attempt == 1) {
+                    runCatching { Thread.sleep(StreamingPipelineEngine.RETRY_BACKOFF_MS) }
+                }
+                val started = System.currentTimeMillis()
+                val primary = runCatching { resolveProviderStream(normProvider, itemId, qualityTier) }.getOrNull()
+                val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                if (primary != null) {
+                    SourceHealthRegistry.markHealthy(normProvider)
+                    pipelineHealth.recordSuccess(normProvider, bufferingTimeMs = elapsed)
+                    ttlCache[cacheKey] = primary
+                    return primary
+                }
+                pipelineHealth.recordFailure(normProvider, bufferingTimeMs = elapsed)
+                if (!pipelineHealth.isHealthy(normProvider)) break
+            }
         }
         // Mark primary unhealthy for cooldown window and fail over if autoCatalogFallback is enabled
         SourceHealthRegistry.markUnhealthy(normProvider)
@@ -125,16 +138,25 @@ class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Re
         if (!allowFallback || normProvider in LOCAL_OR_RADIO_HTTP_PROVIDERS) return null
 
         val fallbackProviders = MusicSourceRegistry.allProviders()
-            .filter { !it.sourceId.equals(normProvider, ignoreCase = true) && SourceHealthRegistry.isHealthy(it.sourceId) }
+            .filter {
+                !it.sourceId.equals(normProvider, ignoreCase = true) &&
+                    SourceHealthRegistry.isHealthy(it.sourceId) &&
+                    pipelineHealth.isHealthy(it.sourceId) &&
+                    !pipelineHealth.isRateLimited(it.sourceId)
+            }
         for (alt in fallbackProviders) {
+            val started = System.currentTimeMillis()
             val altResolved = runCatching {
                 runBlocking { alt.resolveStream(context, itemId, qualityTier).getOrNull() }
             }.getOrNull()
+            val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(0L)
             if (altResolved != null) {
                 SourceHealthRegistry.markHealthy(alt.sourceId)
+                pipelineHealth.recordSuccess(alt.sourceId, bufferingTimeMs = elapsed)
                 ttlCache[cacheKey] = altResolved
                 return altResolved
             }
+            pipelineHealth.recordFailure(alt.sourceId, bufferingTimeMs = elapsed)
         }
         return null
     }
