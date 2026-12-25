@@ -160,6 +160,56 @@ class Scorer(private val now: () -> Long = System::currentTimeMillis) {
             0.10 * explore(c.id, ctx.dayEpoch) - repeatPen) * prior
     }
 
+    fun explain(
+        c: Candidate,
+        ctx: Context,
+        sig: TrackSignal?,
+        tw: Map<String, Double>,
+        cooc: Map<String, Int>,
+        alpha: Double
+    ): RecommendationExplanation {
+        val coocMax = cooc.values.maxOrNull()?.toDouble()?.coerceAtLeast(1.0) ?: 1.0
+        val co = (cooc[c.id] ?: 0) / coocMax
+        val aff = affinity(sig)
+        val t = taste(c, ctx, tw)
+        val cf = contextFit(c, ctx)
+        val exp = explore(c.id, ctx.dayEpoch)
+        val repeatPen = sig?.let {
+            val hrs = (now() - it.lastPlayed) / 3_600_000.0
+            if (it.plays > 0 && hrs in 0.0..6.0) 0.4 * (1.0 - hrs / 6.0) else 0.0
+        } ?: 0.0
+        val prior = when (c.source) {
+            Source.LOCAL -> 1.0
+            Source.LISTENBRAINZ -> 0.9
+            Source.CC -> 0.8
+        }
+        val personal = 0.30 * aff + 0.25 * t + 0.15 * co
+        val total = (alpha * personal + (0.20 + 0.5 * (1.0 - alpha)) * cf + 0.10 * exp - repeatPen) * prior
+        val reason = when {
+            alpha < 0.25 -> "cold_start_context_explore"
+            aff >= 0.35 && aff >= t -> "familiar_affinity"
+            co >= 0.5 -> "session_continuity"
+            t >= 0.25 -> "taste_match"
+            cf >= 0.8 -> "context_fit"
+            else -> "exploration"
+        }
+        return RecommendationExplanation(
+            trackId = c.id,
+            source = c.source,
+            catalogId = c.catalogId,
+            totalScore = total,
+            affinityScore = aff,
+            tasteScore = t,
+            coocScore = co,
+            contextFitScore = cf,
+            exploreScore = exp,
+            repeatPenalty = repeatPen,
+            sourcePrior = prior,
+            alpha = alpha,
+            reason = reason
+        )
+    }
+
     companion object {
         const val REMOTE_PLAY_MIN_COMPLETION = 0.35f
         const val REMOTE_PLAY_MIN_LISTENED_MS = 30_000L
@@ -180,6 +230,26 @@ class Scorer(private val now: () -> Long = System::currentTimeMillis) {
         }
     }
 }
+
+/**
+ * Inspectable debug/test explanation for why a recommendation was scored and selected.
+ * Intended for debug laboratory and offline evaluation reports; never log raw user history in production.
+ */
+data class RecommendationExplanation(
+    val trackId: String,
+    val source: Source,
+    val catalogId: String?,
+    val totalScore: Double,
+    val affinityScore: Double,
+    val tasteScore: Double,
+    val coocScore: Double,
+    val contextFitScore: Double,
+    val exploreScore: Double,
+    val repeatPenalty: Double,
+    val sourcePrior: Double,
+    val alpha: Double,
+    val reason: String
+)
 
 data class SessionState(
     val recent: List<Candidate> = emptyList(),
@@ -225,6 +295,44 @@ class RecommendationEngine(
             offlineOnly = offlineOnly,
             maxPerCatalogShare = maxPerCatalogShare
         )
+    }
+
+    /**
+     * Ranks candidates and returns paired debug/test [RecommendationExplanation] breakdowns
+     * using the exact production scoring and quota selection path.
+     */
+    fun rankWithExplanations(
+        cands: List<Candidate>,
+        ctx: Context,
+        session: SessionState = SessionState(),
+        size: Int = 30,
+        onlineMix: Double = 0.0,
+        offlineOnly: Boolean = false,
+        maxPerCatalogShare: Double = DEFAULT_MAX_PER_CATALOG_SHARE
+    ): List<Pair<Candidate, RecommendationExplanation>> {
+        if (cands.isEmpty()) return emptyList()
+        val eligible = if (offlineOnly) {
+            cands.filter { it.source == Source.LOCAL || it.isCached }
+        } else {
+            cands
+        }
+        if (eligible.isEmpty()) return emptyList()
+        val a = alpha()
+        val sigs = dao.signals(eligible.map { it.id })
+        val tw = dao.taste(eligible.flatMap { it.features(slotOf(ctx.hour)) })
+        val cooc = ctx.lastTrackId?.let(dao::coocFrom).orEmpty()
+        val explanations = eligible.associateWith { scorer.explain(it, ctx, sigs[it.id], tw, cooc, a) }
+        val base = explanations.mapValues { it.value.totalScore }
+        val ranked = selectWithQuota(
+            base = base,
+            session = session,
+            alpha = a,
+            size = size,
+            onlineMix = onlineMix,
+            offlineOnly = offlineOnly,
+            maxPerCatalogShare = maxPerCatalogShare
+        )
+        return ranked.map { cand -> cand to explanations.getValue(cand) }
     }
 
     /** Call when skipStreak >= 2 or mood/weather changed. Keeps [keep] head items intact. */

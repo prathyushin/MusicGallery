@@ -154,6 +154,30 @@ class RecoDao(private val db: SQLiteDatabase) {
         if (it.moveToFirst()) it.getInt(0) else 0
     }
 
+    /**
+     * Weak cold-start taste prior from imported playlists.
+     * Seeds `taste_vectors` with a conservative prior without inserting into `play_events`,
+     * so cold-start `alpha = totalEvents() / 40.0` is not prematurely bypassed.
+     */
+    fun seedTaste(
+        features: Collection<String>,
+        weakReward: Double = 0.25,
+        lr: Double = 0.10,
+        ts: Long = System.currentTimeMillis()
+    ) = db.runInTransaction {
+        val clamped = weakReward.coerceIn(0.0, 0.35)
+        features.distinct().forEach { f ->
+            db.execSQL(
+                "INSERT OR IGNORE INTO taste_vectors(feature,weight,updated) VALUES(?,0.0,?)",
+                arrayOf<Any>(f, ts)
+            )
+            db.execSQL(
+                "UPDATE taste_vectors SET weight = weight * (1.0 - ?) + (? * ?), updated = ? WHERE feature = ?",
+                arrayOf<Any>(lr, lr, clamped, ts, f)
+            )
+        }
+    }
+
     /** Weekly maintenance: prune events >180d, decay stale taste weights (>30d), cap cooc table. */
     fun maintain(now: Long) = db.runInTransaction {
         db.execSQL("DELETE FROM play_events WHERE ts < ?", arrayOf<Any>(now - 180L * 86_400_000L))
