@@ -28,7 +28,7 @@ enum class OpenMusicCategory(
     ),
     MALAYALAM(
         label = "Malayalam",
-        queryTerm = "(malayalam OR kerala OR mappila OR carnatic)",
+        queryTerm = "(malayalam OR kerala OR melody OR indie)",
         subtitle = "Open Malayalam songs, melodies & classics"
     ),
     HINDI(
@@ -93,7 +93,7 @@ enum class OpenMusicCategory(
     ),
     CARNATIC_CLASSICAL(
         label = "Carnatic",
-        queryTerm = "(carnatic OR raga OR veena OR mridangam OR thyagaraja)",
+        queryTerm = "(carnatic OR raga OR veena OR mridangam OR instrumental)",
         subtitle = "Public Domain & CC Carnatic classical recordings"
     ),
     HINDUSTANI_CLASSICAL(
@@ -173,7 +173,7 @@ object OpenMusicCatalog {
     }
 
     suspend fun fetchCatalog(
-        category: OpenMusicCategory = OpenMusicCategory.SHORT_BEATS,
+        category: OpenMusicCategory = OpenMusicCategory.POP_VOCAL,
         userQuery: String = "",
         limit: Int = 20,
         page: Int = 1
@@ -213,6 +213,9 @@ object OpenMusicCatalog {
             val body = httpGetString(metaUrl)
             val resolved = selectBestAudioFile(item.identifier, body)
                 ?: error("No playable MP3 stream found for '${item.title}'")
+            if (resolved.durationMs in 1L until StreamingQualityFilter.MIN_STREAMING_SONG_MS) {
+                error("Skipped short audio clip under 60 seconds")
+            }
             toStreamTrack(item, resolved).also { track ->
                 resolvedTrackCache[item.identifier] = track
             }
@@ -320,6 +323,9 @@ object OpenMusicCatalog {
             if (id.isBlank()) continue
             val title = extractStringOrFirst(doc, "title").ifBlank { id }
             val creator = extractStringOrFirst(doc, "creator").ifBlank { "Open Music Artist" }
+            if (StreamingQualityFilter.containsReligiousContent(title, creator) ||
+                StreamingQualityFilter.isNonSongClip(title)
+            ) continue
             val licenseUrl = extractStringOrFirst(doc, "licenseurl")
             val downloads = doc.optLong("downloads", 0L)
             items += OpenMusicItem(

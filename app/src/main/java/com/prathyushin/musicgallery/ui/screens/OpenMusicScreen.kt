@@ -33,6 +33,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.collectAsState
 import com.prathyushin.musicgallery.data.OfflineDownloadManager
 import com.prathyushin.musicgallery.data.OfflineDownloadStatus
+import com.prathyushin.musicgallery.data.StreamingQualityFilter
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -527,7 +528,7 @@ fun OpenMusicScreen(
         scope.launch {
             if (provider == OpenCatalogProvider.ARCHIVE) {
                 val existingIds = items.map { it.identifier }.toSet()
-                val archiveCats = OpenMusicCategory.entries
+                val archiveCats = OpenMusicCategory.entries.filterNot { it == OpenMusicCategory.SHORT_BEATS }
                 val activeCat = if (currentRotation == 0) cat else archiveCats[(cat.ordinal + currentRotation) % archiveCats.size]
                 val archiveQuery = if (currentRotation == 0) query.ifBlank { quickFilter.songQuery } else ""
                 val fetched = OpenMusicCatalog.fetchCatalog(
@@ -896,7 +897,7 @@ fun OpenMusicScreen(
         if (selectedProvider == OpenCatalogProvider.ARCHIVE) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(OpenMusicCategory.entries) { cat ->
+                    items(OpenMusicCategory.entries.filterNot { it == OpenMusicCategory.SHORT_BEATS }) { cat ->
                         val selected = cat == selectedCategory && activeQuery.isBlank()
                         Box(
                             modifier = Modifier
@@ -1147,12 +1148,19 @@ fun OpenMusicScreen(
                     }
                 }
             }
+            val isLiveRadioProvider = selectedProvider == OpenCatalogProvider.LIVE_RADIO ||
+                selectedProvider == OpenCatalogProvider.SOMAFM
             val visibleDirectTracks = directTracks
                 .distinctBy { "${it.provider}_${it.id}" }
                 .filter { ct ->
-                    selectedProvider != OpenCatalogProvider.SONGS ||
-                        selectedSourceBadgeFilter == "All Sources" ||
-                        OfflineDownloadManager.normalizeSourceBadge(ct.provider) == selectedSourceBadgeFilter
+                    StreamingQualityFilter.isEligibleStreamingTrack(
+                        track = ct,
+                        allowUnknownDuration = isLiveRadioProvider
+                    ) && (
+                        selectedProvider != OpenCatalogProvider.SONGS ||
+                            selectedSourceBadgeFilter == "All Sources" ||
+                            OfflineDownloadManager.normalizeSourceBadge(ct.provider) == selectedSourceBadgeFilter
+                    )
                 }
             items(visibleDirectTracks, key = { "${it.provider}_${it.id}" }) { catTrack ->
                 val trackObj = remember(catTrack) { catTrack.toTrack() }

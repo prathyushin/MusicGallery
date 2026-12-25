@@ -55,8 +55,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.data.AppCustomization
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.HomeSection
+import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.ListeningFocus
+import com.prathyushin.musicgallery.data.OfflineDownloadManager
+import com.prathyushin.musicgallery.data.StreamingQualityFilter
 import com.prathyushin.musicgallery.data.ListeningSessionEngine
 import com.prathyushin.musicgallery.data.PrimaryActionKind
 import com.prathyushin.musicgallery.data.ExperienceMode
@@ -157,8 +164,21 @@ fun HomeScreen(
     val mode = customization.experienceMode
     val isPurePlayer = mode == ExperienceMode.PURE_PLAYER
     val isFullStudio = mode == ExperienceMode.FULL_STUDIO
+    var homeOnlinePicks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        homeOnlinePicks = FreeMusicMegaAggregator.fetchHomeFeaturedStreamingTracks(limit = 16)
+            .getOrNull()
+            .orEmpty()
+    }
     val quickPicks = remember(favoriteTracks, recentlyAdded, tracks) {
-        (favoriteTracks + recentlyAdded + tracks).distinctBy { it.id }.take(4)
+        (favoriteTracks + recentlyAdded + tracks)
+            .distinctBy { it.id }
+            .filter { StreamingQualityFilter.isEligibleHomeTrack(it) }
+            .sortedByDescending { track ->
+                (if (!track.artworkUri.isNullOrBlank()) 2 else 0) +
+                    (if (track.id in favorites) 1 else 0)
+            }
+            .take(4)
     }
     val featuredQueue = remember(daylistMix, mostPlayed, favoriteTracks, tracks) {
         daylistMix?.tracks?.takeIf { it.isNotEmpty() }
@@ -1187,6 +1207,106 @@ fun HomeScreen(
                                                 radius = customization.cornerStyle.cardRadius,
                                                 onClick = { onOpenMix("Liked Songs", "Your favorite tracks", favoriteTracks) }
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HomeSection.TRENDING_ONLINE -> {
+                        if (customization.showTrendingOnline && homeOnlinePicks.isNotEmpty()) {
+                            item {
+                                SectionHeader(
+                                    title = "Trending Online",
+                                    subtitle = "Popular full-length songs listeners are playing & liking"
+                                )
+                            }
+                            item {
+                                val onlineTracks = remember(homeOnlinePicks) { homeOnlinePicks.map { it.toTrack() } }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(
+                                        items = homeOnlinePicks.distinctBy { "${it.provider}_${it.id}" },
+                                        key = { "home_online_${it.provider}_${it.id}" }
+                                    ) { catTrack ->
+                                        val engagement = StreamingQualityFilter.formatEngagementLabel(
+                                            playCount = catTrack.playCount,
+                                            favoriteCount = catTrack.favoriteCount
+                                        )
+                                        val sourceBadge = OfflineDownloadManager.normalizeSourceBadge(catTrack.provider)
+                                        LiquidGlassContainer(
+                                            modifier = Modifier
+                                                .width(164.dp)
+                                                .clickable {
+                                                    val idx = homeOnlinePicks.indexOfFirst {
+                                                        it.provider == catTrack.provider && it.id == catTrack.id
+                                                    }.coerceAtLeast(0)
+                                                    onPlayTracks(onlineTracks, idx)
+                                                },
+                                            shape = RoundedCornerShape(customization.cornerStyle.cardRadius)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(144.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Color.White.copy(alpha = 0.08f))
+                                                ) {
+                                                    AsyncImage(
+                                                        model = catTrack.artworkUrl,
+                                                        contentDescription = catTrack.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopStart)
+                                                            .padding(6.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(Color.Black.copy(alpha = 0.62f))
+                                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = sourceBadge,
+                                                            color = Color.White,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold
+                                                            ),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = catTrack.title,
+                                                    color = LiquidColors.TextPrimary,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = catTrack.artist,
+                                                    color = LiquidColors.TextSecondary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (engagement.isNotEmpty()) {
+                                                    Text(
+                                                        text = engagement,
+                                                        color = accentColor,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

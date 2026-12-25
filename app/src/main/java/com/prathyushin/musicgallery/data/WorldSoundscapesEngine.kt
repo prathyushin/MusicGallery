@@ -325,9 +325,9 @@ object WorldSoundscapeCatalog {
                 season = season
             )
             ActiveSeason.ONAM, ActiveSeason.VISHU -> WeatherSoundscapeSuggestion(
-                title = "Kerala Dawn & Temple Courtyard",
+                title = "Kerala Monsoon & Backwaters",
                 subtitle = "Peaceful tropical birdsong, gentle rain, and traditional acoustic warmth",
-                openverseQuery = "kerala temple bells birds",
+                openverseQuery = "kerala rain backwaters birds",
                 wildlifeQuery = "cnt:india morning",
                 season = season
             )
@@ -349,7 +349,7 @@ object WorldSoundscapeCatalog {
 
     val SONIC_GLOBE_HOTSPOTS: List<SonicGlobeHotspot> = listOf(
         SonicGlobeHotspot("kochi", "Kochi", "India", 9.93, 76.26, "malayalam", "monsoon rain kerala", "Backwaters & Malayalam FM"),
-        SonicGlobeHotspot("chennai", "Chennai", "India", 13.08, 80.27, "tamil", "carnatic temple bell", "Carnatic & Tamil Radio"),
+        SonicGlobeHotspot("chennai", "Chennai", "India", 13.08, 80.27, "tamil", "chennai ocean waves breeze", "Carnatic & Tamil Radio"),
         SonicGlobeHotspot("mumbai", "Mumbai", "India", 19.07, 72.87, "hindi", "ocean waves rain", "Bollywood & Coastline"),
         SonicGlobeHotspot("delhi", "New Delhi", "India", 28.61, 77.20, "all india radio", "sitar tabla ambient", "Hindustani & AIR"),
         SonicGlobeHotspot("tokyo", "Tokyo", "Japan", 35.68, 139.65, "japan", "tokyo rain train", "City Pop & Rainy Streets"),

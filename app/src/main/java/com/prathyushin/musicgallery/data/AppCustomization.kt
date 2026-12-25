@@ -113,6 +113,7 @@ enum class ScrubberStyle(val label: String) {
 
 enum class HomeSection(val label: String, val subtitle: String) {
     SMART_MIXES("Smart Mixes", "Curated daylists, weather & mood mixes"),
+    TRENDING_ONLINE("Trending Online", "Popular full-length streaming picks with cover art"),
     QUICK_PICKS("Quick Picks", "Instant tracks ready to tap and play"),
     ALBUMS_RAIL("Albums Rail", "Horizontal showcase of your albums"),
     RECENTLY_ADDED("Recently Added", "Newest songs added to your library")
@@ -127,6 +128,7 @@ data class AppCustomization(
     val showSmartMixes: Boolean = true,
     val showAlbumsRail: Boolean = true,
     val showRecentlyAdded: Boolean = true,
+    val showTrendingOnline: Boolean = true,
     val isLightMode: Boolean = false,
     val seasonalEffectsEnabled: Boolean = true,
     val experienceMode: ExperienceMode = ExperienceMode.FULL_STUDIO,
@@ -149,6 +151,7 @@ data class AppCustomization(
         HomeSection.SMART_MIXES -> showSmartMixes
         HomeSection.QUICK_PICKS -> showQuickPicks
         HomeSection.ALBUMS_RAIL -> showAlbumsRail
+        HomeSection.TRENDING_ONLINE -> showTrendingOnline
         HomeSection.RECENTLY_ADDED -> showRecentlyAdded
     }
 
@@ -156,6 +159,7 @@ data class AppCustomization(
         HomeSection.SMART_MIXES -> copy(showSmartMixes = enabled)
         HomeSection.QUICK_PICKS -> copy(showQuickPicks = enabled)
         HomeSection.ALBUMS_RAIL -> copy(showAlbumsRail = enabled)
+        HomeSection.TRENDING_ONLINE -> copy(showTrendingOnline = enabled)
         HomeSection.RECENTLY_ADDED -> copy(showRecentlyAdded = enabled)
     }
 

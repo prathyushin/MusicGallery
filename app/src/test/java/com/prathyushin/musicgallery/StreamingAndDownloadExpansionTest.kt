@@ -2,7 +2,11 @@ package com.prathyushin.musicgallery
 
 import com.prathyushin.musicgallery.data.OfflineDownloadManager
 import com.prathyushin.musicgallery.data.OfflineDownloadStatus
+import com.prathyushin.musicgallery.data.AppCustomization
+import com.prathyushin.musicgallery.data.HomeSection
+import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.OfflineDownloadTask
+import com.prathyushin.musicgallery.data.StreamingQualityFilter
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.SourceCapability
 import com.prathyushin.musicgallery.model.Track
@@ -134,5 +138,91 @@ class StreamingAndDownloadExpansionTest {
         assertEquals("My Server", OfflineDownloadManager.normalizeSourceBadge("OpenSubsonic / Navidrome"))
         assertEquals("2.5 MB", OfflineDownloadManager.formatDownloadBytes(2_621_440L))
         assertTrue("LibraryTab must include DOWNLOADED", LibraryTab.DOWNLOADED in LibraryTab.entries)
+    }
+
+    @Test
+    fun streamingQualityFilterRejectsShortClipsAndReligiousContent() {
+        assertFalse(
+            "2-second clip must be rejected",
+            StreamingQualityFilter.isEligibleStreamingSong(
+                title = "Quick Beat",
+                artist = "Loop Maker",
+                durationMs = 2_000L
+            )
+        )
+        assertFalse(
+            "3-second clip must be rejected",
+            StreamingQualityFilter.isEligibleStreamingSong(
+                title = "Intro Drop",
+                artist = "Producer",
+                durationMs = 3_000L
+            )
+        )
+        assertFalse(
+            "Religious / devotional track must be rejected",
+            StreamingQualityFilter.isEligibleStreamingSong(
+                title = "Morning Temple Bhajan",
+                artist = "Devotional Choir",
+                durationMs = 210_000L
+            )
+        )
+        assertFalse(
+            "Sermon / Gospel track must be rejected",
+            StreamingQualityFilter.isEligibleStreamingSong(
+                title = "Sunday Gospel Worship",
+                artist = "Church Ensemble",
+                durationMs = 240_000L
+            )
+        )
+        assertTrue(
+            "Full-length secular song must be accepted",
+            StreamingQualityFilter.isEligibleStreamingSong(
+                title = "Midnight Skyline",
+                artist = "Neon Pulse",
+                album = "Night Drive",
+                durationMs = 215_000L
+            )
+        )
+    }
+
+    @Test
+    fun homeFeaturedStreamingRequiresArtworkFullLengthAndRanksByEngagement() {
+        val noArt = LegalCatalogTrack(
+            id = "1",
+            provider = "Audius",
+            title = "Great Song",
+            artist = "Indie Band",
+            durationMs = 200_000L,
+            streamUrl = "https://discoveryprovider.audius.co/v1/tracks/1/stream",
+            artworkUrl = "",
+            playCount = 50_000L,
+            favoriteCount = 2_000L
+        )
+        val popularWithArt = noArt.copy(
+            id = "2",
+            artworkUrl = "https://creatornode.audius.co/art/2.jpg",
+            playCount = 45_000L,
+            favoriteCount = 1_800L,
+            repostCount = 420L
+        )
+        val quietWithArt = popularWithArt.copy(
+            id = "3",
+            playCount = 120L,
+            favoriteCount = 4L,
+            repostCount = 0L
+        )
+
+        assertFalse(StreamingQualityFilter.isEligibleHomeFeaturedStreamingTrack(noArt))
+        assertTrue(StreamingQualityFilter.isEligibleHomeFeaturedStreamingTrack(popularWithArt))
+        assertTrue(
+            StreamingQualityFilter.homeCuratedScore(popularWithArt) >
+                StreamingQualityFilter.homeCuratedScore(quietWithArt)
+        )
+        assertEquals(
+            "45.0K plays · 1.8K likes",
+            StreamingQualityFilter.formatEngagementLabel(45_000L, 1_800L)
+        )
+        assertTrue(HomeSection.TRENDING_ONLINE in HomeSection.entries)
+        assertTrue(AppCustomization().isSectionEnabled(HomeSection.TRENDING_ONLINE))
     }
 }

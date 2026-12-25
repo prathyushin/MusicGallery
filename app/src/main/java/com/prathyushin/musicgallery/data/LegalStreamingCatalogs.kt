@@ -30,7 +30,10 @@ data class LegalCatalogTrack(
     val attributionText: String = "",
     val downloadAllowed: Boolean = true,
     val chaptersUrl: String = "",
-    val transcriptUrl: String = ""
+    val transcriptUrl: String = "",
+    val playCount: Long = 0L,
+    val favoriteCount: Long = 0L,
+    val repostCount: Long = 0L
 ) {
     fun toTrack(): Track {
         val numericId = -abs("${provider}_$id".hashCode().toLong()).coerceAtLeast(1L)
@@ -247,22 +250,39 @@ object AudiusCatalogClient {
                 if (id.isEmpty() || title.isEmpty()) continue
                 val user = o.optJSONObject("user")
                 val artist = user?.optString("name")?.trim().orEmpty().ifBlank { "Audius Artist" }
-                val art = o.optJSONObject("artwork")?.optString("480x480").orEmpty()
-                val durationSec = o.optLong("duration", 0L)
+                val artObj = o.optJSONObject("artwork")
+                val art = artObj?.optString("1000x1000")?.takeIf { it.startsWith("https://") }
+                    ?: artObj?.optString("480x480")?.takeIf { it.startsWith("https://") }
+                    ?: ""
+                val durationMs = o.optLong("duration", 0L) * 1000L
                 val isStreamable = o.optBoolean("is_streamable", true)
+                val genre = o.optString("genre", "Audius")
+                val tags = o.optString("tags", "")
                 if (!isStreamable) continue
+                if (!StreamingQualityFilter.isEligibleStreamingSong(
+                        title = title,
+                        artist = artist,
+                        album = genre,
+                        durationMs = durationMs,
+                        extraText = tags,
+                        allowUnknownDuration = false
+                    )
+                ) continue
                 add(
                     LegalCatalogTrack(
                         id = id,
                         provider = "Audius",
                         title = title,
                         artist = artist,
-                        album = o.optString("genre", "Audius"),
-                        durationMs = durationSec * 1000L,
+                        album = genre,
+                        durationMs = durationMs,
                         streamUrl = "$host/v1/tracks/$id/stream?app_name=$APP_NAME",
                         artworkUrl = art,
                         licenseBadge = if (o.optBoolean("is_downloadable", false)) "Audius CC" else "Audius Stream",
-                        downloadAllowed = o.optBoolean("is_downloadable", false)
+                        downloadAllowed = o.optBoolean("is_downloadable", false),
+                        playCount = o.optLong("play_count", 0L),
+                        favoriteCount = o.optLong("favorite_count", 0L),
+                        repostCount = o.optLong("repost_count", 0L)
                     )
                 )
             }
@@ -620,7 +640,8 @@ object FreeMusicMegaAggregator {
                                         artworkUrl = item.artworkUrl,
                                         licenseBadge = item.licenseBadge,
                                         attributionText = "${item.title} by ${item.creator} (${item.licenseBadge}) via Free Music Archive",
-                                        downloadAllowed = true
+                                        downloadAllowed = true,
+                                        playCount = item.downloads
                                     )
                                 }
                             }
@@ -675,6 +696,9 @@ object FreeMusicMegaAggregator {
                     continue
                 }
                 val item = q.removeFirst()
+                if (!StreamingQualityFilter.isEligibleStreamingTrack(item, allowUnknownDuration = false)) {
+                    continue
+                }
                 val key = CanonicalTrackMatcher.canonicalKey(item.title, item.artist)
                     .ifBlank { "${item.title.trim().lowercase()}|${item.artist.trim().lowercase()}" }
                 if (seenKeys.add(key)) {
@@ -710,6 +734,69 @@ object FreeMusicMegaAggregator {
             candidates.take(limit)
         }
     }
+
+    /**
+     * Curates high-artwork, full-length (>= 90s), zero-religion, popularity-ranked streaming songs
+     * for the Hybrid Home Screen showcase based on real listener engagement (plays, likes, reposts).
+     */
+    suspend fun fetchHomeFeaturedStreamingTracks(limit: Int = 16): Result<List<LegalCatalogTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val collected = coroutineScope {
+                    val audiusJob = async {
+                        withTimeoutOrNull(3_500L) {
+                            AudiusCatalogClient.searchTracks(query = "", limit = 28, offset = 0)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                    }
+                    val fmaJob = async {
+                        withTimeoutOrNull(3_500L) {
+                            OpenMusicCatalog.fetchCatalog(
+                                category = OpenMusicCategory.FREE_MUSIC_ARCHIVE,
+                                userQuery = "",
+                                limit = 10,
+                                page = 1
+                            ).getOrNull().orEmpty().take(6).mapNotNull { item ->
+                                OpenMusicCatalog.resolvePlayableTrack(item).getOrNull()?.let { t ->
+                                    LegalCatalogTrack(
+                                        id = item.identifier,
+                                        provider = "Free Music Archive",
+                                        title = item.title,
+                                        artist = item.creator,
+                                        album = item.licenseBadge,
+                                        durationMs = t.durationMs,
+                                        streamUrl = t.contentUri.orEmpty(),
+                                        artworkUrl = item.artworkUrl,
+                                        licenseBadge = item.licenseBadge,
+                                        attributionText = "${item.title} by ${item.creator} (${item.licenseBadge})",
+                                        downloadAllowed = true,
+                                        playCount = item.downloads
+                                    )
+                                }
+                            }
+                        }.orEmpty()
+                    }
+                    val funkJob = async {
+                        withTimeoutOrNull(2_800L) {
+                            FunkwhaleCatalogClient.searchTracks(query = "", limit = 10, page = 1)
+                                .getOrNull().orEmpty()
+                        }.orEmpty()
+                    }
+                    audiusJob.await() + fmaJob.await() + funkJob.await()
+                }
+
+                val seen = HashSet<String>()
+                collected
+                    .filter { StreamingQualityFilter.isEligibleHomeFeaturedStreamingTrack(it) }
+                    .sortedByDescending { StreamingQualityFilter.homeCuratedScore(it) }
+                    .filter { track ->
+                        val key = CanonicalTrackMatcher.canonicalKey(track.title, track.artist)
+                            .ifBlank { "${track.title.lowercase()}|${track.artist.lowercase()}" }
+                        seen.add(key)
+                    }
+                    .take(limit)
+            }
+        }
 }
 
 /**

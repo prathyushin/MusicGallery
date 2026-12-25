@@ -107,12 +107,18 @@ class BitchordFeaturesTest {
         val store = SessionStore(RuntimeEnvironment.getApplication())
         val initial = AppCustomization()
         assertEquals(
-            listOf(HomeSection.SMART_MIXES, HomeSection.QUICK_PICKS, HomeSection.ALBUMS_RAIL, HomeSection.RECENTLY_ADDED),
+            listOf(
+                HomeSection.SMART_MIXES,
+                HomeSection.TRENDING_ONLINE,
+                HomeSection.QUICK_PICKS,
+                HomeSection.ALBUMS_RAIL,
+                HomeSection.RECENTLY_ADDED
+            ),
             initial.normalizedHomeSectionOrder()
         )
 
         val reordered = initial
-            .moveHomeSection(3, 0)
+            .moveHomeSection(4, 0)
             .withSectionEnabled(HomeSection.ALBUMS_RAIL, false)
         assertEquals(HomeSection.RECENTLY_ADDED, reordered.normalizedHomeSectionOrder().first())
         assertFalse(reordered.showAlbumsRail)
