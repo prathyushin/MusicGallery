@@ -1,6 +1,8 @@
 package com.prathyushin.musicgallery.data
 
+import android.content.Context
 import com.prathyushin.musicgallery.AppVersion
+import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,12 +12,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.abs
 
 enum class PublicChartRegion(
     val label: String,
     val countryCode: String
 ) {
+    FULL_SONGS("Full Songs", "open"),
     INDIA("India", "in"),
     GLOBAL("Global", "global"),
     USA("USA", "us"),
@@ -29,26 +31,31 @@ data class PublicChartEntry(
     val album: String = "",
     val artworkUrl: String = "",
     val genre: String = "",
-    val previewUrl: String? = null
+    val durationMs: Long = 0L,
+    val previewUrl: String? = null,
+    val fullTrack: Track? = null
 )
 
 sealed class ChartResolutionOutcome {
-    data class ResolvedOpenTrack(val track: Track, val isPreviewFallback: Boolean = false) : ChartResolutionOutcome()
+    data class ResolvedFullTrack(val track: Track) : ChartResolutionOutcome()
     data class FallbackSearchQuery(val query: String) : ChartResolutionOutcome()
 }
 
 /**
- * Layer 1 — Zero-tracking live public music charts.
+ * Layer 1 — Zero-tracking live public music charts with full-song resolution.
  *
- * Fetches free, unauthenticated public regional & global chart feeds (iTunes RSS Top Songs
- * and Deezer Public Charts — zero API keys, zero backend storage, zero user telemetry)
- * and resolves each chart song directly against Music Gallery's open streaming platform.
+ * - [PublicChartRegion.FULL_SONGS] fetches live trending full-length open-platform tracks
+ *   that play from start to finish immediately (no 30-second previews).
+ * - Regional charts ([PublicChartRegion.INDIA], [PublicChartRegion.GLOBAL], etc.) fetch free
+ *   unauthenticated public chart feeds and resolve each song to a full-length track across the
+ *   user's local library, connected servers/plugins ([MusicSourceRegistry]), and open catalogs.
  */
 object PublicMusicChartsClient {
     private const val CONNECT_TIMEOUT_MS = 4_500
     private const val READ_TIMEOUT_MS = 6_000
     private const val CACHE_TTL_MS = 15L * 60L * 1000L
     private const val DEFAULT_LIMIT = 25
+    private const val MIN_FULL_SONG_MS = 60_000L
 
     private val chartCache = ConcurrentHashMap<PublicChartRegion, Pair<Long, List<PublicChartEntry>>>()
 
@@ -67,6 +74,7 @@ object PublicMusicChartsClient {
         }
 
         val fetched = when (region) {
+            PublicChartRegion.FULL_SONGS -> fetchFullLengthOpenCharts(limit)
             PublicChartRegion.GLOBAL -> {
                 val deezer = fetchDeezerGlobalChart(limit).getOrNull().orEmpty()
                 if (deezer.isNotEmpty()) {
@@ -96,65 +104,154 @@ object PublicMusicChartsClient {
     }
 
     /**
-     * Resolves a public chart entry directly inside Music Gallery's open streaming platform.
-     *
-     * Priority:
-     * 1. Best verified full-length open stream from [FreeMusicMegaAggregator].
-     * 2. Public audio preview fallback (if provided by the chart feed and valid HTTPS).
-     * 3. Clean search query fallback so the user immediately sees related open versions.
+     * Fetches live trending full-length tracks directly from Music Gallery's open catalogs
+     * so every ranked card plays the complete song with zero 30-second cutoffs.
      */
-    suspend fun resolveToOpenPlatform(entry: PublicChartEntry): ChartResolutionOutcome =
-        withContext(Dispatchers.IO) {
-            val cleanQuery = "${cleanForSearch(entry.title)} ${cleanForSearch(entry.artist)}".trim()
-            val candidates = runCatching {
-                FreeMusicMegaAggregator.fetchUnifiedPage(
-                    query = cleanQuery,
-                    pageIndex = 1,
-                    limitPerSource = 8
-                ).getOrNull().orEmpty()
+    private suspend fun fetchFullLengthOpenCharts(limit: Int): List<PublicChartEntry> {
+        val primary = runCatching {
+            AudiusCatalogClient.searchTracks(query = "", limit = limit.coerceAtLeast(25), offset = 0)
+                .getOrNull()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+
+        val combined = if (primary.size >= limit) {
+            primary
+        } else {
+            val extra = runCatching {
+                FreeMusicMegaAggregator.fetchUnifiedPage(query = "", pageIndex = 1, limitPerSource = 12)
+                    .getOrNull()
+                    .orEmpty()
             }.getOrDefault(emptyList())
-
-            val bestCandidate = candidates
-                .filter { it.streamUrl.isNotBlank() }
-                .map { it to scoreChartMatch(entry, it.title, it.artist) }
-                .filter { (_, score) -> score >= 0.45 }
-                .maxByOrNull { (_, score) -> score }
-                ?.first
-
-            if (bestCandidate != null) {
-                val mergedArt = bestCandidate.artworkUrl.ifBlank { entry.artworkUrl }
-                val playable = bestCandidate.copy(artworkUrl = mergedArt).toTrack()
-                return@withContext ChartResolutionOutcome.ResolvedOpenTrack(
-                    track = playable,
-                    isPreviewFallback = false
-                )
-            }
-
-            val preview = entry.previewUrl?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it) }
-            if (preview != null) {
-                val idHash = -abs("chart_preview_${entry.title}_${entry.artist}".hashCode().toLong())
-                    .coerceAtLeast(1L)
-                val previewTrack = Track(
-                    id = idHash,
-                    title = entry.title,
-                    artist = entry.artist,
-                    album = entry.album.ifBlank { "Top Charts" },
-                    albumId = -abs("top_charts_preview".hashCode().toLong()),
-                    durationMs = 30_000L,
-                    filePath = preview,
-                    folderName = "Top Charts",
-                    year = 0,
-                    artworkUri = entry.artworkUrl.takeIf { it.isNotBlank() },
-                    contentUri = preview
-                )
-                return@withContext ChartResolutionOutcome.ResolvedOpenTrack(
-                    track = previewTrack,
-                    isPreviewFallback = true
-                )
-            }
-
-            ChartResolutionOutcome.FallbackSearchQuery(cleanQuery.ifBlank { entry.title })
+            (primary + extra)
         }
+
+        val seen = HashSet<String>()
+        val entries = ArrayList<PublicChartEntry>(limit)
+        for (item in combined) {
+            if (entries.size >= limit) break
+            if (item.streamUrl.isBlank() || item.title.isBlank()) continue
+            if (item.durationMs in 1L until MIN_FULL_SONG_MS) continue
+            val key = "${cleanForSearch(item.title).lowercase(Locale.US)}|${cleanForSearch(item.artist).lowercase(Locale.US)}"
+            if (!seen.add(key)) continue
+            val playable = item.toTrack()
+            entries += PublicChartEntry(
+                rank = entries.size + 1,
+                title = item.title,
+                artist = item.artist,
+                album = item.album,
+                artworkUrl = item.artworkUrl,
+                genre = item.provider,
+                durationMs = item.durationMs,
+                fullTrack = playable
+            )
+        }
+        return entries
+    }
+
+    /**
+     * Resolves a chart entry strictly to a **full-length** playable song across:
+     * 1. Embedded verified full track (instant for [PublicChartRegion.FULL_SONGS]).
+     * 2. User's local library on device ([localTracks]).
+     * 3. All registered [MusicSourceRegistry] providers (self-hosted servers, plugins, Audius,
+     *    Internet Archive, SoundCloud, Jamendo, Funkwhale, ccMixter).
+     * 4. Direct open-catalog search ([FreeMusicMegaAggregator]) by title+artist, then title.
+     *
+     * Never silently substitutes a 30-second commercial preview clip.
+     */
+    suspend fun resolveToFullTrack(
+        context: Context,
+        entry: PublicChartEntry,
+        localTracks: List<Track> = emptyList()
+    ): ChartResolutionOutcome = withContext(Dispatchers.IO) {
+        entry.fullTrack?.let { ready ->
+            return@withContext ChartResolutionOutcome.ResolvedFullTrack(ready)
+        }
+
+        // 1. Check user's local device library for an exact full-length match first
+        findBestLocalMatch(entry, localTracks)?.let { localMatch ->
+            return@withContext ChartResolutionOutcome.ResolvedFullTrack(localMatch)
+        }
+
+        val cleanTitle = cleanForSearch(entry.title)
+        val cleanArtist = cleanForSearch(entry.artist)
+        val fullQuery = "$cleanTitle $cleanArtist".trim()
+
+        // 2. Search ALL registered MusicSourceRegistry providers (servers, plugins, open catalogs)
+        val registryCandidates = runCatching {
+            MusicSourceRegistry.unifiedSearch(
+                context = context,
+                query = fullQuery,
+                limitPerSource = 8,
+                perSourceTimeoutMs = 4_000L
+            ).tracks
+        }.getOrDefault(emptyList())
+
+        pickBestFullTrack(entry, registryCandidates)?.let { matched ->
+            val withArt = if (matched.artworkUri.isNullOrBlank() && entry.artworkUrl.isNotBlank()) {
+                matched.copy(artworkUri = entry.artworkUrl)
+            } else {
+                matched
+            }
+            return@withContext ChartResolutionOutcome.ResolvedFullTrack(withArt)
+        }
+
+        // 3. Fallback search across FreeMusicMegaAggregator (title+artist, then title alone)
+        val openCandidates = runCatching {
+            val firstPass = FreeMusicMegaAggregator.fetchUnifiedPage(
+                query = fullQuery,
+                pageIndex = 1,
+                limitPerSource = 10
+            ).getOrNull().orEmpty()
+            if (firstPass.isNotEmpty() || cleanTitle.isBlank()) {
+                firstPass
+            } else {
+                FreeMusicMegaAggregator.fetchUnifiedPage(
+                    query = cleanTitle,
+                    pageIndex = 1,
+                    limitPerSource = 10
+                ).getOrNull().orEmpty()
+            }
+        }.getOrDefault(emptyList())
+
+        val bestOpen = openCandidates
+            .filter { it.streamUrl.isNotBlank() && isFullLengthDuration(it.durationMs) }
+            .map { it to scoreChartMatch(entry, it.title, it.artist) }
+            .filter { (_, score) -> score >= 0.45 }
+            .maxByOrNull { (_, score) -> score }
+            ?.first
+
+        if (bestOpen != null) {
+            val mergedArt = bestOpen.artworkUrl.ifBlank { entry.artworkUrl }
+            return@withContext ChartResolutionOutcome.ResolvedFullTrack(
+                bestOpen.copy(artworkUrl = mergedArt).toTrack()
+            )
+        }
+
+        ChartResolutionOutcome.FallbackSearchQuery(fullQuery.ifBlank { entry.title })
+    }
+
+    internal fun findBestLocalMatch(entry: PublicChartEntry, localTracks: List<Track>): Track? {
+        if (localTracks.isEmpty()) return null
+        return localTracks
+            .filter { isFullLengthDuration(it.durationMs) }
+            .map { it to scoreChartMatch(entry, it.title, it.artist) }
+            .filter { (_, score) -> score >= 0.70 }
+            .maxByOrNull { (_, score) -> score }
+            ?.first
+    }
+
+    private fun pickBestFullTrack(entry: PublicChartEntry, candidates: List<Track>): Track? {
+        if (candidates.isEmpty()) return null
+        return candidates
+            .filter { !it.contentUri.isNullOrBlank() && isFullLengthDuration(it.durationMs) }
+            .map { it to scoreChartMatch(entry, it.title, it.artist) }
+            .filter { (_, score) -> score >= 0.45 }
+            .maxByOrNull { (_, score) -> score }
+            ?.first
+    }
+
+    internal fun isFullLengthDuration(durationMs: Long): Boolean =
+        durationMs == 0L || durationMs >= MIN_FULL_SONG_MS
 
     private fun fetchItunesCountryChart(countryCode: String, limit: Int): Result<List<PublicChartEntry>> =
         runCatching {
@@ -236,31 +333,13 @@ object PublicMusicChartsClient {
                     .replace("60x60bb", "600x600bb")
             }
 
-            var previewUrl: String? = null
-            val links = item.optJSONArray("link")
-            if (links != null) {
-                for (j in 0 until links.length()) {
-                    val attrs = links.optJSONObject(j)?.optJSONObject("attributes") ?: continue
-                    val type = attrs.optString("type")
-                    val rel = attrs.optString("rel")
-                    val href = attrs.optString("href").trim()
-                    if ((rel.equals("enclosure", ignoreCase = true) || type.startsWith("audio/")) &&
-                        href.startsWith("https://")
-                    ) {
-                        previewUrl = href
-                        break
-                    }
-                }
-            }
-
             out += PublicChartEntry(
                 rank = out.size + 1,
                 title = title,
                 artist = artist,
                 album = album,
                 artworkUrl = bestArt,
-                genre = genre,
-                previewUrl = previewUrl
+                genre = genre
             )
         }
         return out
@@ -285,7 +364,6 @@ object PublicMusicChartsClient {
                     albumObj?.optString("cover_medium").orEmpty()
                 }
             }.trim()
-            val preview = item.optString("preview").trim().takeIf { it.startsWith("https://") }
 
             out += PublicChartEntry(
                 rank = out.size + 1,
@@ -293,8 +371,7 @@ object PublicMusicChartsClient {
                 artist = artist,
                 album = album,
                 artworkUrl = art,
-                genre = "",
-                previewUrl = preview
+                genre = ""
             )
         }
         return out

@@ -173,6 +173,7 @@ fun OpenMusicScreen(
     onOpenDownloads: () -> Unit = {},
     favoriteIds: Set<Long> = emptySet(),
     onToggleFavorite: ((Track) -> Unit)? = null,
+    localTracks: List<Track> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -221,7 +222,7 @@ fun OpenMusicScreen(
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
-    var chartRegion by remember { mutableStateOf(PublicChartRegion.INDIA) }
+    var chartRegion by remember { mutableStateOf(PublicChartRegion.FULL_SONGS) }
     var chartEntries by remember { mutableStateOf<List<PublicChartEntry>>(emptyList()) }
     var chartsLoading by remember { mutableStateOf(false) }
     var resolvingChartRank by remember { mutableStateOf<Int?>(null) }
@@ -1121,23 +1122,16 @@ fun OpenMusicScreen(
                         resolvingChartRank = entry.rank
                         scope.launch {
                             try {
-                                when (val outcome = PublicMusicChartsClient.resolveToOpenPlatform(entry)) {
-                                    is ChartResolutionOutcome.ResolvedOpenTrack -> {
+                                when (val outcome = PublicMusicChartsClient.resolveToFullTrack(context, entry, localTracks)) {
+                                    is ChartResolutionOutcome.ResolvedFullTrack -> {
                                         onPlayStreamTrack(outcome.track)
-                                        if (outcome.isPreviewFallback) {
-                                            Toast.makeText(
-                                                context,
-                                                "Playing chart preview",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
                                     }
                                     is ChartResolutionOutcome.FallbackSearchQuery -> {
                                         searchInput = outcome.query
                                         activeQuery = outcome.query
                                         Toast.makeText(
                                             context,
-                                            "Searching open versions for ${entry.title}",
+                                            "Searching full open versions for ${entry.title}",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -2066,8 +2060,9 @@ private fun PublicChartsShelf(
                                         .background(Color(0xB80A0F14))
                                         .padding(horizontal = 7.dp, vertical = 3.dp)
                                 ) {
+                                    val durLabel = formatCatalogDuration(entry.durationMs)
                                     Text(
-                                        text = "#${entry.rank}",
+                                        text = if (durLabel.isNotBlank()) "#${entry.rank} · $durLabel" else "#${entry.rank}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White
                                     )

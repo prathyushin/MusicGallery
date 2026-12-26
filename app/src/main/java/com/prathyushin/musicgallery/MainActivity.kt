@@ -1740,6 +1740,7 @@ fun MusicGalleryApp(
                                     AppDestination.DISCOVER -> OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
+                                        localTracks = tracks,
                                         favoriteIds = favorites,
                                         onToggleFavorite = { favTrack ->
                                             streamTracksById = streamTracksById + (favTrack.id to favTrack)

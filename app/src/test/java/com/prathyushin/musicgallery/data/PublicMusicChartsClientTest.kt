@@ -1,6 +1,10 @@
 package com.prathyushin.musicgallery.data
 
+import com.prathyushin.musicgallery.model.Track
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,10 +29,6 @@ class PublicMusicChartsClientTest {
                     "im:image": [
                       { "label": "https://is1-ssl.mzstatic.com/image/thumb/60x60bb.jpg" },
                       { "label": "https://is1-ssl.mzstatic.com/image/thumb/170x170bb.jpg" }
-                    ],
-                    "link": [
-                      { "attributes": { "rel": "alternate", "type": "text/html", "href": "https://music.apple.com/in/album/1" } },
-                      { "attributes": { "rel": "enclosure", "type": "audio/x-m4a", "href": "https://audio-ssl.itunes.apple.com/preview.m4a" } }
                     ]
                   }
                 ]
@@ -45,7 +45,7 @@ class PublicMusicChartsClientTest {
         assertEquals("Aavesham", first.album)
         assertEquals("Malayalam", first.genre)
         assertTrue(first.artworkUrl.contains("600x600bb"))
-        assertEquals("https://audio-ssl.itunes.apple.com/preview.m4a", first.previewUrl)
+        assertNull(first.previewUrl)
     }
 
     @Test
@@ -55,7 +55,6 @@ class PublicMusicChartsClientTest {
               "data": [
                 {
                   "title": "Blinding Lights",
-                  "preview": "https://cdns-preview.dzcdn.net/stream/preview.mp3",
                   "artist": { "name": "The Weeknd" },
                   "album": {
                     "title": "After Hours",
@@ -72,7 +71,41 @@ class PublicMusicChartsClientTest {
         assertEquals("The Weeknd", entries[0].artist)
         assertEquals("After Hours", entries[0].album)
         assertEquals("https://e-cdns-images.dzcdn.net/images/cover/1000x1000.jpg", entries[0].artworkUrl)
-        assertEquals("https://cdns-preview.dzcdn.net/stream/preview.mp3", entries[0].previewUrl)
+    }
+
+    @Test
+    fun findBestLocalMatch_prefersFullLengthTrackAndIgnoresShortPreviewClips() {
+        val entry = PublicChartEntry(
+            rank = 3,
+            title = "They Call Him King",
+            artist = "Anirudh Ravichander"
+        )
+        val shortClip = Track(
+            id = 1L,
+            title = "They Call Him King",
+            artist = "Anirudh Ravichander",
+            album = "King",
+            albumId = 10L,
+            durationMs = 30_000L,
+            filePath = "/music/clip.mp3",
+            folderName = "Music",
+            year = 2026,
+            artworkUri = null,
+            contentUri = "content://media/1"
+        )
+        val fullTrack = shortClip.copy(id = 2L, durationMs = 218_000L, contentUri = "content://media/2")
+
+        assertNull(PublicMusicChartsClient.findBestLocalMatch(entry, listOf(shortClip)))
+        val matched = PublicMusicChartsClient.findBestLocalMatch(entry, listOf(shortClip, fullTrack))
+        assertNotNull(matched)
+        assertEquals(2L, matched?.id)
+    }
+
+    @Test
+    fun isFullLengthDuration_rejects30SecondPreviews() {
+        assertFalse(PublicMusicChartsClient.isFullLengthDuration(30_000L))
+        assertTrue(PublicMusicChartsClient.isFullLengthDuration(180_000L))
+        assertTrue(PublicMusicChartsClient.isFullLengthDuration(0L))
     }
 
     @Test
