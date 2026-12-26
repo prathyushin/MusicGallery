@@ -139,23 +139,25 @@ class MusicPlaybackService : MediaLibraryService() {
         val teeBufferSink = object : TeeAudioProcessor.AudioBufferSink {
             override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) = Unit
             override fun handleBuffer(buffer: ByteBuffer) {
-                // Zero-allocation peak telemetry tap for visualizers/DSP
-                if (!buffer.hasRemaining()) return
-                val dup = buffer.duplicate()
-                var maxSample = 0
-                val step = 16
-                var i = dup.position()
-                val limit = dup.limit() - 1
-                while (i < limit) {
-                    val lo = dup.get(i).toInt() and 0xFF
-                    val hi = dup.get(i + 1).toInt()
-                    val sample = kotlin.math.abs((hi shl 8) or lo)
-                    if (sample > maxSample) maxSample = sample
-                    i += step
+                runCatching {
+                    // Zero-allocation peak telemetry tap for visualizers/DSP
+                    if (!buffer.hasRemaining()) return
+                    val dup = buffer.duplicate()
+                    var maxSample = 0
+                    val step = 16
+                    var i = dup.position()
+                    val limit = dup.limit() - 1
+                    while (i < limit) {
+                        val lo = dup.get(i).toInt() and 0xFF
+                        val hi = dup.get(i + 1).toInt()
+                        val sample = kotlin.math.abs((hi shl 8) or lo)
+                        if (sample > maxSample) maxSample = sample
+                        i += step
+                    }
+                    val amp = (maxSample / 32768f).coerceIn(0f, 1f)
+                    latestTeePeakAmplitude = amp
+                    PlaybackTelemetryBus.updatePeakAmplitude(amp)
                 }
-                val amp = (maxSample / 32768f).coerceIn(0f, 1f)
-                latestTeePeakAmplitude = amp
-                PlaybackTelemetryBus.updatePeakAmplitude(amp)
             }
         }
 
@@ -1298,7 +1300,8 @@ class MusicPlaybackService : MediaLibraryService() {
         lockScreenReceiver?.let { r -> runCatching { unregisterReceiver(r) } }
         lockScreenReceiver = null
         PlaybackTelemetryBus.reset()
-        DualAudioCacheManager.release()
+        runCatching { preloadCoordinator?.cancelPendingPrefetch() }
+        preloadCoordinator = null
         effectsEngine.release()
         hapticsEngine.release()
         if (Build.VERSION.SDK_INT >= 35) {
@@ -1306,11 +1309,12 @@ class MusicPlaybackService : MediaLibraryService() {
         }
         loudnessCodecController = null
         mediaSession?.run {
-            player.release()
-            release()
+            runCatching { player.release() }
+            runCatching { release() }
         }
         mediaSession = null
         exoPlayer = null
+        DualAudioCacheManager.release()
         bitmapExecutor?.shutdownNow()
         bitmapExecutor = null
         serviceScope.cancel()

@@ -58,7 +58,7 @@ object CanonicalTrackMatcher {
         RegexOption.IGNORE_CASE
     )
 
-    private val ANY_BRACKET_REGEX = Regex("""[\(\[\{][^)\]\}]*[\)\]\}]""")
+    private val ANY_BRACKET_REGEX = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
     private val ARTIST_SPLIT_REGEX = Regex("""[,&+/]""")
     private val COMBINING_MARKS_REGEX = Regex("""\p{Mn}+""")
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")

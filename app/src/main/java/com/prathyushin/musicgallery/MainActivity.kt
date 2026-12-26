@@ -994,6 +994,10 @@ fun MusicGalleryApp(
                     }
                     controller.addAllToQueue(addedBatch)
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                android.util.Log.w("MusicGallery", "Online queue auto-refill failed safely", t)
             } finally {
                 isRefillingOnlineQueue = false
             }
@@ -1743,9 +1747,9 @@ fun MusicGalleryApp(
                                         },
                                         onPlayStreamTrack = { streamTrack ->
                                             val freshness = OnlineFeedFreshnessEngine(activity.applicationContext)
-                                            freshness.recordPlayedTrack(streamTrack)
+                                            runCatching { freshness.recordPlayedTrack(streamTrack) }
                                             streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
-                                            val startPage = freshness.nextEndlessStartPage()
+                                            val startPage = runCatching { freshness.nextEndlessStartPage() }.getOrDefault(0)
                                             endlessOnlinePage = startPage
                                             lastAutoQueuedSeedId = null
                                             playList(listOf(streamTrack), 0)
@@ -1776,6 +1780,10 @@ fun MusicGalleryApp(
                                                             }
                                                             controller.addAllToQueue(batch)
                                                         }
+                                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                        throw ce
+                                                    } catch (t: Throwable) {
+                                                        android.util.Log.w("MusicGallery", "Online endless queue fetch failed safely", t)
                                                     } finally {
                                                         isRefillingOnlineQueue = false
                                                     }

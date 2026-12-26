@@ -166,17 +166,22 @@ object DualAudioCacheManager {
         val appCtx = context.applicationContext
         warmUpAsync(appCtx)
         return DataSource.Factory {
-            val ephemeralFactory = CacheDataSource.Factory()
-                .setCache(getEphemeralCache(appCtx))
-                .setUpstreamDataSourceFactory(upstreamFactory)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            runCatching {
+                val ephemeralFactory = CacheDataSource.Factory()
+                    .setCache(getEphemeralCache(appCtx))
+                    .setUpstreamDataSourceFactory(upstreamFactory)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-            CacheDataSource.Factory()
-                .setCache(getPersistentCache(appCtx))
-                .setUpstreamDataSourceFactory(ephemeralFactory)
-                .setCacheWriteDataSinkFactory(null) // Read-only during playback; persistent writes are license-gated
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .createDataSource()
+                CacheDataSource.Factory()
+                    .setCache(getPersistentCache(appCtx))
+                    .setUpstreamDataSourceFactory(ephemeralFactory)
+                    .setCacheWriteDataSinkFactory(null) // Read-only during playback; persistent writes are license-gated
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
+            }.getOrElse { err ->
+                android.util.Log.w("DualAudioCacheManager", "SimpleCache unavailable; falling back to direct stream", err)
+                upstreamFactory.createDataSource()
+            }
         }
     }
 

@@ -190,15 +190,35 @@ object ArtworkRepository {
             }.getOrNull()
             if (embedded != null) return embedded
         }
-        // 2. Fallback to high-res MediaStore thumbnail
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !track.contentUri.isNullOrBlank()) {
+        // 2. Fallback to high-res MediaStore thumbnail (local content:// URIs only)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            !track.contentUri.isNullOrBlank() &&
+            track.contentUri.startsWith("content://")
+        ) {
             val thumb = runCatching {
                 resolver.loadThumbnail(Uri.parse(track.contentUri), Size(sizePx, sizePx), null)
             }.getOrNull()
             if (thumb != null) return thumb
         }
-        // 3. Fallback to album artwork URI
-        val artUri = track.artworkUri ?: return null
+        // 3. Fallback to album artwork URI (supports both local content:// and remote http(s)://)
+        val artUri = track.artworkUri?.takeIf { it.isNotBlank() } ?: return null
+        if (artUri.startsWith("http://", ignoreCase = true) || artUri.startsWith("https://", ignoreCase = true)) {
+            return runCatching {
+                val conn = (java.net.URL(artUri).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 6_000
+                    readTimeout = 6_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", com.prathyushin.musicgallery.AppVersion.USER_AGENT)
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+        }
         return runCatching {
             resolver.openInputStream(Uri.parse(artUri))?.use { stream ->
                 BitmapFactory.decodeStream(stream)

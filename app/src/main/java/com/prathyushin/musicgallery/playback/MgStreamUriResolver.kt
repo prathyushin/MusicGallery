@@ -39,8 +39,19 @@ import java.util.concurrent.ConcurrentHashMap
 class MgStreamUriResolver(private val context: Context) : ResolvingDataSource.Resolver {
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+        return try {
+            resolveDataSpecInternal(dataSpec)
+        } catch (io: IOException) {
+            throw io
+        } catch (t: Throwable) {
+            throw IOException("Unexpected error resolving stream URI ${dataSpec.uri}: ${t.message}", t)
+        }
+    }
+
+    private fun resolveDataSpecInternal(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
-        val qualitySettings = StreamQualityPolicyStore(context).load()
+        val qualitySettings = runCatching { StreamQualityPolicyStore(context).load() }
+            .getOrElse { com.prathyushin.musicgallery.data.StreamQualitySettings() }
         val activeTier = StreamQualityAndPrefetchEngine.resolveActiveQualityTier(
             settings = qualitySettings,
             isUnmeteredWifi = StreamQualityAndPrefetchEngine.isOnUnmeteredWifi(context)

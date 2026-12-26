@@ -25,9 +25,12 @@
     <init>();
 }
 
-# Keep Media3 / ExoPlayer & MediaSessionService reflection targets
+# Keep Media3 / ExoPlayer, DataSource, Extractor & MediaSessionService reflection targets
 -keep class androidx.media3.session.** { *; }
 -keep class androidx.media3.exoplayer.** { *; }
+-keep class androidx.media3.datasource.** { *; }
+-keep class androidx.media3.extractor.** { *; }
+-keep class androidx.media3.common.** { *; }
 
 # Keep Kotlin Coroutines MainDispatcherFactory & ServiceLoader entries
 -keepnames class kotlinx.coroutines.android.AndroidDispatcherFactory

@@ -183,10 +183,10 @@ object HybridEndlessQueueEngine {
     fun canonicalCompositionKey(track: Track): String {
         val stripped = track.title
             .lowercase()
-            .replace(Regex("""\([^)]*\)"""), " ")
-            .replace(Regex("""\[[^\]]*\]"""), " ")
-            .replace(Regex("""\{[^\}]*\}"""), " ")
-            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("\\[[^\\]]*\\]"), " ")
+            .replace(Regex("\\{[^}]*\\}"), " ")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), " ")
         val coreTokens = stripped
             .split(Regex("""\s+"""))
             .filter { it.length >= 2 && it !in DERIVATIVE_MODIFIERS && it !in STOP_WORDS }

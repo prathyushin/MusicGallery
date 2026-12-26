@@ -63,14 +63,16 @@ class LocalAndStreamDataSourceFactory(
         }
 
         override fun open(dataSpec: DataSpec): Long {
+            val isLocal = isLocalMediaScheme(dataSpec.uri.scheme)
+            val isLive = !isLocal && isLikelyLiveRadioUrl(dataSpec.uri.toString())
             val target = when {
-                isLocalMediaScheme(dataSpec.uri.scheme) -> {
+                isLocal -> {
                     localDataSource ?: localFactory.createDataSource().also { ds ->
                         transferListeners.forEach(ds::addTransferListener)
                         localDataSource = ds
                     }
                 }
-                isLikelyLiveRadioUrl(dataSpec.uri.toString()) -> {
+                isLive -> {
                     liveDirectDataSource ?: liveDirectFactory.createDataSource().also { ds ->
                         transferListeners.forEach(ds::addTransferListener)
                         liveDirectDataSource = ds
@@ -84,7 +86,32 @@ class LocalAndStreamDataSourceFactory(
                 }
             }
             activeDataSource = target
-            return target.open(dataSpec)
+            return try {
+                target.open(dataSpec)
+            } catch (io: java.io.IOException) {
+                throw io
+            } catch (t: Throwable) {
+                runCatching { target.close() }
+                if (!isLocal && !isLive && remoteFactory !== liveDirectFactory) {
+                    val direct = liveDirectDataSource ?: liveDirectFactory.createDataSource().also { ds ->
+                        transferListeners.forEach(ds::addTransferListener)
+                        liveDirectDataSource = ds
+                    }
+                    activeDataSource = direct
+                    try {
+                        direct.open(dataSpec)
+                    } catch (io2: java.io.IOException) {
+                        throw io2
+                    } catch (t2: Throwable) {
+                        runCatching { direct.close() }
+                        activeDataSource = null
+                        throw java.io.IOException("Direct stream open failed: ${t2.message}", t2)
+                    }
+                } else {
+                    activeDataSource = null
+                    throw java.io.IOException("Stream open failed: ${t.message}", t)
+                }
+            }
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
