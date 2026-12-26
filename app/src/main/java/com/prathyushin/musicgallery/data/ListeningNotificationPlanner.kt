@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.prathyushin.musicgallery.recommendation.ondevice.RecoDao
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -240,28 +241,33 @@ class ListeningReminderReceiver : BroadcastReceiver() {
 
         val db = runCatching { MusicGalleryDatabase(appContext) }.getOrNull()
         val allEvents = runCatching { db?.getAllPlayEvents().orEmpty() }.getOrDefault(emptyList())
-        val weekCutoff = nowMs - (7L * 24L * 3600L * 1000L)
-        val weeklyMinutes = allEvents
-            .filter { it.playedAt >= weekCutoff }
-            .sumOf { it.durationMs.coerceAtLeast(0L) } / 60_000L
-        val hoursSinceLastPlay = if (lastPlayAtMs > 0L) {
-            ((nowMs - lastPlayAtMs) / 3_600_000L).coerceAtLeast(0L)
-        } else {
-            24L
-        }
+        val favoriteIds = runCatching { db?.getFavoriteIds().orEmpty() }.getOrDefault(emptySet())
+        val prefs = MusicGalleryNotificationCenter.loadPreferences(appContext)
+        val localTracks = NotificationCandidateGenerator.loadLocalPlayableTracks(appContext)
 
-        val planned = ListeningNotificationPlanner.planPrompt(
-            localHour = localHour,
-            dayOfWeek = dayOfWeek,
-            lastCollectionTitle = store.getLastCollection()?.first,
-            weeklyMinutes = weeklyMinutes,
-            hoursSinceLastPlay = hoursSinceLastPlay,
-            weekBucketKey = weekBucketKey
+        val trackSignals = runCatching {
+            if (db == null || localTracks.isEmpty()) {
+                emptyMap()
+            } else {
+                val dao = RecoDao(db.writableDatabase)
+                dao.ensureSchema()
+                dao.signals(localTracks.map { it.stableKey }.distinct())
+            }
+        }.getOrDefault(emptyMap())
+
+        val candidate = NotificationCandidateGenerator.selectBestP1Candidate(
+            playableTracks = localTracks,
+            favoriteTrackIds = favoriteIds,
+            trackSignals = trackSignals,
+            playEvents = allEvents,
+            nowMs = nowMs,
+            timeZone = timeZone,
+            prefs = prefs
         )
 
         val coordinator = NotificationCoordinator.createDefault(appContext)
         val result = coordinator.evaluateAndDeliver(
-            candidate = planned?.toCoordinatorCandidate(hasPlayableDestination = true),
+            candidate = candidate,
             nowMs = nowMs,
             timeZone = timeZone
         )

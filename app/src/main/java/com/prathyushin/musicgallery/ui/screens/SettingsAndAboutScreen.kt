@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -163,6 +164,7 @@ private enum class SettingsPage {
     PLAYBACK,
     LIBRARY,
     ARTWORK_STUDIO,
+    NOTIFICATIONS,
     ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
@@ -317,6 +319,11 @@ fun SettingsScreen(
             SettingsPage.ARTWORK_STUDIO -> ArtworkStudioSettingsPage(
                 tracks = tracks,
                 playlists = playlists,
+                accentColor = accentColor,
+                onBack = { activePage = SettingsPage.HOME }
+            )
+
+            SettingsPage.NOTIFICATIONS -> NotificationSettingsPage(
                 accentColor = accentColor,
                 onBack = { activePage = SettingsPage.HOME }
             )
@@ -501,6 +508,14 @@ private fun SettingsHomeList(
                         title = "Artwork & Cover Studio",
                         subtitle = "Auto-fix missing album art & custom song or playlist covers",
                         onClick = { onNavigate(SettingsPage.ARTWORK_STUDIO) }
+                    )
+                    TelegramSettingsDivider()
+                    TelegramSettingsRow(
+                        icon = Icons.Rounded.Notifications,
+                        badgeColor = Color(0xFF6366F1),
+                        title = "Notifications",
+                        subtitle = "Quiet by default · Smart suggestions & quiet hours",
+                        onClick = { onNavigate(SettingsPage.NOTIFICATIONS) }
                     )
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
@@ -2384,7 +2399,7 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
