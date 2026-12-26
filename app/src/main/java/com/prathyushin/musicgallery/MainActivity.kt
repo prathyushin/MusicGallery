@@ -602,8 +602,11 @@ fun MusicGalleryApp(
         }
     }
 
-    var wantedTracks by remember { mutableStateOf(com.prathyushin.musicgallery.data.WantedTracksStore.load(context.applicationContext)) }
+    val ghostTracks by libraryViewModel.ghostTracks.collectAsState()
     var showWantedTracksDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        libraryViewModel.refreshGhostTracks()
+    }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -622,18 +625,19 @@ fun MusicGalleryApp(
                     streamTracksById = streamTracksById + summary.catalogMatches.associate { it.track.id to it.track }
                 }
                 val matched = summary.allMatchedTracks
-                if (matched.isNotEmpty()) {
+                if (matched.isNotEmpty() || summary.orderedCatalogIds.isNotEmpty()) {
                     libraryViewModel.createPlaylistWithTracks(
                         name = summary.playlistName,
-                        trackIds = matched.map { it.id }
+                        trackIds = matched.map { it.id },
+                        catalogIds = summary.orderedCatalogIds
                     )
                 }
-                wantedTracks = com.prathyushin.musicgallery.data.WantedTracksStore.load(context.applicationContext)
+                libraryViewModel.refreshGhostTracks()
                 val msg = if (summary.totalRows == 0) {
                     "No valid CSV playlist rows found. Expected Track Name & Artist columns."
                 } else {
                     "Imported '${summary.playlistName}': ${summary.localMatches.size} local, " +
-                        "${summary.catalogMatches.size} open catalog, ${summary.unmatchedRows.size} wanted"
+                        "${summary.catalogMatches.size} open catalog, ${summary.unmatchedRows.size} ghost"
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
@@ -1712,7 +1716,7 @@ fun MusicGalleryApp(
                                         onImportFolderAsPlaylist = { folderPlaylistImportLauncher.launch(null) },
                                         onImportM3u8AsPlaylist = { m3u8ImportLauncher.launch(arrayOf("*/*")) },
                                         onImportCsvAsPlaylist = { csvImportLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")) },
-                                        wantedTracksCount = wantedTracks.size,
+                                        wantedTracksCount = ghostTracks.size,
                                         onOpenWantedTracks = { showWantedTracksDialog = true },
                                         onSaveFolderAsPlaylist = { folder ->
                                             libraryViewModel.createPlaylistWithTracks(
@@ -3311,16 +3315,16 @@ fun MusicGalleryApp(
             if (showWantedTracksDialog) {
         AlertDialog(
             onDismissRequest = { showWantedTracksDialog = false },
-            title = { Text("Wanted Tracks (${wantedTracks.size})") },
+            title = { Text("Ghost & Wanted Tracks (${ghostTracks.size})") },
             text = {
-                if (wantedTracks.isEmpty()) {
-                    Text("No unmatched tracks saved.")
+                if (ghostTracks.isEmpty()) {
+                    Text("All imported tracks are matched and playable.")
                 } else {
                     androidx.compose.foundation.lazy.LazyColumn(
                         modifier = Modifier.heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(wantedTracks.take(100)) { row ->
+                        items(ghostTracks.take(100), key = { it.id }) { row ->
                             Column {
                                 Text(
                                     text = row.title,
@@ -3331,8 +3335,9 @@ fun MusicGalleryApp(
                                 Text(
                                     text = listOfNotNull(
                                         row.artist.takeIf { it.isNotBlank() },
-                                        row.album?.takeIf { it.isNotBlank() }
-                                    ).joinToString(" · ").ifBlank { "Unknown Artist" },
+                                        row.album?.takeIf { it.isNotBlank() },
+                                        "Waiting for audio"
+                                    ).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = LiquidColors.TextSecondary,
                                     maxLines = 1,
@@ -3344,17 +3349,32 @@ fun MusicGalleryApp(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showWantedTracksDialog = false }) { Text("Close") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ghostTracks.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                libraryViewModel.rescanGhostsNow { fulfilled ->
+                                    val msg = if (fulfilled > 0) {
+                                        "Matched $fulfilled ghost track${if (fulfilled == 1) "" else "s"} from your library"
+                                    } else {
+                                        "No new local matches found yet"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) { Text("Re-match") }
+                    }
+                    TextButton(onClick = { showWantedTracksDialog = false }) { Text("Close") }
+                }
             },
             dismissButton = {
-                if (wantedTracks.isNotEmpty()) {
+                if (ghostTracks.isNotEmpty()) {
                     TextButton(
                         onClick = {
-                            com.prathyushin.musicgallery.data.WantedTracksStore.clear(context.applicationContext)
-                            wantedTracks = emptyList()
+                            libraryViewModel.clearGhostTracks()
                             showWantedTracksDialog = false
                         }
-                    ) { Text("Clear List") }
+                    ) { Text("Clear Ghosts") }
                 }
             }
         )

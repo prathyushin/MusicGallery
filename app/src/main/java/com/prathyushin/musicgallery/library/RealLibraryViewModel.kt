@@ -16,7 +16,10 @@ import com.prathyushin.musicgallery.data.StreaksAndBadges
 import com.prathyushin.musicgallery.data.WeeklyDiscoveryDrop
 import com.prathyushin.musicgallery.data.WeeklyDiscoveryEngine
 import com.prathyushin.musicgallery.data.SessionStore
+import com.prathyushin.musicgallery.data.CatalogTrack
 import com.prathyushin.musicgallery.data.TrackMetadataFetcher
+import com.prathyushin.musicgallery.data.TrackResolverStore
+import com.prathyushin.musicgallery.data.WantedTracksStore
 import com.prathyushin.musicgallery.data.YearlyWrapData
 import java.util.Calendar
 import com.prathyushin.musicgallery.model.AlbumGroup
@@ -49,6 +52,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
     private val db = MusicGalleryDatabase(application.applicationContext)
     private val smartQueueDb = SmartQueueDatabase.getInstance(application.applicationContext)
     private val indicSearchDb = IndicSearchDatabase(application.applicationContext)
+    private val trackResolverStore = TrackResolverStore(application.applicationContext)
     private val sessionPenalties = mutableMapOf<Long, Float>()
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
@@ -77,6 +81,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _ghostTracks = MutableStateFlow<List<CatalogTrack>>(emptyList())
+    val ghostTracks: StateFlow<List<CatalogTrack>> = _ghostTracks.asStateFlow()
 
     private val _weeklyStats = MutableStateFlow(ListeningStats())
     val weeklyStats: StateFlow<ListeningStats> = _weeklyStats.asStateFlow()
@@ -175,6 +182,11 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 buildGroups(scanned)
                 refreshUserData(scanned)
                 runCatching { indicSearchDb.indexTracks(scanned) }
+                runCatching {
+                    trackResolverStore.migrateWanted(WantedTracksStore.load(getApplication()))
+                    trackResolverStore.autoFulfillFromLocal(scanned)
+                    _ghostTracks.value = trackResolverStore.ghostTracks()
+                }
                 syncSmartQueueIndex(scanned)
                 autoEnrichMissingArtistsInBackground(scanned)
             } catch (e: Throwable) {
@@ -199,15 +211,56 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun createPlaylistWithTracks(name: String, trackIds: List<Long>) {
+    fun createPlaylistWithTracks(
+        name: String,
+        trackIds: List<Long>,
+        catalogIds: List<Long> = emptyList()
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             val playlistId = db.createPlaylist(name)
             if (playlistId > 0L) {
                 trackIds.distinct().forEach { tid ->
                     db.addTrackToPlaylist(playlistId, tid)
                 }
+                if (catalogIds.isNotEmpty()) {
+                    runCatching { trackResolverStore.recordPlaylistEntries(playlistId, catalogIds) }
+                }
             }
             _playlists.value = db.getPlaylists()
+            runCatching { _ghostTracks.value = trackResolverStore.ghostTracks() }
+        }
+    }
+
+    fun refreshGhostTracks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                trackResolverStore.migrateWanted(WantedTracksStore.load(getApplication()))
+                _ghostTracks.value = trackResolverStore.ghostTracks()
+            }
+        }
+    }
+
+    fun rescanGhostsNow(onResult: (Int) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fulfilledCount = runCatching {
+                trackResolverStore.migrateWanted(WantedTracksStore.load(getApplication()))
+                val fulfilled = trackResolverStore.autoFulfillFromLocal(_tracks.value)
+                _ghostTracks.value = trackResolverStore.ghostTracks()
+                fulfilled.size
+            }.getOrDefault(0)
+            withContext(Dispatchers.Main) {
+                onResult(fulfilledCount)
+            }
+        }
+    }
+
+    fun clearGhostTracks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                trackResolverStore.clearGhosts()
+                WantedTracksStore.clear(getApplication())
+                _ghostTracks.value = emptyList()
+            }
         }
     }
 

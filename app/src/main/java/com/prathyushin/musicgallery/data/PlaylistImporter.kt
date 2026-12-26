@@ -452,7 +452,8 @@ data class CsvImportSummary(
     val localMatches: List<Track>,
     val catalogMatches: List<ImportedCandidate>,
     val unmatchedRows: List<ImportRow>,
-    val seededTasteCount: Int
+    val seededTasteCount: Int,
+    val orderedCatalogIds: List<Long> = emptyList()
 ) {
     val allMatchedTracks: List<Track>
         get() = (localMatches + catalogMatches.map { it.track }).distinctBy { it.id }
@@ -499,30 +500,58 @@ object PlaylistImportUriRunner {
         val localMatches = mutableListOf<Track>()
         val catalogMatches = mutableListOf<ImportedCandidate>()
         val unmatchedRows = mutableListOf<ImportRow>()
+        val orderedCatalogIds = mutableListOf<Long>()
         var catalogAttempts = 0
 
-        for (row in rows) {
-            val localId = importer.matchLocal(row)
-            val localTrack = if (localId != null) localById[localId] else null
-            if (localTrack != null) {
-                localMatches += localTrack
-                continue
+        TrackResolverStore(context.applicationContext).use { resolverStore ->
+            runCatching {
+                resolverStore.migrateWanted(WantedTracksStore.load(context.applicationContext))
             }
-            var foundCatalog: ImportedCandidate? = null
-            if (catalogAttempts < maxCatalogLookups) {
-                catalogAttempts++
-                for (searcher in catalogSearchers) {
-                    val hit = runCatching { searcher.search(row.title, row.artist) }.getOrNull()
-                    if (hit != null) {
-                        foundCatalog = hit
-                        break
+            for (row in rows) {
+                val catalogId = runCatching { resolverStore.upsert(row) }.getOrDefault(-1L)
+                if (catalogId > 0L) {
+                    orderedCatalogIds += catalogId
+                }
+                val localId = importer.matchLocal(row)
+                val localTrack = if (localId != null) localById[localId] else null
+                if (localTrack != null) {
+                    localMatches += localTrack
+                    if (catalogId > 0L) {
+                        runCatching {
+                            resolverStore.addSource(
+                                catalogId = catalogId,
+                                kind = TrackResolverStore.SOURCE_LOCAL,
+                                uri = localTrack.contentUri.toString()
+                            )
+                        }
+                    }
+                    continue
+                }
+                var foundCatalog: ImportedCandidate? = null
+                if (catalogAttempts < maxCatalogLookups) {
+                    catalogAttempts++
+                    for (searcher in catalogSearchers) {
+                        val hit = runCatching { searcher.search(row.title, row.artist) }.getOrNull()
+                        if (hit != null) {
+                            foundCatalog = hit
+                            break
+                        }
                     }
                 }
-            }
-            if (foundCatalog != null) {
-                catalogMatches += foundCatalog
-            } else {
-                unmatchedRows += row
+                if (foundCatalog != null) {
+                    catalogMatches += foundCatalog
+                    if (catalogId > 0L) {
+                        runCatching {
+                            resolverStore.addSource(
+                                catalogId = catalogId,
+                                kind = TrackResolverStore.SOURCE_CC_CATALOG,
+                                uri = foundCatalog.track.contentUri.toString()
+                            )
+                        }
+                    }
+                } else {
+                    unmatchedRows += row
+                }
             }
         }
 
@@ -550,7 +579,8 @@ object PlaylistImportUriRunner {
             localMatches = localMatches.distinctBy { it.id },
             catalogMatches = catalogMatches.distinctBy { it.track.id },
             unmatchedRows = unmatchedRows,
-            seededTasteCount = seededCount
+            seededTasteCount = seededCount,
+            orderedCatalogIds = orderedCatalogIds
         )
     }
 
