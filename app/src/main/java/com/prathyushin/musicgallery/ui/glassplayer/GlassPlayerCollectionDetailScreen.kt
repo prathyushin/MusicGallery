@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -167,9 +168,12 @@ fun GlassPlayerCollectionDetailScreen(
     val typeTokens = LocalMusicGalleryType.current
     val listState = rememberLazyListState()
     val coverTrack = detail.tracks.firstOrNull()
+    val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
 
-    var coverBitmap by remember(coverTrack?.albumId, coverTrack?.id) { mutableStateOf<Bitmap?>(null) }
-    var extractedPalette by remember(coverTrack?.albumId, coverTrack?.id) {
+    var coverBitmap by remember(detail.playlistId, coverTrack?.albumId, coverTrack?.id, coverVersion) {
+        mutableStateOf<Bitmap?>(null)
+    }
+    var extractedPalette by remember(detail.playlistId, coverTrack?.albumId, coverTrack?.id, coverVersion) {
         mutableStateOf(
             ArtworkPalette(
                 primaryGlow = accentColor,
@@ -179,10 +183,21 @@ fun GlassPlayerCollectionDetailScreen(
         )
     }
 
-    LaunchedEffect(coverTrack?.id, coverTrack?.albumId) {
-        if (coverTrack != null) {
+    LaunchedEffect(detail.playlistId, coverTrack?.id, coverTrack?.albumId, coverVersion) {
+        val playlistId = detail.playlistId
+        val customPlaylistCover = if (playlistId != null) {
+            ArtworkRepository.loadPlaylistCoverBitmap(context, playlistId)
+        } else {
+            null
+        }
+        if (customPlaylistCover != null) {
+            coverBitmap = customPlaylistCover
+            extractedPalette = ArtworkRepository.extractPlaylistPalette(playlistId!!, customPlaylistCover)
+        } else if (coverTrack != null) {
             coverBitmap = ArtworkRepository.loadBitmap(context, coverTrack, 1024)
             extractedPalette = ArtworkRepository.extractPalette(context, coverTrack)
+        } else {
+            coverBitmap = null
         }
     }
 
@@ -381,7 +396,7 @@ fun GlassPlayerCollectionDetailScreen(
 
                         // Tracked Metadata Line
                         Text(
-                            text = formatCollectionMetaLine(detail.tracks),
+                            text = formatCollectionMetaLine(detail.tracks, kindLabel = if (detail.playlistId != null) "PLAYLIST" else "ALBUM"),
                             style = typeTokens.audioSpecLabel.copy(
                                 fontSize = 10.5.sp,
                                 letterSpacing = 0.2.sp,

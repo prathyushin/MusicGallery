@@ -1573,7 +1573,7 @@ fun MusicGalleryApp(
                                                 when {
                                                     matchAlbum != null -> activeDetail = CollectionDetail(matchAlbum.name, matchAlbum.artist, matchAlbum.tracks)
                                                     matchArtist != null -> activeDetail = CollectionDetail(matchArtist.name, "${matchArtist.albumCount} albums", matchArtist.tracks)
-                                                    matchPl != null -> activeDetail = CollectionDetail(matchPl.name, "Playlist", matchPl.trackIds.mapNotNull { tracksById[it] })
+                                                    matchPl != null -> activeDetail = CollectionDetail(matchPl.name, "Playlist", matchPl.trackIds.mapNotNull { tracksById[it] }, playlistId = matchPl.id)
                                                     else -> activeDetail = CollectionDetail(saved.first, saved.second, tracks.take(25))
                                                 }
                                             }

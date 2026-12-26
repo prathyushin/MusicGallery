@@ -38,6 +38,7 @@ object ArtworkRepository {
     private val bitmapCache = object : LruCache<Long, Bitmap>(48) {}
     private val trackBitmapCache = object : LruCache<Long, Bitmap>(64) {}
     private val paletteCache = object : LruCache<Long, ArtworkPalette>(64) {}
+    private val playlistPaletteCache = object : LruCache<Long, ArtworkPalette>(32) {}
 
     private val _coverUpdateVersion = MutableStateFlow(0)
     val coverUpdateVersion: StateFlow<Int> = _coverUpdateVersion.asStateFlow()
@@ -53,6 +54,7 @@ object ArtworkRepository {
 
     fun notifyPlaylistCoverUpdated(playlistId: Long) {
         if (playlistId != 0L) {
+            playlistPaletteCache.remove(playlistId)
             _coverUpdateVersion.value = _coverUpdateVersion.value + 1
         }
     }
@@ -70,6 +72,7 @@ object ArtworkRepository {
         trackBitmapCache.evictAll()
         bitmapCache.evictAll()
         paletteCache.evictAll()
+        playlistPaletteCache.evictAll()
         _coverUpdateVersion.value = _coverUpdateVersion.value + 1
     }
 
@@ -128,9 +131,14 @@ object ArtworkRepository {
         }
     }
 
-    suspend fun extractPalette(context: Context, track: Track): ArtworkPalette {
-        paletteCache.get(track.albumId)?.let { return it }
-        val bitmap = loadBitmap(context, track, HD_ARTWORK_PX) ?: return ArtworkPalette.Default
+    suspend fun loadPlaylistCoverBitmap(context: Context, playlistId: Long): Bitmap? {
+        if (playlistId == 0L) return null
+        return withContext(Dispatchers.IO) {
+            CoverArtFetcher.loadSavedPlaylistCover(context, playlistId)
+        }?.takeIf { it.width > 0 && it.height > 0 }
+    }
+
+    suspend fun extractPaletteFromBitmap(bitmap: Bitmap): ArtworkPalette {
         return withContext(Dispatchers.Default) {
             val palette = Palette.from(bitmap).generate()
             val vibrant = palette.vibrantSwatch?.rgb
@@ -146,16 +154,33 @@ object ArtworkRepository {
             val rawSecondary = dark?.let { Color(it) } ?: ArtworkPalette.Default.secondaryGlow
             val rawAccent = light?.let { Color(it) } ?: ArtworkPalette.Default.accent
 
-            val result = ArtworkPalette(
+            ArtworkPalette(
                 primaryGlow = rawPrimary,
                 secondaryGlow = rawSecondary,
                 accent = ensureLegibleOnDark(rawAccent)
             )
-            if (track.albumId != 0L) {
-                paletteCache.put(track.albumId, result)
-            }
-            result
         }
+    }
+
+    suspend fun extractPlaylistPalette(playlistId: Long, bitmap: Bitmap): ArtworkPalette {
+        if (playlistId != 0L) {
+            playlistPaletteCache.get(playlistId)?.let { return it }
+        }
+        val result = extractPaletteFromBitmap(bitmap)
+        if (playlistId != 0L) {
+            playlistPaletteCache.put(playlistId, result)
+        }
+        return result
+    }
+
+    suspend fun extractPalette(context: Context, track: Track): ArtworkPalette {
+        paletteCache.get(track.albumId)?.let { return it }
+        val bitmap = loadBitmap(context, track, HD_ARTWORK_PX) ?: return ArtworkPalette.Default
+        val result = extractPaletteFromBitmap(bitmap)
+        if (track.albumId != 0L) {
+            paletteCache.put(track.albumId, result)
+        }
+        return result
     }
 
     /**
