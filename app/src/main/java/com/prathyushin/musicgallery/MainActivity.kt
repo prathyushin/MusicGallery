@@ -1259,7 +1259,7 @@ fun MusicGalleryApp(
     MusicGalleryTheme(isLightMode = customization.isLightMode, typographyConfig = customization.typographyConfig) {
         CompositionLocalProvider(
             LocalGlassIntensity provides customization.glassIntensity,
-            LocalElasticOverscrollEnabled provides customization.elasticOverscrollEnabled
+            LocalElasticOverscrollEnabled provides true
         ) {
         if (isTelevision) {
             val favoriteTracks = remember(tracksById, favorites) { favorites.mapNotNull { tracksById[it] } }

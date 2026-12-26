@@ -167,7 +167,7 @@ class SessionStore(context: Context) {
                     )
                 }.getOrDefault(LiquidNavStyle.GLASS_LENS)
             ),
-            elasticOverscrollEnabled = prefs.getBoolean(KEY_ELASTIC_OVERSCROLL, true)
+            elasticOverscrollEnabled = true
         )
     }
 

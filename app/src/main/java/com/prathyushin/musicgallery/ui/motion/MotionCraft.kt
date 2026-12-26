@@ -238,7 +238,7 @@ fun rubberBandOffset(
 }
 
 /**
- * Global toggle for Apple-style rubber-band overscroll, driven by Settings → Appearance & Player.
+ * Built-in Apple-style rubber-band overscroll (always enabled for all users; no user-facing toggle).
  */
 val LocalElasticOverscrollEnabled = compositionLocalOf { true }
 

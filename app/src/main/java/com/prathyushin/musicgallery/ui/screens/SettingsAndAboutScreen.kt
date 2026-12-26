@@ -953,22 +953,6 @@ private fun AppearanceSettingsPage(
             }
         }
 
-        item {
-            SettingsGroupCard("Scrolling & Motion", accentColor) {
-                ToggleRow(
-                    label = "Rubber-Band Scroll Bounce",
-                    checked = customization.elasticOverscrollEnabled,
-                    onCheckedChange = {
-                        onUpdateCustomization(customization.copy(elasticOverscrollEnabled = it))
-                    }
-                )
-                Text(
-                    text = "Apple-style elastic bounce at the top and bottom of long scrollable music lists. Automatically stays still on short lists that fit on one screen.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary
-                )
-            }
-        }
     }
 }
 
