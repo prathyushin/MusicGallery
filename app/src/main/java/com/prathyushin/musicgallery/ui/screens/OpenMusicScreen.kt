@@ -90,7 +90,12 @@ import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.MusopenCommonsClient
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
+import android.widget.Toast
+import com.prathyushin.musicgallery.data.ChartResolutionOutcome
 import com.prathyushin.musicgallery.data.OpenMusicItem
+import com.prathyushin.musicgallery.data.PublicChartEntry
+import com.prathyushin.musicgallery.data.PublicChartRegion
+import com.prathyushin.musicgallery.data.PublicMusicChartsClient
 import com.prathyushin.musicgallery.data.OpenverseAudioClient
 import com.prathyushin.musicgallery.data.PodcastIndexClient
 import com.prathyushin.musicgallery.data.RadioMusicCatalogClient
@@ -216,6 +221,17 @@ fun OpenMusicScreen(
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
+    var chartRegion by remember { mutableStateOf(PublicChartRegion.INDIA) }
+    var chartEntries by remember { mutableStateOf<List<PublicChartEntry>>(emptyList()) }
+    var chartsLoading by remember { mutableStateOf(false) }
+    var resolvingChartRank by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(chartRegion) {
+        chartsLoading = true
+        val res = PublicMusicChartsClient.fetchTopCharts(chartRegion, limit = 25)
+        res.onSuccess { list -> chartEntries = list }
+        chartsLoading = false
+    }
 
     suspend fun fetchDirectPage(
         provider: OpenCatalogProvider,
@@ -1088,6 +1104,53 @@ fun OpenMusicScreen(
             }
         }
 
+        if (selectedProvider == OpenCatalogProvider.SONGS &&
+            activeQuery.isBlank() &&
+            selectedQuickFilter == OpenMusicQuickFilter.TRENDING
+        ) {
+            item(key = "public_top_charts_shelf") {
+                PublicChartsShelf(
+                    selectedRegion = chartRegion,
+                    entries = chartEntries,
+                    loading = chartsLoading,
+                    resolvingRank = resolvingChartRank,
+                    accentColor = accentColor,
+                    onSelectRegion = { chartRegion = it },
+                    onTapEntry = { entry ->
+                        if (resolvingChartRank != null) return@PublicChartsShelf
+                        resolvingChartRank = entry.rank
+                        scope.launch {
+                            try {
+                                when (val outcome = PublicMusicChartsClient.resolveToOpenPlatform(entry)) {
+                                    is ChartResolutionOutcome.ResolvedOpenTrack -> {
+                                        onPlayStreamTrack(outcome.track)
+                                        if (outcome.isPreviewFallback) {
+                                            Toast.makeText(
+                                                context,
+                                                "Playing chart preview",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                    is ChartResolutionOutcome.FallbackSearchQuery -> {
+                                        searchInput = outcome.query
+                                        activeQuery = outcome.query
+                                        Toast.makeText(
+                                            context,
+                                            "Searching open versions for ${entry.title}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            } finally {
+                                resolvingChartRank = null
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
         if (loading) {
             item {
                 Box(
@@ -1861,6 +1924,200 @@ fun OpenMusicScreen(
         if (selectedProvider == OpenCatalogProvider.ARCHIVE && !loading && items.isNotEmpty() && currentPage == 1) {
             item {
                 CulturalArchivesSection(accentColor = accentColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicChartsShelf(
+    selectedRegion: PublicChartRegion,
+    entries: List<PublicChartEntry>,
+    loading: Boolean,
+    resolvingRank: Int?,
+    accentColor: Color,
+    onSelectRegion: (PublicChartRegion) -> Unit,
+    onTapEntry: (PublicChartEntry) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Top Charts",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+                Text(
+                    text = "Popular songs right now · tap any song to play",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (loading && entries.isNotEmpty()) {
+                CircularProgressIndicator(
+                    color = accentColor,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(PublicChartRegion.entries) { region ->
+                val selected = region == selectedRegion
+                val chipBg by animateColorAsState(
+                    targetValue = if (selected) accentColor else Color(0x1EFFFFFF),
+                    animationSpec = MotionCraft.Springs.snappy(),
+                    label = "chartRegionBg"
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(chipBg)
+                        .tactilePress(pressedScale = 0.94f) { onSelectRegion(region) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = region.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                    )
+                }
+            }
+        }
+
+        if (loading && entries.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = accentColor,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Loading ${selectedRegion.label} Top Charts…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+        } else if (entries.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(entries, key = { "${selectedRegion.name}_${it.rank}_${it.title}" }) { entry ->
+                    val isResolving = resolvingRank == entry.rank
+                    CalmSurfaceCard(
+                        modifier = Modifier
+                            .width(146.dp)
+                            .tactilePress(pressedScale = 0.96f) { onTapEntry(entry) },
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(126.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x26FFFFFF))
+                            ) {
+                                if (entry.artworkUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = entry.artworkUrl,
+                                        contentDescription = entry.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LibraryMusic,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xB80A0F14))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "#${entry.rank}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isResolving) {
+                                        CircularProgressIndicator(
+                                            color = LiquidColors.Background,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play ${entry.title}",
+                                            tint = LiquidColors.Background,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = entry.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
