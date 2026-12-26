@@ -6,7 +6,7 @@
   </picture>
 
   <h1>Music Gallery</h1>
-  <p><strong>An offline-first Liquid Glass music player, legal open-catalog streaming suite, tactile sound playground, and audiobook/podcast studio for Android — zero accounts, zero ads, zero lock-in.</strong></p>
+  <p><strong>A Hybrid Liquid Glass music platform for Android — equal-priority offline listening &amp; legal open-catalog streaming, audiophile DSP, and podcast/audiobook studio with zero accounts, zero ads, and zero trackers.</strong></p>
 
   <p>
     <a href="https://github.com/prathyushin/MusicGallery/releases">
@@ -16,63 +16,66 @@
       <img alt="GitHub All Releases Downloads" src="https://img.shields.io/github/downloads/prathyushin/MusicGallery/total?style=for-the-badge&color=64DBE8&label=Downloads" />
     </a>
     <img alt="Live Visitors" src="https://komarev.com/ghpvc/?username=prathyushin-MusicGallery&style=for-the-badge&color=3781FC&label=Listeners+%26+Views" />
-    <img alt="Android" src="https://img.shields.io/badge/Android-9%20to%2017%20(API%2028–37)-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-    <img alt="APK Size" src="https://img.shields.io/badge/Release%20APK-~8.8%20MB-04141E?style=for-the-badge" />
+    <img alt="Android" src="https://img.shields.io/badge/Android-9%20to%2017%20(API%2028%E2%80%9337)-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
+    <img alt="APK Size" src="https://img.shields.io/badge/Release%20APK-~11.4%20MB-04141E?style=for-the-badge" />
   </p>
 
   <p>
     <a href="#highlights">Highlights</a> ·
-    <a href="#legal-open-streaming--world-studio">Open Streaming & World Studio</a> ·
+    <a href="#hybrid-music-platform--5-stage-streaming-pipeline">Hybrid Platform &amp; Streaming</a> ·
     <a href="#features">Full Feature Set</a> ·
     <a href="#architecture">Architecture</a> ·
-    <a href="#build-from-source">Build from Source</a>
+    <a href="#build-from-source">Build from Source</a> ·
+    <a href="#privacy--legal">Privacy &amp; Legal</a>
   </p>
 
 </div>
 
 ---
 
-**Music Gallery** is crafted for listeners who own their audio libraries and want flagship design, audiophile DSP, and 100% legal open-licensed streaming without subscriptions, ads, or cloud tracking. Everything — acoustic analysis, Indic & multilingual search, 4-stem remixing, ear-calibrated EQ, `.m4b` audiobooks, living atmospheric physics, and LAN multi-device sync — runs cleanly in a lean **~8.8 MB** R8-optimized APK.
+**Music Gallery** is a **Hybrid Music Platform** that treats **Offline Listening** and **Legal Open Streaming** with equal priority — combining a fast local library, a 5-stage Media3 streaming pipeline, local CSV playlist imports from Spotify/Apple Music, audiophile DSP, and a MONO-inspired Liquid Glass interface in a lean **~11.4 MB** R8-optimized APK with zero accounts, zero ads, and zero third-party telemetry.
 
 ## Highlights
 
-- **Switchable UI/UX Design Styles:** Instantly toggle in **Settings → Appearance & Player** between **Music Gallery Liquid** (full refractive Liquid Glass + living atmosphere) and **Music Gallery Studio** (calm artwork-first stage, in-place lyrics flip, live audio quality & output device pills, quiet *Listen Now* home, and a 4-tab frosted bar).
-- **Full-Bleed Liquid Glass Brand & Adaptive Icons:** Deep Black Pearl (`#04141E`), Electric Cobalt (`#3781FC`), Turquoise Sea (`#64DBE8`), and Flush Orange (`#FF6D04`) palette with full-bleed Liquid Glass adaptive launcher icons, Android 12+ matching splash icon, and Android 13–17 Material You `<monochrome>` themed icon support.
-- **Optical Liquid Glass & Living Atmosphere:** Real-time `ArtworkPalette` color extraction, circadian lighting (Golden Hour caustics, Midnight Fireflies, Dawn Mist dew), gyroscope-tilted Monsoon rain droplets, Lunar Phase & Eclipse Corona astronomy, and regional festival micro-atmospheres (Onam Pookkalam, Diwali Diya Embers, Holi Pigment Bloom, NYE Bokeh, Christmas warmth).
-- **Designer's Playground & Tactile Hardware Skins:** Transparent Cassette Deck, Iridescent CD/MiniDisc jewel case (gyro diffraction), Tactile Click-Wheel, Analog Twin-Needle VU & CRT Oscilloscope, Modular drag-and-drop Now Playing stack, Zen Gallery Mode, Glass Lab live tuning sliders, Kinetic & Word-Synced Lyrics, and Experience Modes (**Pure Player / Audiophile / Full Studio**).
-- **Tactile Sound Playground & Audiophile DSP:** 4-Stem Live Remix Deck + XY Liquid Glass FX Pad with 16-bit `.wav` export, 2D binaural draggable Spatial Ambient Orb Stage, Personalized Left/Right Ear-Calibration EQ, pure-Kotlin `.wav` Impulse Response convolution reverb, USB/BT MIDI controller mapping, and 10-band EQ with Bass Boost, Virtualizer, Skip Silence, and Music Haptics.
-- **Android 17 & Cross-Device Offline Ecosystem:** Native Spatial Audio + 3D Head-Tracking, Bluetooth LE Audio Auracast Silent Disco (QR & NFC join), Android 17 AppFunctions (`musicgallery://action/...`) hands-free routines, Foldable Tabletop adaptive layouts, Zero-Cloud LAN Sync & Handoff (mDNS), and Multi-Device LAN Speaker Mesh (NTP clock sync).
+- **Unified Hybrid Music Platform:** One unified library combining **Local**, **Downloaded**, and **Streamed** tracks with origin badges and instant filters, local-first playback with seamless stream fallback, a dedicated **Offline Download Manager** queue, and Wi-Fi-aware prefetching.
+- **MONO-Style Immersive Now Playing & Minimal Opening Reveal:** Full-bleed high-resolution artwork with a soft lower-third gradient scrim, bold lower-third title & artist, circular Liquid Glass action row, minimal metadata footer, and an Apple-inspired pure-white opening reveal animating the original black tree emblem and handwritten *Music Gallery* wordmark.
+- **Local Spotify & Apple Music CSV Playlist Import:** Import Exportify or TuneMyMusic CSV exports completely locally with zero accounts or API keys — matched first against the on-device FTS5 index, then against open CC catalogs (Audius, Openverse, Internet Archive), saving still-unmatched tracks to a local **Wanted Tracks** list and seeding cold-start recommendations with a gentle `0.25` prior.
+- **5-Stage Streaming Pipeline (`StreamingPipelineEngine`):** Explicit `IDLE → SELECT → RESOLVE → BUFFER → PLAY → FEEDBACK` state machine with an ID-only playback queue, strict source priority (`local > cached > Subsonic > CC catalogs > radio`), rolling 20-attempt source health & buffering latency tracking, 1s retry + automatic failover + 24h unavailable skip + 5-min unhealthy cooldown, and skip-triggered queue tail re-ranking.
+- **Artwork & Cover Studio:** Multi-API accurate album artwork fetching, custom playlist cover designer, multi-track `OpenAlbumAssembler`, and `OriginalTrackVerifier` version clustering.
+- **Switchable UI/UX & Living Atmosphere:** Switch between **Music Gallery Liquid** and **Music Gallery Studio**, reorder Home sections via drag-or-tap, and enjoy festival-first seasonal atmospheres (Onam Pookkalam, Diwali Diya Embers, Holi Pigment Bloom, Christmas warmth, NYE Bokeh, Winter snow, gyroscope Monsoon rain, and Circadian lighting).
+- **Tactile Sound Playground & Audiophile DSP:** 4-Stem Live Remix Deck + XY Liquid Glass FX Pad (`.wav` export), 2D binaural Spatial Ambient Orb Stage, Personalized Left/Right Ear-Calibration EQ, `.wav` Impulse Response convolution reverb, USB/BT MIDI mapping, 10-band EQ, Skip Silence, and Music Haptics.
+- **Android 17 & Cross-Device Offline Ecosystem:** Native Spatial Audio + 3D Head-Tracking, Bluetooth LE Audio Auracast Silent Disco (QR & NFC), Android 17 AppFunctions (`musicgallery://action/...`), Foldable Tabletop layouts, Zero-Cloud LAN Sync & Handoff (mDNS), and Multi-Device LAN Speaker Mesh (NTP clock sync).
 
-## Legal Open Streaming & World Studio
+## Hybrid Music Platform & 5-Stage Streaming Pipeline
 
-Music Gallery stays 100% offline-first while offering an optional, strictly legal, ad-free open streaming suite built on Media3 `1.11.1` (`mg://` stream URI resolver, HLS support, and license-gated dual `SimpleCache` pools):
+Built on **AndroidX Media3 `1.11.1`** (`mg-stream://` late `ResolvingDataSource`, HLS support, and dual `SimpleCache` pools with configurable size caps and LRU eviction that protects finished and liked tracks):
 
-- **Open Music Hub (8 Open Catalogs):** Stream and save Creative Commons & Public Domain audio from **Openverse** (5.2M+ CC tracks, zero API key), **Internet Archive & Free Music Archive**, **Audius**, **ccMixter**, **Musopen / Wikimedia Commons**, **LibriVox** audiobooks, **Jamendo** (optional BYOK), and **Podcast Index** (optional BYOK). Every card displays clear capability pills (**Offline Ready** vs. **Stream Only**) and a one-tap **License & Attribution** sheet with local report/hide controls.
-- **Geo-Spatial "Sonic Globe" (Pure Compose Canvas):** Zero-bloat vector globe with 11 global & Indian city pins (Kochi, Chennai, Mumbai, New Delhi, Tokyo, Reykjavík, London, New York, Rio de Janeiro, Nairobi, Sydney) to tune into live **Radio Browser** stations (`LIVE · ICY / HLS`) or real **Openverse** field ambience from that place.
-- **Weather-Paired World Soundscapes:** Stream live CC0/CC-BY rain, hearth fire, ocean waves, forest, and **xeno-canto** wildlife field recordings matched to the current season and weather — zero bundled loop bloat.
-- **ListenBrainz JSPF Weekly Mix Resolver:** Import your ListenBrainz Weekly Exploration & Weekly Jams JSPF playlists and resolve each track in priority order: **Local Offline Library** → **Open Catalogs**.
-- **Smart Music Link Resolver:** Paste any public music URL to resolve canonical metadata via Songlink/Odesli and MusicBrainz (zero scraping), matching it directly to your local library or Open Music.
-- **Self-Hosted & Federated Audio:** Optional **Navidrome / OpenSubsonic**, **Jellyfin**, **Funkwhale**, and **PeerTube** pod connections with AES-256-GCM encrypted credential storage.
+- **Open Music Hub (Multi-Source Legal Catalogs):** Stream and download Creative Commons & Public Domain music from **Openverse**, **Internet Archive & Free Music Archive**, **Audius**, **ccMixter**, **Musopen / Wikimedia Commons**, **LibriVox** audiobooks, **Jamendo** (optional BYOK), and **Podcast Index** (optional BYOK), with clear **Offline Ready** / **Stream Only** badges and one-tap **License & Attribution** sheets.
+- **Network-Adaptive Prefetch & Quality:** On Wi-Fi, resolves `N+1`/`N+2` ahead of time, prebuffers the first 15s of `N+1` once `N ≥ 50%` for gapless switching, and streams up to 320 kbps. On mobile data, caps bitrate at 128 kbps and resolves only `N+1`. Offline mode automatically filters the pool to local and cached tracks.
+- **Geo-Spatial "Sonic Globe" (Pure Compose Canvas):** Zero-bloat vector globe with 11 global & Indian city pins to tune into live **Radio Browser** stations (`LIVE · ICY / HLS`) or real **Openverse** field ambience.
+- **Weather-Paired World Soundscapes:** Live CC0/CC-BY rain, hearth fire, ocean waves, forest, and **xeno-canto** wildlife recordings paired with the active season and weather.
+- **ListenBrainz JSPF & Smart Link Resolver:** Import ListenBrainz Weekly Exploration / Weekly Jams JSPF playlists or paste public music URLs (resolved via Songlink/Odesli & MusicBrainz, zero scraping) to match directly against your local library or Open Music.
+- **Self-Hosted & Federated Audio:** Optional **Navidrome / OpenSubsonic**, **Jellyfin**, **Funkwhale**, and **PeerTube** connections with AES-256-GCM encrypted credential storage.
 
 ## Features
 
-### Playback, Search & Library Intelligence
+### Playback, Search & On-Device Intelligence
 - **Media3 / ExoPlayer `1.11.1` Core:** Gapless playback, configurable crossfade, volume normalization, Skip Silence, speed/pitch controls, song-count & timed sleep timers, headset auto-resume, live peak telemetry, and shake-to-skip.
-- **Indic & Multilingual Scoped Search:** SQLite FTS5 (`unicode61` diacritic-aware + ICU Romanized transliteration) across local tracks and offline lyrics, paired with horizontal scope chips (`All · Local · Live Radio · Open Music · Audiobooks`) and language/tradition chips (`Malayalam · Hindi · Tamil · Telugu · Carnatic · Hindustani · English`).
-- **Offline Smart Radio & Adaptive Mixes:** On-device acoustic energy/RMS indexing with artist diversity windows powering *Daylist*, *Similar Tracks*, *Moods & Vibes*, *Rediscover*, *Deep Cuts*, *Energy Flow*, *Constellation*, *Weather Mix*, *Surprise Me*, and *Crate Rush*.
-- **Dual-Space Podcast & `.m4b` Audiobook Studio:** `.m4b` auto-detection, smart chapters, 3–8 second Smart Rewind-on-Resume, timestamped quote highlights, and offline "Catch Me Up" chapter recaps.
-- **Library Hygiene, Security & Backups:** Duplicate detector, folder exclusion manager, unknown-tag cleaner, JSON backup & restore, AES-256-GCM local credential encryption, strict HTTPS & input sanitization, rate limiting, and opt-in offline ListenBrainz/Last.fm scrobble queue.
-- **Personalized Notifications & Widgets:** Personalized update notifications (`Hey <Your Name>`), yearly/monthly listening recaps, shareable Taste Blend cards, and native Home Screen Widgets (`4×1` Pill, `4×2` Glass Card, `2×2` Minimal Tile).
+- **Indic & Multilingual FTS5 Search:** SQLite FTS5 (`unicode61` diacritic-aware + ICU Romanized transliteration) across local tracks and offline lyrics, paired with scope chips (`All · Local · Live Radio · Open Music · Audiobooks`) and language/tradition chips (`Malayalam · Hindi · Tamil · Telugu · Carnatic · Hindustani · English`).
+- **On-Device Contextual Bandit & Adaptive Mixes:** Disjoint LinUCB bandit (`OnDeviceLinUcbBandit`) + acoustic energy/RMS indexing with configurable **Online Mix** controls powering *Daylist*, *Similar Tracks*, *Moods & Vibes*, *Rediscover*, *Deep Cuts*, *Energy Flow*, *Constellation*, *Weather Mix*, *Trending Online*, *Surprise Me*, and *Crate Rush* — validated with an internal **Synthetic Listener Laboratory** (12+ personas, 60-day chronological holdout, A/B diffing).
+- **Dual-Space Podcast & `.m4b` Audiobook Studio:** `.m4b` auto-detection, smart chapters, 3–8s Smart Rewind-on-Resume, timestamped quote highlights, and offline chapter recaps.
+- **Library Hygiene, Security & Backups:** Duplicate detector, folder exclusion manager, unknown-tag cleaner, JSON backup & restore, Android Keystore / AES-256-GCM credential encryption, strict HTTPS & `InputSanitizer`, rate limiting, and opt-in offline ListenBrainz/Last.fm scrobble queue.
+- **Widgets & Recaps:** Monthly & yearly listening recaps, shareable Taste Blend cards, and native Home Screen Widgets (`4×1` Capsule, `4×2` Hero, `2×2` Vinyl, `4×2` Cassette, `4×2` Synced Lyrics, `2×2` Ambient, `4×4` Studio Dashboard).
 
 ## Architecture
 
 | Layer | Stack |
 |---|---|
 | UI & Motion | Jetpack Compose (BOM `2026.08.00`), Material 3, Custom Canvas & Liquid Glass Shaders |
-| Audio & Media | AndroidX Media3 / ExoPlayer `1.11.1` (+ HLS & `ResolvingDataSource`), `AudioTrack` DSP, `Spatializer`, `MediaSessionService` |
-| Search & Persistence | Local SQLite (`MusicGalleryDatabase` + FTS5 `IndicSearchDatabase`), `DualAudioCacheManager`, `SessionStore`, `.mgtheme` |
+| Audio & Streaming | AndroidX Media3 / ExoPlayer `1.11.1` (+ HLS & `ResolvingDataSource`), `StreamingPipelineEngine`, `AudioTrack` DSP, `Spatializer`, `MediaSessionService` |
+| Search & Persistence | Local SQLite (`MusicGalleryDatabase`, `SmartQueueDatabase`, FTS5 `IndicSearchDatabase`), `DualAudioCacheManager`, `OfflineDownloadManager`, `SessionStore` |
 | Security | Android Keystore / AES-256-GCM `SecureCredentialCipher`, `InputSanitizer`, `NetworkRateLimiter`, HTTPS-only network config |
-| Platform & QA | Kotlin `2.2.20`, AGP `9.1.1`, Gradle `9.3.1`, `minSdk 28`, `compileSdk 37`, `targetSdk 37`, **91 passing unit & Robolectric tests (23 suites)** |
+| Platform & QA | Kotlin `2.2.20`, AGP `9.1.1`, Gradle `9.3.1`, `minSdk 28`, `compileSdk 37`, `targetSdk 37`, **306 passing unit & Robolectric tests (70 suites)** |
 | Ecosystem | Android `NsdManager` mDNS (`_musicgallery._tcp.`), NTP Speaker Mesh sync, `desktop-companion/` protocol |
 
 ## Build from Source
@@ -85,12 +88,21 @@ cd MusicGallery
 # Run all unit & Robolectric tests
 ./gradlew testDebugUnitTest
 
-# Build R8-optimized release APK (~8.8 MB)
+# Build R8-optimized release APK (~11.4 MB)
 ./gradlew lintVitalRelease assembleRelease
 ```
+
+## Privacy & Legal
+
+Music Gallery is 100% offline-first with zero user accounts, zero ads, and zero third-party telemetry SDKs. The complete legal agreement is also bundled offline inside the app under **Settings → Privacy Policy & Terms**.
+
+- [Comprehensive Legal Agreement (Privacy Policy, EULA & Terms of Service)](LEGAL_AGREEMENT.md)
+- [Privacy Policy](PRIVACY.md)
+- [Terms of Service](TERMS.md)
+- [Security Policy](SECURITY.md)
 
 ---
 
 <div align="center">
-  <sub>Built by <strong>Prathyush</strong> · Offline-First Android Audio · Music Gallery</sub>
+  <sub>Built by <strong>Prathyush</strong> · Hybrid Offline-First Android Audio · Music Gallery</sub>
 </div>
