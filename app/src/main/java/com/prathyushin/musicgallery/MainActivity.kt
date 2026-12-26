@@ -1571,7 +1571,7 @@ fun MusicGalleryApp(
                                                 val matchArtist = artists.firstOrNull { it.name == saved.first }
                                                 val matchPl = playlists.firstOrNull { it.name == saved.first }
                                                 when {
-                                                    matchAlbum != null -> activeDetail = CollectionDetail(matchAlbum.name, matchAlbum.artist, matchAlbum.tracks)
+                                                    matchAlbum != null -> activeDetail = CollectionDetail(matchAlbum.name, matchAlbum.artist, matchAlbum.tracks, albumId = matchAlbum.id)
                                                     matchArtist != null -> activeDetail = CollectionDetail(matchArtist.name, "${matchArtist.albumCount} albums", matchArtist.tracks)
                                                     matchPl != null -> activeDetail = CollectionDetail(matchPl.name, "Playlist", matchPl.trackIds.mapNotNull { tracksById[it] }, playlistId = matchPl.id)
                                                     else -> activeDetail = CollectionDetail(saved.first, saved.second, tracks.take(25))
@@ -1619,7 +1619,7 @@ fun MusicGalleryApp(
                                         onOpenAlbum = { album ->
                                             sessionStore.saveLastCollection(album.name, album.artist)
                                             lastCollection = album.name to album.artist
-                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks, albumId = album.id)
                                         },
                                         pinnedMixTitles = pinnedMixTitles,
                                         onTogglePinMix = { title -> pinnedMixTitles = sessionStore.togglePinnedMixTitle(title) },
@@ -1699,7 +1699,7 @@ fun MusicGalleryApp(
                                         onOpenAlbum = { album ->
                                             sessionStore.saveLastCollection(album.name, album.artist)
                                             lastCollection = album.name to album.artist
-                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks)
+                                            activeDetail = CollectionDetail(album.name, album.artist, album.tracks, albumId = album.id)
                                         },
                                         onOpenArtist = { artist ->
                                             activeDetail = CollectionDetail(artist.name, "${artist.albumCount} albums", artist.tracks)
@@ -2050,7 +2050,7 @@ fun MusicGalleryApp(
                                         val albumGroup = albums.firstOrNull { it.name.equals(albumName, ignoreCase = true) }
                                         if (albumGroup != null) {
                                             showPlayer = false
-                                            activeDetail = CollectionDetail(albumGroup.name, albumGroup.artist, albumGroup.tracks)
+                                            activeDetail = CollectionDetail(albumGroup.name, albumGroup.artist, albumGroup.tracks, albumId = albumGroup.id)
                                         }
                                     }
                                 )

@@ -1120,7 +1120,7 @@ private fun CoverFilterChip(
 }
 
 @Composable
-private fun OnlineCoverPreviewTile(
+internal fun OnlineCoverPreviewTile(
     candidate: CoverArtCandidate,
     modifier: Modifier = Modifier,
     onSelect: () -> Unit

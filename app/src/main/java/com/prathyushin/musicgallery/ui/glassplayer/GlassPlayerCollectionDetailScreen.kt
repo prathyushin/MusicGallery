@@ -1,6 +1,24 @@
 package com.prathyushin.musicgallery.ui.glassplayer
 
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import com.prathyushin.musicgallery.data.CoverArtCandidate
+import com.prathyushin.musicgallery.data.CoverArtFetcher
+import com.prathyushin.musicgallery.data.InputSanitizer
+import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.screens.OnlineCoverPreviewTile
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -217,6 +235,116 @@ fun GlassPlayerCollectionDetailScreen(
     }
 
     var showHeaderMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val editablePlaylistId = detail.playlistId?.takeIf { it != 0L }
+    val editableAlbumId = detail.albumId?.takeIf { it != 0L }
+    val canEditArtwork = editablePlaylistId != null || editableAlbumId != null
+    val hasCustomArtwork = remember(editablePlaylistId, editableAlbumId, coverVersion) {
+        when {
+            editablePlaylistId != null -> CoverArtFetcher.hasCustomPlaylistCover(context, editablePlaylistId)
+            editableAlbumId != null -> CoverArtFetcher.hasCustomAlbumCover(context, editableAlbumId)
+            else -> false
+        }
+    }
+
+    var showArtworkDialog by remember { mutableStateOf(false) }
+    var onlineSearchText by remember { mutableStateOf("") }
+    var directImageUrlText by remember { mutableStateOf("") }
+    var onlineLoading by remember { mutableStateOf(false) }
+    var onlineCandidates by remember { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
+    var onlineError by remember { mutableStateOf<String?>(null) }
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val updated = when {
+                editablePlaylistId != null -> {
+                    val saved = CoverArtFetcher.saveCustomPlaylistCoverFromUri(context, editablePlaylistId, uri)
+                    if (saved != null) ArtworkRepository.notifyPlaylistCoverUpdated(editablePlaylistId)
+                    saved != null
+                }
+                editableAlbumId != null -> {
+                    val saved = CoverArtFetcher.saveCustomAlbumCoverFromUri(context, editableAlbumId, uri)
+                    if (saved != null) ArtworkRepository.notifyAlbumCoverUpdated(editableAlbumId)
+                    saved != null
+                }
+                else -> false
+            }
+            if (updated) {
+                showArtworkDialog = false
+                Toast.makeText(context, "Updated artwork for \"${detail.title}\"", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not load that photo. Try another image.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun runQuickOnlineSearch(query: String) {
+        scope.launch {
+            onlineLoading = true
+            onlineError = null
+            onlineCandidates = emptyList()
+            val clean = query.trim()
+            if (clean.length < 2) {
+                onlineLoading = false
+                return@launch
+            }
+            val raw = CoverArtFetcher.searchCovers(clean, limit = 12)
+            onlineCandidates = if (editableAlbumId != null) {
+                CoverArtFetcher.rankCandidatesForTrack(
+                    candidates = raw,
+                    title = detail.title,
+                    artist = detail.subtitle,
+                    album = detail.title
+                ).map { it.first }.take(9)
+            } else {
+                raw.take(9)
+            }
+            onlineLoading = false
+        }
+    }
+
+    fun applyQuickOnlineUrl(imageUrl: String) {
+        scope.launch {
+            onlineLoading = true
+            onlineError = null
+            val updated = when {
+                editablePlaylistId != null -> {
+                    val saved = CoverArtFetcher.saveCustomPlaylistCover(context, editablePlaylistId, imageUrl)
+                    if (saved != null) ArtworkRepository.notifyPlaylistCoverUpdated(editablePlaylistId)
+                    saved != null
+                }
+                editableAlbumId != null -> {
+                    val saved = CoverArtFetcher.saveCustomAlbumCover(context, editableAlbumId, imageUrl)
+                    if (saved != null) ArtworkRepository.notifyAlbumCoverUpdated(editableAlbumId)
+                    saved != null
+                }
+                else -> false
+            }
+            onlineLoading = false
+            if (updated) {
+                showArtworkDialog = false
+                Toast.makeText(context, "Updated artwork for \"${detail.title}\"", Toast.LENGTH_SHORT).show()
+            } else {
+                onlineError = "Could not load that image. Try another link or result."
+            }
+        }
+    }
+
+    fun openQuickArtworkDialog() {
+        val defaultQuery = if (editableAlbumId != null) {
+            CoverArtFetcher.buildCleanSearchQuery(detail.title, detail.subtitle)
+        } else {
+            CoverArtFetcher.buildCleanSearchQuery(detail.title, "")
+        }
+        onlineSearchText = defaultQuery
+        directImageUrlText = ""
+        onlineError = null
+        showArtworkDialog = true
+        runQuickOnlineSearch(defaultQuery)
+    }
 
     Box(
         modifier = modifier
@@ -671,6 +799,31 @@ fun GlassPlayerCollectionDetailScreen(
                     expanded = showHeaderMenu,
                     onDismissRequest = { showHeaderMenu = false }
                 ) {
+                    if (canEditArtwork) {
+                        DropdownMenuItem(
+                            text = { Text("Change Artwork") },
+                            onClick = {
+                                showHeaderMenu = false
+                                openQuickArtworkDialog()
+                            }
+                        )
+                        if (hasCustomArtwork) {
+                            DropdownMenuItem(
+                                text = { Text("Reset Custom Artwork") },
+                                onClick = {
+                                    showHeaderMenu = false
+                                    if (editablePlaylistId != null) {
+                                        CoverArtFetcher.clearCustomPlaylistCover(context, editablePlaylistId)
+                                        ArtworkRepository.notifyPlaylistCoverUpdated(editablePlaylistId)
+                                    } else if (editableAlbumId != null) {
+                                        CoverArtFetcher.clearCustomAlbumCover(context, editableAlbumId)
+                                        ArtworkRepository.notifyAlbumCoverUpdated(editableAlbumId)
+                                    }
+                                    Toast.makeText(context, "Reset artwork for \"${detail.title}\"", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
                     if (onSmartReorder != null && detail.tracks.size > 2) {
                         DropdownMenuItem(
                             text = { Text("Smart Reorder by Energy") },
@@ -693,6 +846,175 @@ fun GlassPlayerCollectionDetailScreen(
                     }
                 }
             }
+        }
+
+        if (showArtworkDialog && canEditArtwork) {
+            AlertDialog(
+                onDismissRequest = { showArtworkDialog = false },
+                containerColor = LiquidColors.SurfaceElevated,
+                title = {
+                    Text(
+                        text = if (editablePlaylistId != null) "Change Playlist Artwork" else "Change Album Artwork",
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = detail.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = onlineSearchText,
+                                onValueChange = { onlineSearchText = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = { Text("Search cover art", style = MaterialTheme.typography.bodySmall) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = accentColor,
+                                    unfocusedBorderColor = LiquidColors.GlassBorder,
+                                    focusedTextColor = LiquidColors.TextPrimary,
+                                    unfocusedTextColor = LiquidColors.TextPrimary
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(accentColor.copy(alpha = 0.16f))
+                                    .clickable { runQuickOnlineSearch(onlineSearchText) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = accentColor, modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = directImageUrlText,
+                                onValueChange = { directImageUrlText = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = { Text("Or paste image link (https://...)", style = MaterialTheme.typography.bodySmall) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = accentColor,
+                                    unfocusedBorderColor = LiquidColors.GlassBorder,
+                                    focusedTextColor = LiquidColors.TextPrimary,
+                                    unfocusedTextColor = LiquidColors.TextPrimary
+                                )
+                            )
+                            TextButton(
+                                enabled = directImageUrlText.trim().isNotEmpty() && !onlineLoading,
+                                onClick = {
+                                    val raw = directImageUrlText.trim()
+                                    if (InputSanitizer.isSafePublicHttpsUrl(raw)) {
+                                        applyQuickOnlineUrl(raw)
+                                    } else {
+                                        onlineError = "Please paste a valid public https:// image link."
+                                    }
+                                }
+                            ) {
+                                Text("Use Link", color = accentColor, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (!onlineError.isNullOrBlank()) {
+                            Text(
+                                text = onlineError.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFEF4444)
+                            )
+                        }
+
+                        when {
+                            onlineLoading -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(110.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = accentColor, modifier = Modifier.size(28.dp))
+                                }
+                            }
+                            onlineCandidates.isEmpty() -> {
+                                Text(
+                                    text = "No online covers found. Try another search, paste an image link, or pick from Gallery.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiquidColors.TextSecondary
+                                )
+                            }
+                            else -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    onlineCandidates.take(6).chunked(3).forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowItems.forEach { candidate ->
+                                                OnlineCoverPreviewTile(
+                                                    candidate = candidate,
+                                                    modifier = Modifier.weight(1f),
+                                                    onSelect = { applyQuickOnlineUrl(candidate.artworkUrl) }
+                                                )
+                                            }
+                                            repeat(3 - rowItems.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { galleryPickerLauncher.launch("image/*") }
+                    ) {
+                        Text("Pick from Gallery", color = accentColor)
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (hasCustomArtwork) {
+                            TextButton(
+                                onClick = {
+                                    if (editablePlaylistId != null) {
+                                        CoverArtFetcher.clearCustomPlaylistCover(context, editablePlaylistId)
+                                        ArtworkRepository.notifyPlaylistCoverUpdated(editablePlaylistId)
+                                    } else if (editableAlbumId != null) {
+                                        CoverArtFetcher.clearCustomAlbumCover(context, editableAlbumId)
+                                        ArtworkRepository.notifyAlbumCoverUpdated(editableAlbumId)
+                                    }
+                                    showArtworkDialog = false
+                                    Toast.makeText(context, "Reset artwork for \"${detail.title}\"", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text("Reset", color = Color(0xFFEF4444))
+                            }
+                        }
+                        TextButton(onClick = { showArtworkDialog = false }) {
+                            Text("Close", color = LiquidColors.TextSecondary)
+                        }
+                    }
+                }
+            )
         }
     }
 }

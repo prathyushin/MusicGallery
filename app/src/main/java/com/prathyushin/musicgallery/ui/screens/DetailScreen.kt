@@ -50,7 +50,8 @@ data class CollectionDetail(
     val title: String,
     val subtitle: String,
     val tracks: List<Track>,
-    val playlistId: Long? = null
+    val playlistId: Long? = null,
+    val albumId: Long? = null
 )
 
 @Composable
