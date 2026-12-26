@@ -163,7 +163,7 @@ class PlaylistImporter(
         // Android ICU-safe escaped character classes and bracket tokens
         private val PAREN_OR_BRACKET_REGEX = Regex("\\(.*?\\)|\\[.*?\\]")
         private val VERSION_SUFFIX_REGEX = Regex("\\s+-\\s+(remaster|live|feat).*")
-        private val NON_ALNUM_SPACE_REGEX = Regex("[^\\p{L}\\p{N} ]")
+        private val NON_ALNUM_SPACE_REGEX = Regex("[^\\p{L}\\p{M}\\p{N} ]")
         private val WHITESPACE_REGEX = Regex("\\s+")
 
         fun normalizeText(s: String): String = s.lowercase()

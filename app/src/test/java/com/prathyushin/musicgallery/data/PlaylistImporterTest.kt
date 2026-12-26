@@ -9,6 +9,13 @@ import org.junit.Test
 class PlaylistImporterTest {
 
     @Test
+    fun normalizeKeepsIndicVowelSigns() {
+        listOf("പ്രണയം", "तुम ही हो", "காதல்").forEach {
+            assertEquals(it, PlaylistImporter.normalizeText(it))
+        }
+    }
+
+    @Test
     fun parsesExportifyAndTuneMyMusicCsvWithQuotesEscapesAndBom() {
         val csv = "\uFEFFTrack Name,Artist Name(s),Album Name\r\n" +
             "\"Hello, World (Remastered)\",\"A. R. Rahman; Shreya Ghoshal\",\"Best of \"\"2025\"\"\"\r\n" +
