@@ -30,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -66,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.CoverArtCandidate
 import com.prathyushin.musicgallery.data.CoverArtFetcher
+import com.prathyushin.musicgallery.data.InputSanitizer
+import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -77,19 +81,53 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class ArtworkStudioTab(val label: String) {
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    PLAYLISTS("Playlists")
+}
+
+private sealed class CoverEditTarget {
+    data class SongTarget(val track: Track) : CoverEditTarget()
+    data class AlbumTarget(val album: AlbumGroup) : CoverEditTarget()
+    data class PlaylistTarget(val playlist: Playlist) : CoverEditTarget()
+
+    val displayTitle: String
+        get() = when (this) {
+            is SongTarget -> track.title
+            is AlbumTarget -> album.name
+            is PlaylistTarget -> playlist.name
+        }
+
+    val defaultSearchQuery: String
+        get() = when (this) {
+            is SongTarget -> CoverArtFetcher.buildCleanSearchQuery(track.title, track.artist)
+            is AlbumTarget -> CoverArtFetcher.buildCleanSearchQuery(album.name, album.artist)
+            is PlaylistTarget -> CoverArtFetcher.buildCleanSearchQuery(playlist.name, "")
+        }
+}
+
+private sealed class RenameTarget {
+    data class SongRename(val track: Track) : RenameTarget()
+    data class AlbumRename(val album: AlbumGroup) : RenameTarget()
+    data class PlaylistRename(val playlist: Playlist) : RenameTarget()
+}
+
 /**
  * Dedicated Artwork & Cover Studio inside Settings (kept separate from Home/Library chrome).
  *
- * Provides:
- * 1. One-tap automatic album art matching for downloaded songs missing covers.
- * 2. Dedicated Playlist Covers section (pick a custom photo from gallery or reset to mosaic).
- * 3. Dedicated Song Covers section (filter by Missing Art or All Songs, search online or pick photo).
+ * Lets users edit artwork (from BOTH Internet search / direct image link AND phone Gallery)
+ * and rename any Song, Album, or Playlist, plus batch auto-fetch missing album art.
  */
 @Composable
 internal fun ArtworkStudioSettingsPage(
     tracks: List<Track>,
+    albums: List<AlbumGroup>,
     playlists: List<Playlist>,
     accentColor: Color,
+    onUpdateTrackMetadata: (trackId: Long, title: String, artist: String, album: String, year: Int) -> Unit = { _, _, _, _, _ -> },
+    onRenameAlbum: (albumId: Long, oldAlbumName: String, newAlbumName: String) -> Unit = { _, _, _ -> },
+    onRenamePlaylist: (playlistId: Long, newName: String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -98,6 +136,7 @@ internal fun ArtworkStudioSettingsPage(
 
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
 
+    var activeTab by remember { mutableStateOf(ArtworkStudioTab.SONGS) }
     var missingTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var isScanningLibrary by remember { mutableStateOf(true) }
 
@@ -109,43 +148,141 @@ internal fun ArtworkStudioSettingsPage(
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     var showOnlyMissing by remember { mutableStateOf(true) }
-    var songSearchQuery by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
 
-    // Pending target when launching system photo picker
-    var pendingSongForPhoto by remember { mutableStateOf<Track?>(null) }
-    var pendingPlaylistForPhoto by remember { mutableStateOf<Playlist?>(null) }
+    // Pending gallery target
+    var pendingGalleryTarget by remember { mutableStateOf<CoverEditTarget?>(null) }
 
-    // Online cover picker dialog state for a single song
-    var onlinePickerTrack by remember { mutableStateOf<Track?>(null) }
-    var onlinePickerLoading by remember { mutableStateOf(false) }
-    var onlinePickerCandidates by remember { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
+    // Online cover search + direct URL import dialog state (works for Song, Album, and Playlist!)
+    var onlineTarget by remember { mutableStateOf<CoverEditTarget?>(null) }
+    var onlineSearchText by remember { mutableStateOf("") }
+    var directImageUrlText by remember { mutableStateOf("") }
+    var onlineLoading by remember { mutableStateOf(false) }
+    var onlineCandidates by remember { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
+    var onlineError by remember { mutableStateOf<String?>(null) }
+
+    // Rename dialog state (works for Song, Album, and Playlist!)
+    var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
+
+    fun applyImageUrlToTarget(target: CoverEditTarget, imageUrl: String) {
+        scope.launch {
+            onlineLoading = true
+            onlineError = null
+            when (target) {
+                is CoverEditTarget.SongTarget -> {
+                    val saved = CoverArtFetcher.saveCustomCover(context, target.track.id, imageUrl)
+                    if (saved != null) {
+                        ArtworkRepository.notifyCoverUpdated(target.track.id, target.track.albumId)
+                        missingTrackIds = missingTrackIds - target.track.id
+                        statusBanner = "Updated cover for \"${target.track.title}\""
+                        onlineTarget = null
+                    } else {
+                        onlineError = "Could not load that image from the internet. Try another link or result."
+                    }
+                }
+                is CoverEditTarget.AlbumTarget -> {
+                    val saved = CoverArtFetcher.saveCustomAlbumCover(context, target.album.id, imageUrl)
+                    if (saved != null) {
+                        ArtworkRepository.notifyAlbumCoverUpdated(target.album.id)
+                        missingTrackIds = missingTrackIds - target.album.tracks.map { it.id }.toSet()
+                        statusBanner = "Updated album cover for \"${target.album.name}\""
+                        onlineTarget = null
+                    } else {
+                        onlineError = "Could not load that image from the internet. Try another link or result."
+                    }
+                }
+                is CoverEditTarget.PlaylistTarget -> {
+                    val saved = CoverArtFetcher.saveCustomPlaylistCover(context, target.playlist.id, imageUrl)
+                    if (saved != null) {
+                        ArtworkRepository.notifyPlaylistCoverUpdated(target.playlist.id)
+                        statusBanner = "Updated playlist cover for \"${target.playlist.name}\""
+                        onlineTarget = null
+                    } else {
+                        onlineError = "Could not load that image from the internet. Try another link or result."
+                    }
+                }
+            }
+            onlineLoading = false
+        }
+    }
+
+    fun runOnlineCoverSearch(target: CoverEditTarget, query: String) {
+        scope.launch {
+            onlineLoading = true
+            onlineError = null
+            onlineCandidates = emptyList()
+            val clean = query.trim()
+            if (clean.length < 2) {
+                onlineLoading = false
+                return@launch
+            }
+            val raw = CoverArtFetcher.searchCovers(clean, limit = 12)
+            onlineCandidates = when (target) {
+                is CoverEditTarget.SongTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                    candidates = raw,
+                    title = target.track.title,
+                    artist = target.track.artist,
+                    album = target.track.album,
+                    durationMs = target.track.durationMs
+                ).map { it.first }.take(9)
+                is CoverEditTarget.AlbumTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                    candidates = raw,
+                    title = target.album.name,
+                    artist = target.album.artist,
+                    album = target.album.name
+                ).map { it.first }.take(9)
+                is CoverEditTarget.PlaylistTarget -> raw.take(9)
+            }
+            onlineLoading = false
+        }
+    }
+
+    fun openOnlinePicker(target: CoverEditTarget) {
+        onlineTarget = target
+        val initialQuery = target.defaultSearchQuery
+        onlineSearchText = initialQuery
+        directImageUrlText = ""
+        onlineError = null
+        runOnlineCoverSearch(target, initialQuery)
+    }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        val targetSong = pendingSongForPhoto
-        val targetPlaylist = pendingPlaylistForPhoto
-        pendingSongForPhoto = null
-        pendingPlaylistForPhoto = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        val target = pendingGalleryTarget
+        pendingGalleryTarget = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
 
         scope.launch {
-            if (targetSong != null) {
-                val saved = CoverArtFetcher.saveCustomCoverFromUri(context, targetSong.id, uri)
-                if (saved != null) {
-                    ArtworkRepository.notifyCoverUpdated(targetSong.id, targetSong.albumId)
-                    missingTrackIds = missingTrackIds - targetSong.id
-                    statusBanner = "Updated cover for \"${targetSong.title}\""
-                } else {
-                    statusBanner = "Could not load that image. Please try another photo."
+            when (target) {
+                is CoverEditTarget.SongTarget -> {
+                    val saved = CoverArtFetcher.saveCustomCoverFromUri(context, target.track.id, uri)
+                    if (saved != null) {
+                        ArtworkRepository.notifyCoverUpdated(target.track.id, target.track.albumId)
+                        missingTrackIds = missingTrackIds - target.track.id
+                        statusBanner = "Updated cover for \"${target.track.title}\""
+                    } else {
+                        statusBanner = "Could not load that photo. Please try another image."
+                    }
                 }
-            } else if (targetPlaylist != null) {
-                val saved = CoverArtFetcher.saveCustomPlaylistCoverFromUri(context, targetPlaylist.id, uri)
-                if (saved != null) {
-                    ArtworkRepository.notifyPlaylistCoverUpdated(targetPlaylist.id)
-                    statusBanner = "Updated cover for playlist \"${targetPlaylist.name}\""
-                } else {
-                    statusBanner = "Could not load that image. Please try another photo."
+                is CoverEditTarget.AlbumTarget -> {
+                    val saved = CoverArtFetcher.saveCustomAlbumCoverFromUri(context, target.album.id, uri)
+                    if (saved != null) {
+                        ArtworkRepository.notifyAlbumCoverUpdated(target.album.id)
+                        missingTrackIds = missingTrackIds - target.album.tracks.map { it.id }.toSet()
+                        statusBanner = "Updated album cover for \"${target.album.name}\""
+                    } else {
+                        statusBanner = "Could not load that photo. Please try another image."
+                    }
+                }
+                is CoverEditTarget.PlaylistTarget -> {
+                    val saved = CoverArtFetcher.saveCustomPlaylistCoverFromUri(context, target.playlist.id, uri)
+                    if (saved != null) {
+                        ArtworkRepository.notifyPlaylistCoverUpdated(target.playlist.id)
+                        statusBanner = "Updated playlist cover for \"${target.playlist.name}\""
+                    } else {
+                        statusBanner = "Could not load that photo. Please try another image."
+                    }
                 }
             }
         }
@@ -157,30 +294,34 @@ internal fun ArtworkStudioSettingsPage(
             tracks.filter { track ->
                 val isRadio = track.album.equals("Live Radio", ignoreCase = true) ||
                     track.folderName.equals("Live Radio", ignoreCase = true)
-                !isRadio && !CoverArtFetcher.hasAnyLocalArtwork(context, track)
+                !isRadio && !CoverArtFetcher.hasAnyLocalArtwork(context, track) &&
+                    !CoverArtFetcher.hasCustomAlbumCover(context, track.albumId)
             }.map { it.id }.toSet()
         }
         missingTrackIds = missing
         isScanningLibrary = false
     }
 
-    val filteredSongs = remember(tracks, missingTrackIds, showOnlyMissing, songSearchQuery) {
-        val base = if (showOnlyMissing) {
-            tracks.filter { it.id in missingTrackIds }
-        } else {
-            tracks
-        }
-        val q = songSearchQuery.trim().lowercase()
-        val matched = if (q.isEmpty()) {
-            base
-        } else {
-            base.filter {
-                it.title.lowercase().contains(q) ||
-                    it.artist.lowercase().contains(q) ||
-                    it.album.lowercase().contains(q)
-            }
+    val q = searchQuery.trim().lowercase()
+    val filteredSongs = remember(tracks, missingTrackIds, showOnlyMissing, q) {
+        val base = if (showOnlyMissing) tracks.filter { it.id in missingTrackIds } else tracks
+        val matched = if (q.isEmpty()) base else base.filter {
+            it.title.lowercase().contains(q) ||
+                it.artist.lowercase().contains(q) ||
+                it.album.lowercase().contains(q)
         }
         matched.take(80)
+    }
+    val filteredAlbums = remember(albums, q) {
+        val base = albums.distinctBy { if (it.id != 0L) "id_${it.id}" else "name_${it.name.lowercase()}" }
+        val matched = if (q.isEmpty()) base else base.filter {
+            it.name.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+        matched.take(80)
+    }
+    val filteredPlaylists = remember(playlists, q) {
+        val base = playlists.distinctBy { it.id }
+        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) }
     }
 
     LazyColumn(
@@ -190,13 +331,13 @@ internal fun ArtworkStudioSettingsPage(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp)
     ) {
         item {
             SettingsPageTopBar(
                 title = "Artwork & Cover Studio",
-                subtitle = "Fix missing album art & customize song or playlist covers",
+                subtitle = "Edit covers & names for songs, albums, and playlists",
                 onBack = onBack
             )
         }
@@ -224,9 +365,7 @@ internal fun ArtworkStudioSettingsPage(
                     Spacer(Modifier.height(6.dp))
                     val progress = if (batchTotal > 0) {
                         (batchCompleted.toFloat() / batchTotal.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
+                    } else 0f
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
@@ -246,7 +385,7 @@ internal fun ArtworkStudioSettingsPage(
                     )
                 } else {
                     Text(
-                        text = "Matches downloaded songs online and saves accurate high-resolution album covers automatically.",
+                        text = "Automatically downloads accurate high-resolution album covers, or import your own from the internet or phone gallery below.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
@@ -282,7 +421,7 @@ internal fun ArtworkStudioSettingsPage(
                                 statusBanner = when {
                                     result.missingFound == 0 -> "All songs already have album art."
                                     result.updated > 0 -> "Downloaded accurate artwork for ${result.updated} of ${result.missingFound} songs."
-                                    else -> "No online matches found for the remaining ${result.missingFound} songs. You can pick photos below."
+                                    else -> "No online matches found for the remaining ${result.missingFound} songs. You can import from internet or gallery below."
                                 }
                             }
                         },
@@ -312,144 +451,65 @@ internal fun ArtworkStudioSettingsPage(
             }
         }
 
-        // Section 2: Dedicated Playlist Covers Section
+        // Section 2: Segmented Switcher (Songs | Albums | Playlists) + Search
         item {
-            SettingsGroupCard("Playlist Covers", accentColor) {
-                if (playlists.isEmpty()) {
-                    Text(
-                        text = "Create a playlist in Library first, then set any custom cover photo here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                } else {
-                    Text(
-                        text = "Choose a custom cover photo for any playlist, or reset back to the automatic 4-track mosaic.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    playlists.distinctBy { it.id }.forEach { playlist ->
-                        val plTracks = remember(playlist.trackIds, tracksById) {
-                            playlist.trackIds.mapNotNull { tracksById[it] }
-                        }
-                        val hasCustom = remember(playlist.id, coverVersion) {
-                            CoverArtFetcher.hasCustomPlaylistCover(context, playlist.id)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PlaylistCoverArt(
-                                tracks = plTracks,
-                                size = 48.dp,
-                                cornerRadius = 12.dp,
-                                titleSeed = playlist.name,
-                                playlistId = playlist.id
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = playlist.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = LiquidColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (hasCustom) {
-                                        "Custom cover · ${playlist.trackIds.size} songs"
-                                    } else {
-                                        "Auto mosaic · ${playlist.trackIds.size} songs"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hasCustom) accentColor else LiquidColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (hasCustom) {
-                                IconButton(
-                                    onClick = {
-                                        CoverArtFetcher.clearCustomPlaylistCover(context, playlist.id)
-                                        ArtworkRepository.notifyPlaylistCoverUpdated(playlist.id)
-                                        statusBanner = "Reset cover for \"${playlist.name}\""
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Reset playlist cover",
-                                        tint = LiquidColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.14f))
-                                    .border(0.75.dp, accentColor.copy(alpha = 0.35f), CircleShape)
-                                    .clickable {
-                                        pendingSongForPhoto = null
-                                        pendingPlaylistForPhoto = playlist
-                                        imagePickerLauncher.launch("image/*")
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoLibrary,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = if (hasCustom) "Change" else "Add Photo",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = accentColor
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section 3: Dedicated Song Covers Section
-        item {
-            SettingsGroupCard("Song Covers", accentColor) {
+            SettingsGroupCard("Edit Covers & Names", accentColor) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CoverFilterChip(
-                        label = "Missing Art (${missingTrackIds.size})",
-                        selected = showOnlyMissing,
-                        accentColor = accentColor,
-                        modifier = Modifier.weight(1f),
-                        onClick = { showOnlyMissing = true }
-                    )
-                    CoverFilterChip(
-                        label = "All Songs (${tracks.size})",
-                        selected = !showOnlyMissing,
-                        accentColor = accentColor,
-                        modifier = Modifier.weight(1f),
-                        onClick = { showOnlyMissing = false }
-                    )
+                    ArtworkStudioTab.entries.forEach { tab ->
+                        val count = when (tab) {
+                            ArtworkStudioTab.SONGS -> tracks.size
+                            ArtworkStudioTab.ALBUMS -> albums.size
+                            ArtworkStudioTab.PLAYLISTS -> playlists.size
+                        }
+                        CoverFilterChip(
+                            label = "${tab.label} ($count)",
+                            selected = activeTab == tab,
+                            accentColor = accentColor,
+                            modifier = Modifier.weight(1f),
+                            onClick = { activeTab = tab }
+                        )
+                    }
                 }
+
+                if (activeTab == ArtworkStudioTab.SONGS) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CoverFilterChip(
+                            label = "Missing Art (${missingTrackIds.size})",
+                            selected = showOnlyMissing,
+                            accentColor = accentColor,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showOnlyMissing = true }
+                        )
+                        CoverFilterChip(
+                            label = "All Songs (${tracks.size})",
+                            selected = !showOnlyMissing,
+                            accentColor = accentColor,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showOnlyMissing = false }
+                        )
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = songSearchQuery,
-                    onValueChange = { songSearchQuery = it },
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Search song, artist, or album",
+                            text = when (activeTab) {
+                                ArtworkStudioTab.SONGS -> "Search song, artist, or album"
+                                ArtworkStudioTab.ALBUMS -> "Search album or artist"
+                                ArtworkStudioTab.PLAYLISTS -> "Search playlists"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = LiquidColors.TextSecondary
                         )
@@ -463,8 +523,8 @@ internal fun ArtworkStudioSettingsPage(
                         )
                     },
                     trailingIcon = {
-                        if (songSearchQuery.isNotEmpty()) {
-                            IconButton(onClick = { songSearchQuery = "" }) {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Clear search",
@@ -482,113 +542,154 @@ internal fun ArtworkStudioSettingsPage(
                         unfocusedTextColor = LiquidColors.TextPrimary
                     )
                 )
-
-                if (filteredSongs.isEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = if (showOnlyMissing && songSearchQuery.isBlank()) {
-                            "Every song in your library has album art. Switch to \"All Songs\" to customize any track."
-                        } else {
-                            "No songs match that filter."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                }
             }
         }
 
-        items(filteredSongs, key = { it.id }) { track ->
-            val hasCustom = remember(track.id, coverVersion) {
-                CoverArtFetcher.hasCustomCover(context, track.id)
+        // Section 3: Tab-specific list (each row has Rename + Import from Internet + Pick from Gallery + Reset)
+        when (activeTab) {
+            ArtworkStudioTab.SONGS -> {
+                if (filteredSongs.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (showOnlyMissing && q.isBlank()) {
+                                "Every song in your library has album art. Switch to \"All Songs\" to customize any song's cover or name."
+                            } else {
+                                "No songs match that filter."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                } else {
+                    items(filteredSongs, key = { "song_${it.id}" }) { track ->
+                        val hasCustom = remember(track.id, coverVersion) {
+                            CoverArtFetcher.hasCustomCover(context, track.id)
+                        }
+                        StudioMediaItemRow(
+                            title = track.title,
+                            subtitle = if (hasCustom) "${track.artist} · Custom cover" else "${track.artist} · ${track.album}",
+                            isCustom = hasCustom,
+                            accentColor = accentColor,
+                            leadingArt = {
+                                TrackArtwork(track = track, size = 48.dp, cornerRadius = 11.dp)
+                            },
+                            onRename = { renameTarget = RenameTarget.SongRename(track) },
+                            onImportInternet = { openOnlinePicker(CoverEditTarget.SongTarget(track)) },
+                            onPickGallery = {
+                                pendingGalleryTarget = CoverEditTarget.SongTarget(track)
+                                imagePickerLauncher.launch("image/*")
+                            },
+                            onReset = if (hasCustom) {
+                                {
+                                    CoverArtFetcher.clearCustomCover(context, track.id)
+                                    ArtworkRepository.notifyCoverUpdated(track.id, track.albumId)
+                                    statusBanner = "Reset cover for \"${track.title}\""
+                                }
+                            } else null
+                        )
+                    }
+                }
             }
-            CalmSurfaceCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrackArtwork(
-                        track = track,
-                        size = 46.dp,
-                        cornerRadius = 11.dp
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+
+            ArtworkStudioTab.ALBUMS -> {
+                if (filteredAlbums.isEmpty()) {
+                    item {
                         Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LiquidColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (hasCustom) "${track.artist} · Custom cover" else track.artist,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (hasCustom) accentColor else LiquidColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "No albums found.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
-                    if (hasCustom) {
-                        IconButton(
-                            onClick = {
-                                CoverArtFetcher.clearCustomCover(context, track.id)
-                                ArtworkRepository.notifyCoverUpdated(track.id, track.albumId)
-                                statusBanner = "Reset cover for \"${track.title}\""
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Reset song cover",
-                                tint = LiquidColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                } else {
+                    items(filteredAlbums, key = { "album_${it.id}_${it.name}" }) { album ->
+                        val hasCustom = remember(album.id, coverVersion) {
+                            CoverArtFetcher.hasCustomAlbumCover(context, album.id)
                         }
-                    }
-                    IconButton(
-                        onClick = {
-                            onlinePickerTrack = track
-                            onlinePickerLoading = true
-                            onlinePickerCandidates = emptyList()
-                            scope.launch {
-                                val query = CoverArtFetcher.buildCleanSearchQuery(track.title, track.artist)
-                                val raw = CoverArtFetcher.searchCovers(query, limit = 10)
-                                val ranked = CoverArtFetcher.rankCandidatesForTrack(
-                                    candidates = raw,
-                                    title = track.title,
-                                    artist = track.artist,
-                                    album = track.album,
-                                    durationMs = track.durationMs
+                        StudioMediaItemRow(
+                            title = album.name,
+                            subtitle = if (hasCustom) {
+                                "${album.artist} · ${album.tracks.size} songs · Custom cover"
+                            } else {
+                                "${album.artist} · ${album.tracks.size} songs"
+                            },
+                            isCustom = hasCustom,
+                            accentColor = accentColor,
+                            leadingArt = {
+                                TrackArtwork(
+                                    track = album.tracks.firstOrNull(),
+                                    size = 48.dp,
+                                    cornerRadius = 11.dp
                                 )
-                                onlinePickerCandidates = ranked.map { it.first }.take(6)
-                                onlinePickerLoading = false
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Find cover online",
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
+                            },
+                            onRename = { renameTarget = RenameTarget.AlbumRename(album) },
+                            onImportInternet = { openOnlinePicker(CoverEditTarget.AlbumTarget(album)) },
+                            onPickGallery = {
+                                pendingGalleryTarget = CoverEditTarget.AlbumTarget(album)
+                                imagePickerLauncher.launch("image/*")
+                            },
+                            onReset = if (hasCustom) {
+                                {
+                                    CoverArtFetcher.clearCustomAlbumCover(context, album.id)
+                                    ArtworkRepository.notifyAlbumCoverUpdated(album.id)
+                                    statusBanner = "Reset album cover for \"${album.name}\""
+                                }
+                            } else null
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            pendingPlaylistForPhoto = null
-                            pendingSongForPhoto = track
-                            imagePickerLauncher.launch("image/*")
+                }
+            }
+
+            ArtworkStudioTab.PLAYLISTS -> {
+                if (filteredPlaylists.isEmpty()) {
+                    item {
+                        Text(
+                            text = "Create a playlist in Library first, then change its cover photo or name here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LiquidColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                } else {
+                    items(filteredPlaylists, key = { "playlist_${it.id}" }) { playlist ->
+                        val plTracks = remember(playlist.trackIds, tracksById) {
+                            playlist.trackIds.mapNotNull { tracksById[it] }
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = "Pick photo from gallery",
-                            tint = LiquidColors.TextPrimary,
-                            modifier = Modifier.size(20.dp)
+                        val hasCustom = remember(playlist.id, coverVersion) {
+                            CoverArtFetcher.hasCustomPlaylistCover(context, playlist.id)
+                        }
+                        StudioMediaItemRow(
+                            title = playlist.name,
+                            subtitle = if (hasCustom) {
+                                "Custom cover · ${playlist.trackIds.size} songs"
+                            } else {
+                                "Auto mosaic · ${playlist.trackIds.size} songs"
+                            },
+                            isCustom = hasCustom,
+                            accentColor = accentColor,
+                            leadingArt = {
+                                PlaylistCoverArt(
+                                    tracks = plTracks,
+                                    size = 48.dp,
+                                    cornerRadius = 11.dp,
+                                    titleSeed = playlist.name,
+                                    playlistId = playlist.id
+                                )
+                            },
+                            onRename = { renameTarget = RenameTarget.PlaylistRename(playlist) },
+                            onImportInternet = { openOnlinePicker(CoverEditTarget.PlaylistTarget(playlist)) },
+                            onPickGallery = {
+                                pendingGalleryTarget = CoverEditTarget.PlaylistTarget(playlist)
+                                imagePickerLauncher.launch("image/*")
+                            },
+                            onReset = if (hasCustom) {
+                                {
+                                    CoverArtFetcher.clearCustomPlaylistCover(context, playlist.id)
+                                    ArtworkRepository.notifyPlaylistCoverUpdated(playlist.id)
+                                    statusBanner = "Reset cover for \"${playlist.name}\""
+                                }
+                            } else null
                         )
                     }
                 }
@@ -596,15 +697,15 @@ internal fun ArtworkStudioSettingsPage(
         }
     }
 
-    // Online Cover Picker Dialog for choosing the exact album cover for a song
-    val pickerTrack = onlinePickerTrack
-    if (pickerTrack != null) {
+    // Unified "Import Cover from Internet" Dialog (Online Search + Direct Image Link + Gallery Switch)
+    val activeOnlineTarget = onlineTarget
+    if (activeOnlineTarget != null) {
         AlertDialog(
-            onDismissRequest = { onlinePickerTrack = null },
+            onDismissRequest = { onlineTarget = null },
             containerColor = LiquidColors.SurfaceElevated,
             title = {
                 Text(
-                    text = "Select Album Art",
+                    text = "Import Cover from Internet",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = LiquidColors.TextPrimary
                 )
@@ -612,33 +713,109 @@ internal fun ArtworkStudioSettingsPage(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${pickerTrack.title} · ${pickerTrack.artist}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = activeOnlineTarget.displayTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = LiquidColors.TextSecondary,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    // Editable internet search query
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = onlineSearchText,
+                            onValueChange = { onlineSearchText = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text("Search album or song", style = MaterialTheme.typography.bodySmall) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accentColor,
+                                unfocusedBorderColor = LiquidColors.GlassBorder,
+                                focusedTextColor = LiquidColors.TextPrimary,
+                                unfocusedTextColor = LiquidColors.TextPrimary
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .clickable { runOnlineCoverSearch(activeOnlineTarget, onlineSearchText) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = "Search", tint = accentColor, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    // Direct Internet Image Link import
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = directImageUrlText,
+                            onValueChange = { directImageUrlText = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text("Or paste image link (https://...)", style = MaterialTheme.typography.bodySmall) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accentColor,
+                                unfocusedBorderColor = LiquidColors.GlassBorder,
+                                focusedTextColor = LiquidColors.TextPrimary,
+                                unfocusedTextColor = LiquidColors.TextPrimary
+                            )
+                        )
+                        TextButton(
+                            enabled = directImageUrlText.trim().isNotEmpty() && !onlineLoading,
+                            onClick = {
+                                val raw = directImageUrlText.trim()
+                                if (InputSanitizer.isSafePublicHttpsUrl(raw)) {
+                                    applyImageUrlToTarget(activeOnlineTarget, raw)
+                                } else {
+                                    onlineError = "Please paste a valid public https:// image link."
+                                }
+                            }
+                        ) {
+                            Text("Use Link", color = accentColor, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (!onlineError.isNullOrBlank()) {
+                        Text(
+                            text = onlineError.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFEF4444)
+                        )
+                    }
+
                     when {
-                        onlinePickerLoading -> {
+                        onlineLoading -> {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(120.dp),
+                                    .height(110.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(color = accentColor, modifier = Modifier.size(28.dp))
                             }
                         }
-                        onlinePickerCandidates.isEmpty() -> {
+                        onlineCandidates.isEmpty() -> {
                             Text(
-                                text = "No online album art matches found. You can pick a photo from your device instead.",
+                                text = "No online covers found for that search. Try a different search term, paste an image link, or pick from Gallery.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LiquidColors.TextSecondary
                             )
                         }
                         else -> {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                onlinePickerCandidates.chunked(3).forEach { rowItems ->
+                                onlineCandidates.take(6).chunked(3).forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -647,24 +824,7 @@ internal fun ArtworkStudioSettingsPage(
                                             OnlineCoverPreviewTile(
                                                 candidate = candidate,
                                                 modifier = Modifier.weight(1f),
-                                                onSelect = {
-                                                    scope.launch {
-                                                        val saved = CoverArtFetcher.saveCustomCover(
-                                                            context = context,
-                                                            trackId = pickerTrack.id,
-                                                            imageUrl = candidate.artworkUrl
-                                                        )
-                                                        if (saved != null) {
-                                                            ArtworkRepository.notifyCoverUpdated(
-                                                                pickerTrack.id,
-                                                                pickerTrack.albumId
-                                                            )
-                                                            missingTrackIds = missingTrackIds - pickerTrack.id
-                                                            statusBanner = "Applied album art to \"${pickerTrack.title}\""
-                                                        }
-                                                        onlinePickerTrack = null
-                                                    }
-                                                }
+                                                onSelect = { applyImageUrlToTarget(activeOnlineTarget, candidate.artworkUrl) }
                                             )
                                         }
                                         repeat(3 - rowItems.size) {
@@ -680,21 +840,248 @@ internal fun ArtworkStudioSettingsPage(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val target = pickerTrack
-                        onlinePickerTrack = null
-                        pendingPlaylistForPhoto = null
-                        pendingSongForPhoto = target
+                        val target = activeOnlineTarget
+                        onlineTarget = null
+                        pendingGalleryTarget = target
                         imagePickerLauncher.launch("image/*")
                     }
                 ) {
-                    Text("Pick Photo", color = accentColor)
+                    Text("Pick from Gallery", color = accentColor)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { onlinePickerTrack = null }) {
+                TextButton(onClick = { onlineTarget = null }) {
                     Text("Close", color = LiquidColors.TextSecondary)
                 }
             }
+        )
+    }
+
+    // Unified Rename Dialog for Song, Album, or Playlist
+    val activeRename = renameTarget
+    if (activeRename != null) {
+        var titleInput by remember(activeRename) {
+            mutableStateOf(
+                when (activeRename) {
+                    is RenameTarget.SongRename -> activeRename.track.title
+                    is RenameTarget.AlbumRename -> activeRename.album.name
+                    is RenameTarget.PlaylistRename -> activeRename.playlist.name
+                }
+            )
+        }
+        var artistInput by remember(activeRename) {
+            mutableStateOf(if (activeRename is RenameTarget.SongRename) activeRename.track.artist else "")
+        }
+        var albumInput by remember(activeRename) {
+            mutableStateOf(if (activeRename is RenameTarget.SongRename) activeRename.track.album else "")
+        }
+
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = LiquidColors.SurfaceElevated,
+            title = {
+                Text(
+                    text = when (activeRename) {
+                        is RenameTarget.SongRename -> "Edit Song Details"
+                        is RenameTarget.AlbumRename -> "Rename Album"
+                        is RenameTarget.PlaylistRename -> "Rename Playlist"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it },
+                        singleLine = true,
+                        label = {
+                            Text(
+                                when (activeRename) {
+                                    is RenameTarget.SongRename -> "Song name"
+                                    is RenameTarget.AlbumRename -> "Album name"
+                                    is RenameTarget.PlaylistRename -> "Playlist name"
+                                }
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (activeRename is RenameTarget.SongRename) {
+                        OutlinedTextField(
+                            value = artistInput,
+                            onValueChange = { artistInput = it },
+                            singleLine = true,
+                            label = { Text("Artist") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = albumInput,
+                            onValueChange = { albumInput = it },
+                            singleLine = true,
+                            label = { Text("Album") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = titleInput.trim().isNotEmpty(),
+                    onClick = {
+                        val cleanTitle = titleInput.trim()
+                        when (activeRename) {
+                            is RenameTarget.SongRename -> {
+                                onUpdateTrackMetadata(
+                                    activeRename.track.id,
+                                    cleanTitle,
+                                    artistInput.trim().ifBlank { activeRename.track.artist },
+                                    albumInput.trim().ifBlank { activeRename.track.album },
+                                    activeRename.track.year
+                                )
+                                statusBanner = "Renamed song to \"$cleanTitle\""
+                            }
+                            is RenameTarget.AlbumRename -> {
+                                onRenameAlbum(activeRename.album.id, activeRename.album.name, cleanTitle)
+                                statusBanner = "Renamed album to \"$cleanTitle\""
+                            }
+                            is RenameTarget.PlaylistRename -> {
+                                onRenamePlaylist(activeRename.playlist.id, cleanTitle)
+                                statusBanner = "Renamed playlist to \"$cleanTitle\""
+                            }
+                        }
+                        renameTarget = null
+                    }
+                ) {
+                    Text("Save", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel", color = LiquidColors.TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StudioMediaItemRow(
+    title: String,
+    subtitle: String,
+    isCustom: Boolean,
+    accentColor: Color,
+    leadingArt: @Composable () -> Unit,
+    onRename: () -> Unit,
+    onImportInternet: () -> Unit,
+    onPickGallery: () -> Unit,
+    onReset: (() -> Unit)?
+) {
+    CalmSurfaceCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leadingArt()
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCustom) accentColor else LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (onReset != null) {
+                    IconButton(onClick = onReset) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reset cover",
+                            tint = LiquidColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Clean 3-action strip: Rename | Internet | Gallery
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioActionChip(
+                    icon = Icons.Rounded.Edit,
+                    label = "Rename",
+                    tint = LiquidColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onRename
+                )
+                StudioActionChip(
+                    icon = Icons.Rounded.Language,
+                    label = "Internet",
+                    tint = accentColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onImportInternet
+                )
+                StudioActionChip(
+                    icon = Icons.Rounded.PhotoLibrary,
+                    label = "Gallery",
+                    tint = accentColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onPickGallery
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.10f))
+            .border(0.75.dp, tint.copy(alpha = 0.28f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

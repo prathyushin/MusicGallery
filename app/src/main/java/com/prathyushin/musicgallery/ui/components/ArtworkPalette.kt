@@ -57,6 +57,15 @@ object ArtworkRepository {
         }
     }
 
+    fun notifyAlbumCoverUpdated(albumId: Long) {
+        if (albumId != 0L) {
+            bitmapCache.remove(albumId)
+            paletteCache.remove(albumId)
+            trackBitmapCache.evictAll()
+            _coverUpdateVersion.value = _coverUpdateVersion.value + 1
+        }
+    }
+
     fun notifyAllCoversUpdated() {
         trackBitmapCache.evictAll()
         bitmapCache.evictAll()
@@ -74,6 +83,18 @@ object ArtworkRepository {
         if (customCover != null) {
             trackBitmapCache.put(track.id, customCover)
             return customCover
+        }
+
+        // 1b. User-chosen custom album cover applies to all tracks in this album
+        if (track.albumId != 0L) {
+            val customAlbumCover = withContext(Dispatchers.IO) {
+                CoverArtFetcher.loadSavedAlbumCover(context, track.albumId)
+            }
+            if (customAlbumCover != null) {
+                bitmapCache.put(track.albumId, customAlbumCover)
+                trackBitmapCache.put(track.id, customAlbumCover)
+                return customAlbumCover
+            }
         }
 
         if (track.albumId != 0L) {

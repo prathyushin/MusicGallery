@@ -358,6 +358,11 @@ object CoverArtFetcher {
         return File(dir, "playlist_$playlistId.jpg")
     }
 
+    fun albumCoverFile(context: Context, albumId: Long): File {
+        val dir = File(context.filesDir, "custom_covers").apply { if (!exists()) mkdirs() }
+        return File(dir, "album_$albumId.jpg")
+    }
+
     fun hasCustomCover(context: Context, trackId: Long): Boolean {
         val f = customCoverFile(context, trackId)
         return f.exists() && f.length() > 0L
@@ -365,6 +370,12 @@ object CoverArtFetcher {
 
     fun hasCustomPlaylistCover(context: Context, playlistId: Long): Boolean {
         val f = playlistCoverFile(context, playlistId)
+        return f.exists() && f.length() > 0L
+    }
+
+    fun hasCustomAlbumCover(context: Context, albumId: Long): Boolean {
+        if (albumId == 0L) return false
+        val f = albumCoverFile(context, albumId)
         return f.exists() && f.length() > 0L
     }
 
@@ -382,6 +393,15 @@ object CoverArtFetcher {
 
     fun loadSavedPlaylistCover(context: Context, playlistId: Long): Bitmap? {
         val custom = playlistCoverFile(context, playlistId)
+        if (custom.exists() && custom.length() > 0L) {
+            return runCatching { BitmapFactory.decodeFile(custom.absolutePath) }.getOrNull()
+        }
+        return null
+    }
+
+    fun loadSavedAlbumCover(context: Context, albumId: Long): Bitmap? {
+        if (albumId == 0L) return null
+        val custom = albumCoverFile(context, albumId)
         if (custom.exists() && custom.length() > 0L) {
             return runCatching { BitmapFactory.decodeFile(custom.absolutePath) }.getOrNull()
         }
@@ -429,8 +449,52 @@ object CoverArtFetcher {
             bmp
         }
 
+    suspend fun saveCustomPlaylistCover(context: Context, playlistId: Long, imageUrl: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val bmp = downloadBitmap(imageUrl) ?: return@withContext null
+            val target = playlistCoverFile(context, playlistId)
+            runCatching {
+                FileOutputStream(target).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+            }
+            bmp
+        }
+
     fun clearCustomPlaylistCover(context: Context, playlistId: Long): Boolean {
         val target = playlistCoverFile(context, playlistId)
+        return if (target.exists()) target.delete() else false
+    }
+
+    suspend fun saveCustomAlbumCover(context: Context, albumId: Long, imageUrl: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            if (albumId == 0L) return@withContext null
+            val bmp = downloadBitmap(imageUrl) ?: return@withContext null
+            val target = albumCoverFile(context, albumId)
+            runCatching {
+                FileOutputStream(target).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+            }
+            bmp
+        }
+
+    suspend fun saveCustomAlbumCoverFromUri(context: Context, albumId: Long, uri: Uri): Bitmap? =
+        withContext(Dispatchers.IO) {
+            if (albumId == 0L) return@withContext null
+            val bmp = decodeScaledBitmapFromUri(context, uri, MAX_CUSTOM_COVER_PX) ?: return@withContext null
+            val target = albumCoverFile(context, albumId)
+            runCatching {
+                FileOutputStream(target).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+            }
+            bmp
+        }
+
+    fun clearCustomAlbumCover(context: Context, albumId: Long): Boolean {
+        if (albumId == 0L) return false
+        val target = albumCoverFile(context, albumId)
         return if (target.exists()) target.delete() else false
     }
 

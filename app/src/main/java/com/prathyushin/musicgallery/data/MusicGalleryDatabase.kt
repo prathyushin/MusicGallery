@@ -361,6 +361,13 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         db.delete("playlists", "id = ?", arrayOf(playlistId.toString()))
     }
 
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val cv = ContentValues().apply { put("name", clean) }
+        writableDatabase.update("playlists", cv, "id = ?", arrayOf(playlistId.toString()))
+    }
+
     fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
         val db = writableDatabase
         val nextPos = db.rawQuery(

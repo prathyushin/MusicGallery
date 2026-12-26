@@ -136,6 +136,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import com.prathyushin.musicgallery.data.GlassShaderPreset
 import com.prathyushin.musicgallery.data.UiDesignStyle
+import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.data.FeedbackCategory
@@ -185,6 +186,7 @@ fun SettingsScreen(
     audioEffects: AudioEffectsState,
     trackCount: Int,
     tracks: List<Track> = emptyList(),
+    albums: List<AlbumGroup> = emptyList(),
     playlists: List<Playlist> = emptyList(),
     indexedTrackCount: Int,
     albumCount: Int,
@@ -233,6 +235,9 @@ fun SettingsScreen(
     onUpdateAlgorithmConfig: (AlgorithmConfig) -> Unit,
     onRebuildSmartMixes: () -> Unit,
     onRescanLibrary: () -> Unit,
+    onUpdateTrackMetadata: (Long, String, String, String, Int) -> Unit = { _, _, _, _, _ -> },
+    onRenameAlbum: (Long, String, String) -> Unit = { _, _, _ -> },
+    onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -318,8 +323,12 @@ fun SettingsScreen(
 
             SettingsPage.ARTWORK_STUDIO -> ArtworkStudioSettingsPage(
                 tracks = tracks,
+                albums = albums,
                 playlists = playlists,
                 accentColor = accentColor,
+                onUpdateTrackMetadata = onUpdateTrackMetadata,
+                onRenameAlbum = onRenameAlbum,
+                onRenamePlaylist = onRenamePlaylist,
                 onBack = { activePage = SettingsPage.HOME }
             )
 

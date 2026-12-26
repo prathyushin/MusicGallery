@@ -2174,6 +2174,7 @@ fun MusicGalleryApp(
                     audioEffects = audioEffects,
                     trackCount = tracks.size,
                     tracks = tracks,
+                    albums = albums,
                     playlists = playlists,
                     indexedTrackCount = indexedTrackCount,
                     albumCount = albums.size,
@@ -2276,6 +2277,9 @@ fun MusicGalleryApp(
                         libraryViewModel.refreshWeatherMix(activeSeason)
                     },
                     onRescanLibrary = { libraryViewModel.scanLibrary() },
+                    onUpdateTrackMetadata = libraryViewModel::updateTrackMetadata,
+                    onRenameAlbum = libraryViewModel::renameAlbum,
+                    onRenamePlaylist = libraryViewModel::renamePlaylist,
                     onExportBackup = {
                         backupExportLauncher.launch("music_gallery_backup_${System.currentTimeMillis()}.json")
                     },

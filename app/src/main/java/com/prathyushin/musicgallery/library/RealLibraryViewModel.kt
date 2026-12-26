@@ -218,6 +218,34 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.renamePlaylist(playlistId, clean)
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
+    fun renameAlbum(albumId: Long, oldAlbumName: String, newAlbumName: String) {
+        val clean = newAlbumName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = _tracks.value.map { t ->
+                val matches = (albumId != 0L && t.albumId == albumId) ||
+                    (albumId == 0L && t.album.equals(oldAlbumName, ignoreCase = true))
+                if (matches) {
+                    db.saveTrackOverride(t.id, t.title, t.artist, clean, t.year)
+                    t.copy(album = clean)
+                } else t
+            }
+            _tracks.value = updated
+            runCatching { indicSearchDb.indexTracks(updated) }
+            buildGroups(updated)
+            refreshUserData(updated)
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             db.addTrackToPlaylist(playlistId, trackId)
