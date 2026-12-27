@@ -1,0 +1,109 @@
+package com.prathyushin.musicgallery.webshield
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WebShieldSandboxTest {
+
+    @Test
+    fun networkShieldBlocksAdNetworksSubdomainsAndThirdPartyTrackers() {
+        val engine = AdBlockFilterEngine()
+
+        // Domain anchor & subdomain blocking
+        assertTrue(engine.evaluate("https://googleads.g.doubleclick.net/pagead/ads", "https://news.example.com").blocked)
+        assertTrue(engine.evaluate("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "https://news.example.com").blocked)
+        assertTrue(engine.evaluate("https://cdn.taboola.com/libtrc/impl.js", "https://news.example.com").blocked)
+
+        // Third-party tracker blocked on third-party site
+        assertTrue(engine.evaluate("https://www.google-analytics.com/g/collect", "https://blog.example.org").blocked)
+
+        // Legitimate first-party assets stay allowed
+        assertFalse(engine.evaluate("https://news.example.com/assets/app.js", "https://news.example.com").blocked)
+        assertFalse(engine.evaluate("https://cdn.example.com/images/hero.webp", "https://news.example.com").blocked)
+    }
+
+    @Test
+    fun exceptionRulesAndHostPauseOverrideBlocking() {
+        val engine = AdBlockFilterEngine(
+            listOf(
+                "||ads.example.net^",
+                "@@||safe.ads.example.net^"
+            )
+        )
+        assertTrue(engine.evaluate("https://banner.ads.example.net/1.js", "https://site.org").blocked)
+        assertFalse(engine.evaluate("https://safe.ads.example.net/ok.js", "https://site.org").blocked)
+
+        engine.setShieldPausedForHost("site.org", true)
+        assertFalse(engine.evaluate("https://banner.ads.example.net/1.js", "https://site.org").blocked)
+    }
+
+    @Test
+    fun trackingQueryParametersAreStrippedCleanly() {
+        val engine = AdBlockFilterEngine()
+        val dirty = "https://example.com/article?id=42&utm_source=twitter&utm_medium=social&fbclid=abc123&page=2#top"
+        assertEquals("https://example.com/article?id=42&page=2#top", engine.stripTrackingParams(dirty))
+    }
+
+    @Test
+    fun navigationShieldBlocksUnsafeSchemesAndAdRedirects() {
+        val engine = AdBlockFilterEngine()
+
+        assertTrue(
+            NavigationShield.evaluateNavigation("javascript:alert(1)", "https://example.com", engine, true)
+                is NavigationShield.NavAction.Block
+        )
+        assertTrue(
+            NavigationShield.evaluateNavigation("file:///etc/passwd", "https://example.com", engine, true)
+                is NavigationShield.NavAction.Block
+        )
+        assertTrue(
+            NavigationShield.evaluateNavigation("https://popads.net/go?id=9", "https://example.com", engine, true)
+                is NavigationShield.NavAction.Block
+        )
+
+        val allowed = NavigationShield.evaluateNavigation(
+            "https://example.com/music?track=7&utm_campaign=promo",
+            "https://example.com",
+            engine,
+            true
+        )
+        assertTrue(allowed is NavigationShield.NavAction.Allow)
+        assertEquals("https://example.com/music?track=7", (allowed as NavigationShield.NavAction.Allow).cleanUrl)
+    }
+
+    @Test
+    fun cosmeticScriptIncludesGenericAndSiteSpecificRules() {
+        CosmeticAndScriptletShield.registerSiteSelectors("demo.example.com", listOf(".promo-popup", "#sticky-ad"))
+        val script = CosmeticAndScriptletShield.buildInjectionScript("demo.example.com")
+        assertTrue(script.contains("ins.adsbygoogle"))
+        assertTrue(script.contains(".promo-popup"))
+        assertTrue(script.contains("#sticky-ad"))
+        assertTrue(script.contains("MutationObserver"))
+    }
+
+    @Test
+    fun sandboxedSiteStoreValidatesAndPersistsConnectedSites() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val store = SandboxedSiteStore(ctx)
+
+        val ok = store.addSite("My Site", "example.com")
+        assertTrue(ok.isSuccess)
+        val sites = store.loadSites()
+        assertEquals(1, sites.size)
+        assertEquals("https://example.com", sites.first().url)
+
+        val bad = store.addSite("Local Attack", "http://127.0.0.1/admin")
+        assertTrue(bad.isFailure)
+
+        store.removeSite(sites.first().id)
+        assertTrue(store.loadSites().isEmpty())
+    }
+}
