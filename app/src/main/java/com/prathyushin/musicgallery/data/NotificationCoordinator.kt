@@ -18,11 +18,31 @@ enum class PlaybackActivityState {
  */
 object ActivePlaybackSignal {
     private val playing = AtomicBoolean(false)
+    private val transitioning = AtomicBoolean(false)
+    private val backendPlayingStates = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val lastUpdatedAtMs = AtomicLong(0L)
     private const val STALE_PLAYING_SIGNAL_MS = 4L * 3600L * 1000L
 
     fun update(isPlaying: Boolean, nowMs: Long = System.currentTimeMillis()) {
-        playing.set(isPlaying)
+        updateForBackend("media3", isPlaying, nowMs)
+    }
+
+    fun updateForBackend(
+        backendId: String,
+        isPlaying: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val key = backendId.trim().lowercase().ifBlank { "media3" }
+        backendPlayingStates[key] = isPlaying
+        val anyPlaying = backendPlayingStates.values.any { it } || transitioning.get()
+        playing.set(anyPlaying)
+        lastUpdatedAtMs.set(nowMs)
+    }
+
+    fun setTransitioning(inTransition: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        transitioning.set(inTransition)
+        val anyPlaying = backendPlayingStates.values.any { it } || inTransition
+        playing.set(anyPlaying)
         lastUpdatedAtMs.set(nowMs)
     }
 
@@ -30,6 +50,8 @@ object ActivePlaybackSignal {
     fun lastUpdatedAtMs(): Long = lastUpdatedAtMs.get()
 
     internal fun resetForTesting() {
+        backendPlayingStates.clear()
+        transitioning.set(false)
         playing.set(false)
         lastUpdatedAtMs.set(0L)
     }

@@ -11,7 +11,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.tanh
 
-enum class Source { LOCAL, LISTENBRAINZ, CC }
+enum class Source { LOCAL, LISTENBRAINZ, CC, YOUTUBE_CLIENT }
 enum class Weather { CLEAR, RAIN, HOT, COLD }
 enum class Mood(val energy: Float) { CALM(0.2f), FOCUS(0.45f), UPBEAT(0.7f), WORKOUT(0.9f) }
 
@@ -48,11 +48,17 @@ fun Track.toRecoCandidate(
     val mappedSource = when (val src = source) {
         is TrackSource.OpenCatalog -> when (src.providerId.uppercase()) {
             "LISTENBRAINZ" -> Source.LISTENBRAINZ
+            "YT_CLIENT", "YOUTUBE_CLIENT", "YOUTUBE_MUSIC" -> Source.YOUTUBE_CLIENT
             else -> Source.CC
         }
         is TrackSource.PluginStream -> Source.CC
         is TrackSource.SelfHosted -> Source.LOCAL
-        is TrackSource.LocalFile, is TrackSource.PodcastEpisodeSource, null -> Source.LOCAL
+        is TrackSource.LocalFile, is TrackSource.PodcastEpisodeSource, null -> {
+            if (contentUri?.startsWith("yt-sandbox://", ignoreCase = true) == true ||
+                stableTrackKey.startsWith("youtube_music:", ignoreCase = true) ||
+                stableTrackKey.startsWith("yt:", ignoreCase = true)
+            ) Source.YOUTUBE_CLIENT else Source.LOCAL
+        }
     }
     val mappedCatalogId = when (val src = source) {
         is TrackSource.OpenCatalog -> src.providerId.lowercase()
@@ -154,6 +160,7 @@ class Scorer(private val now: () -> Long = System::currentTimeMillis) {
             Source.LOCAL -> 1.0
             Source.LISTENBRAINZ -> 0.9
             Source.CC -> 0.8
+            Source.YOUTUBE_CLIENT -> 0.85
         }
         // Cold start: personal terms fade in with history; context + explore carry the rest.
         return (alpha * personal + (0.20 + 0.5 * (1.0 - alpha)) * contextFit(c, ctx) +
@@ -182,6 +189,7 @@ class Scorer(private val now: () -> Long = System::currentTimeMillis) {
             Source.LOCAL -> 1.0
             Source.LISTENBRAINZ -> 0.9
             Source.CC -> 0.8
+            Source.YOUTUBE_CLIENT -> 0.85
         }
         val personal = 0.30 * aff + 0.25 * t + 0.15 * co
         val total = (alpha * personal + (0.20 + 0.5 * (1.0 - alpha)) * cf + 0.10 * exp - repeatPen) * prior

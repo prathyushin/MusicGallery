@@ -85,6 +85,7 @@ object FeedbackInterpreter {
             RadioEventType.COMPLETE -> ObservedInteractionType.COMPLETED
             RadioEventType.REPEAT -> ObservedInteractionType.REPLAYED
             RadioEventType.QUEUE_ADD -> ObservedInteractionType.PLAYLIST_ADDED
+            RadioEventType.PARTIAL -> ObservedInteractionType.PROGRESS_50
             RadioEventType.EARLY_SKIP -> ObservedInteractionType.SKIPPED
         }
         return StructuredListeningEvent(

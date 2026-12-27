@@ -16,7 +16,8 @@ enum class RadioEventType(val wireName: String) {
     COMPLETE("complete"),
     EARLY_SKIP("early_skip"),
     QUEUE_ADD("queue_add"),
-    REPEAT("repeat");
+    REPEAT("repeat"),
+    PARTIAL("partial");
 
     companion object {
         fun fromWire(value: String): RadioEventType {

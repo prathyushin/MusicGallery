@@ -356,23 +356,41 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         durationMs: Long,
         isCompleted: Boolean,
         isEarlySkip: Boolean,
-        prevTrackKey: String? = null
+        prevTrackKey: String? = null,
+        isReplay: Boolean = false,
+        sessionId: String? = null
     ) {
         if (playedMs < 3_000L) return
+        if (!sessionId.isNullOrBlank() &&
+            !com.prathyushin.musicgallery.playback.UnifiedPlaybackCoordinator.tryFinalizeSessionOnce(sessionId)
+        ) {
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val safeDur = durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(1L)
-                val completion = (playedMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                val knownDurationMs = when {
+                    durationMs > 0L -> durationMs
+                    track.durationMs > 0L -> track.durationMs
+                    else -> 0L
+                }
+                // Never fabricate a completion ratio when duration is unknown
+                val completion = when {
+                    knownDurationMs > 0L -> (playedMs.toFloat() / knownDurationMs.toFloat()).coerceIn(0f, 1f)
+                    isCompleted -> 1f
+                    else -> 0f
+                }
                 val rowId = smartQueueDb.upsertTrackIdentity(
                     contentKey = track.resolvedStableKey(),
                     mediaStoreId = track.id,
-                    durationMs = safeDur,
+                    durationMs = knownDurationMs,
                     artist = track.artist,
                     album = track.album
                 )
                 val eventType = when {
+                    isReplay -> RadioEventType.REPEAT
                     isEarlySkip -> RadioEventType.EARLY_SKIP
-                    isCompleted || completion >= 0.75f || playedMs >= 60_000L -> RadioEventType.COMPLETE
+                    isCompleted || (knownDurationMs > 0L && completion >= 0.75f) || playedMs >= 60_000L -> RadioEventType.COMPLETE
+                    playedMs >= com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_PLAY_COUNT_MS -> RadioEventType.PARTIAL
                     else -> null
                 }
                 if (eventType != null) {
@@ -388,7 +406,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 val features = com.prathyushin.musicgallery.webshield.YtClientDomBridge
                     .computeAlgorithmFeatures(track, hour)
-                val reward = (0.6 * completion) - (if (isEarlySkip) 0.8 else 0.0)
+                val replayBonus = if (isReplay) 0.25 else 0.0
+                val completionCredit = if (knownDurationMs > 0L || isCompleted) (0.6 * completion) else (if (playedMs >= 60_000L) 0.45 else 0.15)
+                val reward = completionCredit + replayBonus - (if (isEarlySkip) 0.8 else 0.0)
                 val recoDao = com.prathyushin.musicgallery.recommendation.ondevice.RecoDao(db.writableDatabase)
                 recoDao.ensureSchema()
                 recoDao.record(
@@ -397,7 +417,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
                         ts = System.currentTimeMillis(),
                         completion = completion,
                         earlySkip = isEarlySkip,
-                        replay = false,
+                        replay = isReplay,
                         slot = slot,
                         features = features,
                         prevTrackId = prevTrackKey,

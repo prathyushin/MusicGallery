@@ -896,6 +896,16 @@ fun MusicGalleryApp(
     }
 
     val playing = if (activeEngineIsYt) ytClientController.playbackState.isPlaying else media3Playing
+    LaunchedEffect(activeEngineIsYt, ytClientController.playbackState.isPlaying, sandboxIsPlaying, media3Playing) {
+        com.prathyushin.musicgallery.data.ActivePlaybackSignal.updateForBackend(
+            "yt_client",
+            activeEngineIsYt && ytClientController.playbackState.isPlaying
+        )
+        com.prathyushin.musicgallery.data.ActivePlaybackSignal.updateForBackend(
+            "yt_sandbox",
+            !media3Playing && !activeEngineIsYt && sandboxIsPlaying
+        )
+    }
     val positionMs = if (activeEngineIsYt) {
         (ytClientController.playbackState.currentSec * 1000.0).toLong()
     } else {
@@ -1346,9 +1356,9 @@ fun MusicGalleryApp(
             sandboxNotifBridge.clear()
         }
     }
-    LaunchedEffect(activeSandboxTrack?.id, activeSandboxTrack?.title, sandboxIsPlaying, sandboxPosMs / 2000L, sandboxDurMs, playing) {
+    LaunchedEffect(activeSandboxTrack?.id, activeSandboxTrack?.title, sandboxIsPlaying, sandboxPosMs / 2000L, sandboxDurMs, playing, activeEngineIsYt) {
         val st = activeSandboxTrack
-        if (st != null && !playing) {
+        if (st != null && !playing && !activeEngineIsYt) {
             sandboxNotifBridge.update(st, sandboxIsPlaying, sandboxPosMs, sandboxDurMs)
         } else {
             sandboxNotifBridge.clear()

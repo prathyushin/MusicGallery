@@ -30,7 +30,7 @@ data class YtClientTrack(
         val effectiveDurMs = when {
             liveDurationSec > 1.0 -> (liveDurationSec * 1000.0).toLong()
             durationSec > 0 -> durationSec * 1000L
-            else -> 210_000L
+            else -> 0L
         }
         val safeArt = artworkUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
         return Track(
@@ -43,7 +43,7 @@ data class YtClientTrack(
             contentUri = YtClientDomBridge.buildWatchUrl(videoId),
             folderName = YT_CLIENT_FOLDER,
             source = TrackSource.OpenCatalog(providerId = "YT_CLIENT", remoteItemId = videoId),
-            stableTrackKey = "yt:$videoId"
+            stableTrackKey = "youtube_music:$videoId"
         )
     }
 

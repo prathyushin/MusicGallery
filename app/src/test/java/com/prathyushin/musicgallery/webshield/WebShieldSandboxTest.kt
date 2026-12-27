@@ -159,7 +159,7 @@ class WebShieldSandboxTest {
         val track = yt.toTrack()
         assertTrue(track.id < 0L)
         assertEquals("YouTube Music", track.album)
-        assertEquals("yt:dQw4w9WgXcQ", track.stableTrackKey)
+        assertEquals("youtube_music:dQw4w9WgXcQ", track.stableTrackKey)
         assertEquals("dQw4w9WgXcQ", YtClientDomBridge.extractVideoId(track))
 
         val roundTrip = YtClientDomBridge.fromTrack(track)

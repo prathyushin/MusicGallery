@@ -463,6 +463,7 @@ object VibeRecommendationEngine {
                 RadioEventType.COMPLETE -> 0.12f
                 RadioEventType.REPEAT -> 0.18f
                 RadioEventType.QUEUE_ADD -> 0.10f
+                RadioEventType.PARTIAL -> 0.05f
                 RadioEventType.EARLY_SKIP -> -0.25f
             }
             map[e.trackId] = (map[e.trackId] ?: 0f) + w * decay

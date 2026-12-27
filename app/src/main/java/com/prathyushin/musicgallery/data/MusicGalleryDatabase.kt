@@ -462,24 +462,51 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         val artistCounts = linkedMapOf<String, Int>()
         val trackCounts = linkedMapOf<Long, Int>()
 
+        // Aggregate periodic listening chunks (e.g., 10s UI flushes) into logical listening
+        // sessions per track (5-minute inactivity boundary) before applying MIN_PLAY_COUNT_MS.
+        val sessionGapMs = 5L * 60_000L
+        var curTrackId: Long? = null
+        var curArtist = ""
+        var curSessionDurationMs = 0L
+        var curLastPlayedAt = 0L
+
+        fun commitLogicalSession() {
+            val tid = curTrackId ?: return
+            if (curSessionDurationMs >= com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_PLAY_COUNT_MS) {
+                tracksPlayed++
+                if (curArtist.isNotBlank() && curArtist != "Unknown artist") {
+                    artistCounts[curArtist] = (artistCounts[curArtist] ?: 0) + 1
+                }
+                trackCounts[tid] = (trackCounts[tid] ?: 0) + 1
+            }
+        }
+
         db.rawQuery(
-            "SELECT track_id, artist, duration_ms FROM play_events WHERE played_at >= ?",
+            "SELECT track_id, artist, duration_ms, played_at FROM play_events WHERE played_at >= ? ORDER BY track_id ASC, played_at ASC",
             arrayOf(weekAgo.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val trackId = cursor.getLong(0)
                 val artist = cursor.getString(1)
                 val duration = cursor.getLong(2).coerceAtLeast(0L)
+                val playedAt = cursor.getLong(3)
                 totalDurationMs += duration
-                if (duration >= com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_PLAY_COUNT_MS) {
-                    tracksPlayed++
-                    if (artist.isNotBlank() && artist != "Unknown artist") {
-                        artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
-                    }
-                    trackCounts[trackId] = (trackCounts[trackId] ?: 0) + 1
+
+                val sameSession = (curTrackId == trackId) && (playedAt - curLastPlayedAt in 0L..sessionGapMs)
+                if (sameSession) {
+                    curSessionDurationMs += duration
+                    curLastPlayedAt = playedAt
+                    if (curArtist.isBlank() && artist.isNotBlank()) curArtist = artist
+                } else {
+                    commitLogicalSession()
+                    curTrackId = trackId
+                    curArtist = artist
+                    curSessionDurationMs = duration
+                    curLastPlayedAt = playedAt
                 }
             }
         }
+        commitLogicalSession()
 
         val topArtists = artistCounts.entries
             .sortedByDescending { it.value }

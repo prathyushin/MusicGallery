@@ -341,6 +341,7 @@ private fun buildDebugSyntheticCatalog(size: Int, seed: Long): List<Candidate> {
             Source.LOCAL -> "local"
             Source.LISTENBRAINZ -> "listenbrainz"
             Source.CC -> cats[i % cats.size]
+            Source.YOUTUBE_CLIENT -> "youtube_music"
         }
         Candidate(
             id = "lab_${cat}_$i",

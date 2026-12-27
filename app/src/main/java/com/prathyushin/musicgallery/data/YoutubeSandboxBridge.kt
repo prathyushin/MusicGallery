@@ -73,7 +73,7 @@ object YoutubeSandboxBridge {
         title: String,
         artist: String,
         artworkUrl: String = "",
-        durationMs: Long = 180_000L
+        durationMs: Long = 0L
     ): Track {
         val cleanId = videoId.trim()
         val resolvedArtwork = artworkUrl.trim().ifBlank {
@@ -85,12 +85,14 @@ object YoutubeSandboxBridge {
             artist = artist.trim().ifBlank { "YouTube Music" },
             album = "YouTube Sandbox",
             albumId = -700L,
-            durationMs = durationMs.coerceAtLeast(30_000L),
+            durationMs = durationMs.coerceAtLeast(0L),
             filePath = watchUrlForVideoId(cleanId),
             folderName = "YouTube Sandbox",
             year = 0,
             artworkUri = resolvedArtwork,
-            contentUri = "$SANDBOX_URI_PREFIX$cleanId"
+            contentUri = "$SANDBOX_URI_PREFIX$cleanId",
+            stableTrackKey = "youtube_music:$cleanId",
+            source = com.prathyushin.musicgallery.model.TrackSource.OpenCatalog(providerId = "YT_CLIENT", remoteItemId = cleanId)
         )
     }
 
