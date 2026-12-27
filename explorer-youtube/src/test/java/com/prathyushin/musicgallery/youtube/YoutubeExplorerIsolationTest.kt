@@ -41,7 +41,7 @@ class YoutubeExplorerIsolationTest {
         YoutubeTempCache.writeCachedSearchJson(context, "lofi beats", """{"items":[]}""")
         assertEquals("""{"items":[]}""", YoutubeTempCache.readCachedSearchJson(context, "lofi beats"))
 
-        val freed = YoutubeFeature.clearTempCache(context)
+        val freed = YoutubeFeature.clearCache(context)
         assertTrue(freed > 0L)
         assertEquals(0, YoutubeTempCache.stats(context).fileCount)
     }

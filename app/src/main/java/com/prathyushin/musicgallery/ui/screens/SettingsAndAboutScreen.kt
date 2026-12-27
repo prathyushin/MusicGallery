@@ -124,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.AppVersion
+import com.prathyushin.musicgallery.explorer.ExplorerPluginRegistry
 import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
@@ -566,8 +567,8 @@ private fun SettingsHomeList(
                         subtitle = "Desktop, Car & Connected Devices",
                         onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
                     )
-                    TelegramSettingsDivider()
-                    run {
+                    if (ExplorerPluginRegistry.youtubePlugin != null) {
+                        TelegramSettingsDivider()
                         val settingsContext = LocalContext.current
                         val ytFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
                         LaunchedEffect(Unit) { ExplorerFeatureFlags.syncFromPrefs(settingsContext) }

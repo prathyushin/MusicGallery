@@ -13,6 +13,15 @@ android {
         versionCode = 62
         versionName = "6.1.0"
     }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+        }
+        create("direct") {
+            dimension = "distribution"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -39,7 +48,7 @@ android {
 
 dependencies {
     implementation(project(":explorer-api"))
-    implementation(project(":explorer-youtube"))
+    "directImplementation"(project(":explorer-youtube"))
     val composeBom = platform("androidx.compose:compose-bom:2026.08.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)

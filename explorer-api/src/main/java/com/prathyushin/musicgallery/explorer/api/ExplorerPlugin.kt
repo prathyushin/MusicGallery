@@ -7,20 +7,32 @@ import androidx.compose.ui.graphics.Color
 import java.io.File
 
 /**
+ * Pure, immutable result model shared across the :explorer-api boundary.
+ */
+data class ExplorerTrackResult(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String,
+    val durationMs: Long = 0L,
+    val externalUrl: String = ""
+)
+
+/**
  * Isolated plugin boundary for optional Explorer sources.
  * Implementations must never depend on :app, the main playback queue, local library, or download manager.
  */
-interface ExplorerPlugin {
+interface ExplorerSourcePlugin {
     val id: String
     val displayLabel: String
 
     fun tempCacheDirectory(context: Context): File
-    fun clearTempCache(context: Context): Long
+    fun clearCache(context: Context): Long
 
     @Composable
     fun Content(
         accentColor: Color,
-        onRequestPauseMainPlayer: () -> Unit,
+        onRequestAudioFocusPauseMainPlayer: () -> Unit,
         onFallbackToOpenCatalogs: () -> Unit,
         modifier: Modifier
     )

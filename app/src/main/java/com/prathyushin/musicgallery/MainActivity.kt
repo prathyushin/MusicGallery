@@ -156,7 +156,7 @@ import com.prathyushin.musicgallery.ui.adaptive.rememberIsTelevision
 import com.prathyushin.musicgallery.ui.tv.TvAppScaffold
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
-import com.prathyushin.musicgallery.youtube.YoutubeFeature
+import com.prathyushin.musicgallery.explorer.ExplorerPluginRegistry
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.QuickArtworkPickerDialog
@@ -542,7 +542,9 @@ fun MusicGalleryApp(
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
-    val youtubeExplorerEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
+    val youtubePlugin = ExplorerPluginRegistry.youtubePlugin
+    val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
+    val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
     LaunchedEffect(Unit) {
         ExplorerFeatureFlags.syncFromPrefs(context)
@@ -1764,7 +1766,7 @@ fun MusicGalleryApp(
                                                     .padding(4.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                listOf("Open Catalogs", YoutubeFeature.displayLabel).forEachIndexed { idx, label ->
+                                                listOf("Open Catalogs", youtubePlugin?.displayLabel ?: "YouTube Music").forEachIndexed { idx, label ->
                                                     val selected = explorerSegment == idx
                                                     Box(
                                                         modifier = Modifier
@@ -1789,10 +1791,10 @@ fun MusicGalleryApp(
                                                 }
                                             }
                                         }
-                                        if (youtubeExplorerEnabled && explorerSegment == 1) {
-                                            YoutubeFeature.Content(
+                                        if (youtubeExplorerEnabled && explorerSegment == 1 && youtubePlugin != null) {
+                                            youtubePlugin.Content(
                                                 accentColor = activePalette.accent,
-                                                onRequestPauseMainPlayer = { controller.pause() },
+                                                onRequestAudioFocusPauseMainPlayer = { controller.pause() },
                                                 onFallbackToOpenCatalogs = { explorerSegment = 0 },
                                                 modifier = Modifier.weight(1f)
                                             )
