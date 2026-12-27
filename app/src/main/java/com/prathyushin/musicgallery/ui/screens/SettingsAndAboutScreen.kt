@@ -60,6 +60,7 @@ import com.prathyushin.musicgallery.aod.AodPlayerActivity
 import com.prathyushin.musicgallery.playback.SleepTimerLiveUpdate
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CameraAlt
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
@@ -585,6 +586,29 @@ private fun SettingsHomeList(
                                 ExplorerFeatureFlags.setYoutubeExplorerEnabled(settingsContext, !ytFlagEnabled)
                             }
                         )
+                        if (ytFlagEnabled) {
+                            TelegramSettingsDivider()
+                            var syncSandboxStats by remember {
+                                mutableStateOf(
+                                    com.prathyushin.musicgallery.data.YoutubeSandboxBridge.isStatsSyncEnabled(settingsContext)
+                                )
+                            }
+                            TelegramSettingsRow(
+                                icon = Icons.Rounded.Tune,
+                                badgeColor = Color(0xFF8B5CF6),
+                                title = "Sync Sandbox to Stats & Taste",
+                                subtitle = if (syncSandboxStats) {
+                                    "On · Updates streak, listened time, taste & Home"
+                                } else {
+                                    "Off · Sandbox listening stays private"
+                                },
+                                onClick = {
+                                    val next = !syncSandboxStats
+                                    syncSandboxStats = next
+                                    com.prathyushin.musicgallery.data.YoutubeSandboxBridge.setStatsSyncEnabled(settingsContext, next)
+                                }
+                            )
+                        }
                     }
                     TelegramSettingsDivider()
                     TelegramSettingsRow(

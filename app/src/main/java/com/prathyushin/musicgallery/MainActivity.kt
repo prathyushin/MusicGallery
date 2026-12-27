@@ -52,6 +52,11 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import android.os.SystemClock
+import androidx.compose.material.icons.rounded.QueueMusic
+import com.prathyushin.musicgallery.data.YoutubeSandboxBridge
+import com.prathyushin.musicgallery.playback.ListeningTimeTracker
+import com.prathyushin.musicgallery.ui.screens.YoutubePlaylistsSandboxPanel
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Tune
@@ -549,7 +554,21 @@ fun MusicGalleryApp(
     val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
     val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
-    var youtubeSubMode by remember { mutableStateOf(0) } // 0 = Web Sandbox, 1 = API Search
+    var youtubeSubMode by remember { mutableStateOf(0) } // 0 = Web Sandbox, 1 = Playlists, 2 = API Search
+    var sandboxTargetUrl by remember { mutableStateOf<String?>(null) }
+    val sandboxListeningTracker = remember { ListeningTimeTracker() }
+    val likedSandboxTracks = remember(favorites, playlists, streamTracksById) {
+        val ytLikedPl = playlists.firstOrNull {
+            it.name.equals(YoutubeSandboxBridge.YOUTUBE_LIKED_PLAYLIST_NAME, ignoreCase = true)
+        }
+        val likedIds = favorites + (ytLikedPl?.trackIds ?: emptyList())
+        likedIds.distinct()
+            .mapNotNull { streamTracksById[it] }
+            .filter { YoutubeSandboxBridge.isSandboxTrack(it) }
+    }
+    val likedSandboxVideoIds = remember(likedSandboxTracks) {
+        likedSandboxTracks.mapNotNull { YoutubeSandboxBridge.extractVideoIdFromUri(it.contentUri) }.toSet()
+    }
     LaunchedEffect(Unit) {
         ExplorerFeatureFlags.syncFromPrefs(context, defaultEnabled = youtubePlugin != null)
     }
@@ -1186,9 +1205,47 @@ fun MusicGalleryApp(
         }
     }
 
+    fun openSandboxTrack(track: Track) {
+        val vid = YoutubeSandboxBridge.extractVideoIdFromUri(track.contentUri) ?: return
+        streamTracksById = streamTracksById + (track.id to track)
+        controller.pause()
+        sandboxTargetUrl = YoutubeSandboxBridge.watchUrlForVideoId(vid)
+        destination = AppDestination.DISCOVER
+        explorerSegment = 1
+        youtubeSubMode = 0
+    }
+    fun likeAndLinkSandboxTrack(track: Track) {
+        streamTracksById = streamTracksById + (track.id to track)
+        if (track.id !in favorites) {
+            libraryViewModel.toggleFavorite(track.id)
+        }
+        val existingLikedPl = playlists.firstOrNull {
+            it.name.equals(YoutubeSandboxBridge.YOUTUBE_LIKED_PLAYLIST_NAME, ignoreCase = true)
+        }
+        if (existingLikedPl != null) {
+            if (track.id !in existingLikedPl.trackIds) {
+                libraryViewModel.addTrackToPlaylist(existingLikedPl.id, track.id)
+            }
+        } else {
+            libraryViewModel.createPlaylistWithTracks(
+                YoutubeSandboxBridge.YOUTUBE_LIKED_PLAYLIST_NAME,
+                listOf(track.id)
+            )
+        }
+        Toast.makeText(
+            context,
+            "Liked & linked to ${YoutubeSandboxBridge.YOUTUBE_LIKED_PLAYLIST_NAME}",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         val requested = list[index]
+        if (YoutubeSandboxBridge.isSandboxTrack(requested)) {
+            openSandboxTrack(requested)
+            return
+        }
         val filtered = list.filter { t ->
             if (com.prathyushin.musicgallery.data.LibraryAudioFilter.isStreamTrack(t.id, t.contentUri)) {
                 com.prathyushin.musicgallery.data.LibraryAudioFilter.isValidOnlineTrack(t.durationMs)
@@ -1800,11 +1857,12 @@ fun MusicGalleryApp(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 18.dp, vertical = 4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 listOf(
-                                                    Triple(0, "Web Sandbox", Icons.Rounded.Shield),
-                                                    Triple(1, "API Search", Icons.Rounded.Search)
+                                                    Triple(0, "Sandbox", Icons.Rounded.Shield),
+                                                    Triple(1, "Playlists", Icons.Rounded.QueueMusic),
+                                                    Triple(2, "API Search", Icons.Rounded.Search)
                                                 ).forEach { (modeIdx, modeLabel, modeIcon) ->
                                                     val isModeSelected = youtubeSubMode == modeIdx
                                                     Row(
@@ -1816,7 +1874,7 @@ fun MusicGalleryApp(
                                                                 else Color.White.copy(alpha = 0.06f)
                                                             )
                                                             .clickable { youtubeSubMode = modeIdx }
-                                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            .padding(horizontal = 8.dp, vertical = 7.dp),
                                                         horizontalArrangement = Arrangement.Center,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
@@ -1826,7 +1884,7 @@ fun MusicGalleryApp(
                                                             tint = if (isModeSelected) activePalette.accent else Color.White.copy(alpha = 0.65f),
                                                             modifier = Modifier.size(15.dp)
                                                         )
-                                                        Spacer(Modifier.width(6.dp))
+                                                        Spacer(Modifier.width(5.dp))
                                                         Text(
                                                             text = modeLabel,
                                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -1838,24 +1896,125 @@ fun MusicGalleryApp(
                                                     }
                                                 }
                                             }
-                                            if (youtubeSubMode == 0) {
-                                                LaunchedEffect(Unit) {
-                                                    controller.pause()
+                                            when (youtubeSubMode) {
+                                                0 -> {
+                                                    LaunchedEffect(Unit) {
+                                                        controller.pause()
+                                                    }
+                                                    DisposableEffect(Unit) {
+                                                        onDispose {
+                                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                                                                val flush = sandboxListeningTracker.flush(SystemClock.elapsedRealtime())
+                                                                if (flush != null) {
+                                                                    streamTracksById[flush.trackId]?.let { t ->
+                                                                        libraryViewModel.recordListeningTime(t, flush.listenedMs)
+                                                                        if (flush.countsAsPlay) {
+                                                                            HybridEndlessQueueEngine.recordCompletedTrack(t)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    YtClientSandboxView(
+                                                        accentColor = activePalette.accent,
+                                                        initialUrl = sandboxTargetUrl,
+                                                        likedVideoIds = likedSandboxVideoIds,
+                                                        onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, _, durSec ->
+                                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                                                                val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
+                                                                val sandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
+                                                                    videoId = vid,
+                                                                    title = title,
+                                                                    artist = artist,
+                                                                    artworkUrl = artwork,
+                                                                    durationMs = durMs
+                                                                )
+                                                                if (streamTracksById[sandboxTrack.id]?.title != sandboxTrack.title ||
+                                                                    streamTracksById[sandboxTrack.id]?.artist != sandboxTrack.artist
+                                                                ) {
+                                                                    streamTracksById = streamTracksById + (sandboxTrack.id to sandboxTrack)
+                                                                }
+                                                                val nowRt = SystemClock.elapsedRealtime()
+                                                                val emitted = sandboxListeningTracker.onPlaybackStateChanged(
+                                                                    trackId = sandboxTrack.id,
+                                                                    trackDurationMs = durMs,
+                                                                    isPlaying = isPlaying,
+                                                                    nowRealtimeMs = nowRt
+                                                                )
+                                                                if (emitted != null) {
+                                                                    streamTracksById[emitted.trackId]?.let { prev ->
+                                                                        libraryViewModel.recordListeningTime(prev, emitted.listenedMs)
+                                                                        if (emitted.countsAsPlay) {
+                                                                            HybridEndlessQueueEngine.recordCompletedTrack(prev)
+                                                                        }
+                                                                    }
+                                                                } else if (isPlaying) {
+                                                                    sandboxListeningTracker.onTick(nowRt)
+                                                                    if (sandboxListeningTracker.currentAccumulatedSessionMs >= 30_000L) {
+                                                                        val periodicFlush = sandboxListeningTracker.flush(nowRt)
+                                                                        if (periodicFlush != null) {
+                                                                            libraryViewModel.recordListeningTime(sandboxTrack, periodicFlush.listenedMs)
+                                                                            if (periodicFlush.countsAsPlay) {
+                                                                                HybridEndlessQueueEngine.recordCompletedTrack(sandboxTrack)
+                                                                            }
+                                                                            sessionTracksPlayed = (sessionTracksPlayed + 1).coerceAtLeast(1)
+                                                                            activeSessionSummary = SessionProgressSnapshot(
+                                                                                tracksPlayed = sessionTracksPlayed,
+                                                                                minutesListened = ((activeSessionSummary?.minutesListened ?: 0) + (periodicFlush.listenedMs / 60_000L).toInt().coerceAtLeast(1)),
+                                                                                lastTrackTitle = sandboxTrack.title,
+                                                                                lastArtist = sandboxTrack.artist,
+                                                                                isMeaningfulSession = true
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        onLikeCurrentTrack = { vid, title, artist, artwork, durMs ->
+                                                            likeAndLinkSandboxTrack(
+                                                                YoutubeSandboxBridge.buildSandboxTrack(
+                                                                    videoId = vid,
+                                                                    title = title,
+                                                                    artist = artist,
+                                                                    artworkUrl = artwork,
+                                                                    durationMs = durMs
+                                                                )
+                                                            )
+                                                        },
+                                                        onExit = { youtubeSubMode = 1 },
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 104.dp)
+                                                    )
                                                 }
-                                                YtClientSandboxView(
-                                                    accentColor = activePalette.accent,
-                                                    onExit = { youtubeSubMode = 1 },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 104.dp)
-                                                )
-                                            } else {
-                                                youtubePlugin.Content(
-                                                    accentColor = activePalette.accent,
-                                                    onRequestAudioFocusPauseMainPlayer = { controller.pause() },
-                                                    onFallbackToOpenCatalogs = { explorerSegment = 0 },
-                                                    modifier = Modifier.weight(1f)
-                                                )
+                                                1 -> {
+                                                    YoutubePlaylistsSandboxPanel(
+                                                        accentColor = activePalette.accent,
+                                                        likedSandboxTracks = likedSandboxTracks,
+                                                        likedVideoIds = likedSandboxVideoIds,
+                                                        onPlaySandboxTrack = { openSandboxTrack(it) },
+                                                        onLikeSandboxTrack = { likeAndLinkSandboxTrack(it) },
+                                                        onImportPlaylistToLibrary = { plTitle, plTracks ->
+                                                            streamTracksById = streamTracksById + plTracks.associateBy { it.id }
+                                                            libraryViewModel.createPlaylistWithTracks(plTitle, plTracks.map { it.id })
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Linked '$plTitle' (${plTracks.size} songs) to Library",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                else -> {
+                                                    youtubePlugin.Content(
+                                                        accentColor = activePalette.accent,
+                                                        onRequestAudioFocusPauseMainPlayer = { controller.pause() },
+                                                        onFallbackToOpenCatalogs = { explorerSegment = 0 },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
                                             }
                                         } else OpenMusicScreen(
                                         accentColor = activePalette.accent,

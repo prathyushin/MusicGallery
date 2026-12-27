@@ -29,6 +29,10 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import kotlinx.coroutines.delay
+import org.json.JSONObject
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -576,6 +580,10 @@ private fun AddWebsiteDialog(
 fun YtClientSandboxView(
     accentColor: Color = LiquidColors.Accent,
     searchQuery: String = "",
+    initialUrl: String? = null,
+    likedVideoIds: Set<String> = emptySet(),
+    onPlaybackTelemetry: ((videoId: String, title: String, artist: String, artworkUrl: String, isPlaying: Boolean, currentSec: Double, durationSec: Double) -> Unit)? = null,
+    onLikeCurrentTrack: ((videoId: String, title: String, artist: String, artworkUrl: String, durationMs: Long) -> Unit)? = null,
     onExit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -588,14 +596,23 @@ fun YtClientSandboxView(
     var showShieldSheet by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
+    var activeVideoId by remember { mutableStateOf("") }
+    var activeTitle by remember { mutableStateOf("") }
+    var activeArtist by remember { mutableStateOf("") }
+    var activeArtwork by remember { mutableStateOf("") }
+    var activeDurationMs by remember { mutableStateOf(180_000L) }
+
     val cleanQuery = searchQuery.trim()
-    val targetUrl = remember(useMusicMode, cleanQuery) {
-        if (cleanQuery.isNotEmpty()) {
-            val enc = URLEncoder.encode(cleanQuery, "UTF-8")
-            if (useMusicMode) "https://music.youtube.com/search?q=$enc"
-            else "https://m.youtube.com/results?search_query=$enc"
-        } else {
-            if (useMusicMode) "https://music.youtube.com" else "https://m.youtube.com"
+    val cleanInitial = initialUrl?.trim().orEmpty()
+    val targetUrl = remember(useMusicMode, cleanQuery, cleanInitial) {
+        when {
+            cleanInitial.startsWith("https://") -> cleanInitial
+            cleanQuery.isNotEmpty() -> {
+                val enc = URLEncoder.encode(cleanQuery, "UTF-8")
+                if (useMusicMode) "https://music.youtube.com/search?q=$enc"
+                else "https://m.youtube.com/results?search_query=$enc"
+            }
+            else -> if (useMusicMode) "https://music.youtube.com" else "https://m.youtube.com"
         }
     }
 
@@ -603,6 +620,65 @@ fun YtClientSandboxView(
         val wv = webViewRef ?: return@LaunchedEffect
         if (wv.url != targetUrl) {
             wv.loadUrl(targetUrl)
+        }
+    }
+
+    // Read-only playback telemetry observer (standard MediaSession & media element state)
+    LaunchedEffect(webViewRef, onPlaybackTelemetry, onLikeCurrentTrack) {
+        val probeJs = """
+            (function() {
+              try {
+                var m = document.querySelector('video, audio');
+                var ms = (navigator.mediaSession && navigator.mediaSession.metadata) ? navigator.mediaSession.metadata : null;
+                var url = window.location.href || '';
+                var vidMatch = url.match(/[?&]v=([A-Za-z0-9_-]{6,20})/);
+                var vid = vidMatch ? vidMatch[1] : '';
+                var title = (ms && ms.title) ? ms.title : (document.title || '').replace(/\s*-\s*YouTube(\s*Music)?$/i, '').trim();
+                var artist = (ms && ms.artist) ? ms.artist : '';
+                var art = (ms && ms.artwork && ms.artwork.length > 0) ? (ms.artwork[ms.artwork.length - 1].src || '') : '';
+                var playing = !!(m && !m.paused && !m.ended && m.readyState > 2);
+                var cur = (m && isFinite(m.currentTime)) ? m.currentTime : 0;
+                var dur = (m && isFinite(m.duration)) ? m.duration : 0;
+                return JSON.stringify({videoId: vid, title: title, artist: artist, artwork: art, isPlaying: playing, currentSec: cur, durationSec: dur});
+              } catch (e) { return ''; }
+            })();
+        """.trimIndent()
+        while (true) {
+            delay(2000L)
+            val wv = webViewRef ?: continue
+            wv.evaluateJavascript(probeJs) { raw ->
+                if (raw.isNullOrBlank() || raw == "null" || raw == "\"\"") return@evaluateJavascript
+                runCatching {
+                    val unquoted = if (raw.startsWith("\"") && raw.endsWith("\"")) {
+                        org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
+                    } else raw
+                    if (unquoted.isBlank()) return@runCatching
+                    val obj = JSONObject(unquoted)
+                    val vid = obj.optString("videoId").trim()
+                    val title = obj.optString("title").trim()
+                    val artist = obj.optString("artist").trim()
+                    val artwork = obj.optString("artwork").trim()
+                    val isPlaying = obj.optBoolean("isPlaying", false)
+                    val curSec = obj.optDouble("currentSec", 0.0)
+                    val durSec = obj.optDouble("durationSec", 0.0)
+                    if (vid.isNotBlank()) {
+                        activeVideoId = vid
+                        if (title.isNotBlank()) activeTitle = title
+                        if (artist.isNotBlank()) activeArtist = artist
+                        if (artwork.isNotBlank()) activeArtwork = artwork
+                        if (durSec > 10.0) activeDurationMs = (durSec * 1000.0).toLong()
+                        onPlaybackTelemetry?.invoke(
+                            vid,
+                            activeTitle.ifBlank { "YouTube Track" },
+                            activeArtist.ifBlank { "YouTube Music" },
+                            activeArtwork,
+                            isPlaying,
+                            curSec,
+                            durSec
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -730,6 +806,39 @@ fun YtClientSandboxView(
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+                }
+
+                // Like current track button (auto-links to YouTube Liked playlist)
+                if (onLikeCurrentTrack != null) {
+                    val isCurrentlyLiked = activeVideoId.isNotBlank() && activeVideoId in likedVideoIds
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isCurrentlyLiked) Color(0x33FF4D6D) else Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable(enabled = activeVideoId.isNotBlank()) {
+                                onLikeCurrentTrack(
+                                    activeVideoId,
+                                    activeTitle.ifBlank { "YouTube Track" },
+                                    activeArtist.ifBlank { "YouTube Music" },
+                                    activeArtwork,
+                                    activeDurationMs
+                                )
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isCurrentlyLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Like Current Song",
+                                tint = when {
+                                    isCurrentlyLiked -> Color(0xFFFF4D6D)
+                                    activeVideoId.isNotBlank() -> Color.White
+                                    else -> Color.White.copy(alpha = 0.35f)
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
