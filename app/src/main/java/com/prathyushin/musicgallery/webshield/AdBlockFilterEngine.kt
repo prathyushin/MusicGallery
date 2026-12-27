@@ -310,13 +310,25 @@ class AdBlockFilterEngine(
             "/prebid.js",
             "/gpt/pubads_impl",
             "googlesyndication.com/tag/js/",
-            // YouTube & video ad/telemetry endpoints
+            // YouTube & YouTube Music Aggressive 1st-party + 3rd-party ad/telemetry endpoints
             "||s0.2mdn.net^",
             "||static.doubleclick.net^",
+            "||googleads.g.doubleclick.net^",
+            "||pubads.g.doubleclick.net^",
+            "||securepubads.g.doubleclick.net^",
+            "||pagead2.googlesyndication.com^",
+            "||tpc.googlesyndication.com^",
+            "||www.youtube.com/pagead",
+            "||m.youtube.com/pagead",
+            "||music.youtube.com/pagead",
+            "/pagead/",
             "/api/stats/ads",
+            "/api/stats/atr",
+            "/api/stats/qoe?",
             "/get_midroll_info",
             "/ptracking",
-            "youtubei/v1/log_event"
+            "youtubei/v1/log_event",
+            "youtubei/v1/ad_break"
         )
     }
 }

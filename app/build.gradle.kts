@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")

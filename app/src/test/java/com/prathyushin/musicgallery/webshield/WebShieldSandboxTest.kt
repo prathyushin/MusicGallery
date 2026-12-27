@@ -115,8 +115,21 @@ class WebShieldSandboxTest {
         assertTrue(engine.evaluate("https://m.youtube.com/ptracking?pltype=ad", "https://m.youtube.com").blocked)
         assertFalse(engine.evaluate("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "https://music.youtube.com").blocked)
 
+        assertTrue(engine.evaluate("https://music.youtube.com/pagead/interaction/?ai=1", "https://music.youtube.com").blocked)
+        assertTrue(engine.evaluate("https://www.youtube.com/api/stats/atr?ns=yt", "https://www.youtube.com").blocked)
+        assertTrue(engine.evaluate("https://music.youtube.com/youtubei/v1/ad_break?key=1", "https://music.youtube.com").blocked)
+
         val script = CosmeticAndScriptletShield.buildInjectionScript("music.youtube.com")
         assertTrue(script.contains("ytm-promoted-sparkles-web-renderer"))
         assertTrue(script.contains("ytmusic-mealbar-promo-renderer"))
+
+        val docStart = CosmeticAndScriptletShield.buildDocumentStartScript()
+        assertTrue(docStart.contains("window !== window.top"))
+        assertTrue(docStart.contains("ytInitialPlayerResponse"))
+        assertTrue(docStart.contains("adPlacements"))
+        assertTrue(docStart.contains("playerAds"))
+        assertTrue(docStart.contains("appInstallData"))
+        assertTrue(docStart.contains("removeAttribute('inert')"))
+        assertTrue(docStart.contains("visibilityState"))
     }
 }

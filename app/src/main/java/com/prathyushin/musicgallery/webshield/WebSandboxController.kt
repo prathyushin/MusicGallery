@@ -10,6 +10,8 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.prathyushin.musicgallery.data.InputSanitizer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -143,6 +145,12 @@ class HardenedSandboxWebViewClient(
             onUrlChanged(url)
         }
         onLoadingChanged(true)
+        if (isShieldEnabled() && view != null) {
+            view.evaluateJavascript(
+                CosmeticAndScriptletShield.buildDocumentStartScript(customSelectorsProvider()),
+                null
+            )
+        }
     }
 
     override fun shouldInterceptRequest(
@@ -232,6 +240,18 @@ object WebSandboxHardener {
         runCatching {
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        }
+
+        // Layer 2/3 (Brave Shields): inject main-world scriptlets at document-start BEFORE
+        // YouTube/site scripts execute (json-prune, fetch/JSON.parse hooks, bg-play, inert-fix).
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    CosmeticAndScriptletShield.buildDocumentStartScript(),
+                    setOf("*")
+                )
+            }
         }
     }
 

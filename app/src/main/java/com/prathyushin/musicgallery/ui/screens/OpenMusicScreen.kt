@@ -888,11 +888,136 @@ fun OpenMusicScreen(
     }
 
     if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
-        YtClientSandboxView(
-            accentColor = accentColor,
-            onExit = { selectedProvider = OpenCatalogProvider.SONGS },
+        Column(
             modifier = modifier
-        )
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 108.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Unified Streaming World header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "HYBRID STREAMING · OPEN CATALOGS, SERVERS & PLUGINS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = accentColor
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Streaming World",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+            }
+
+            // Unified Search Bar (routes search directly into YT Client)
+            OutlinedTextField(
+                value = searchInput,
+                onValueChange = { searchInput = it },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        "Search songs, artists, albums…",
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (searchInput.isNotBlank() || activeQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    searchInput = ""
+                                    activeQuery = ""
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = LiquidColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (searchInput.isNotBlank()) {
+                            Text(
+                                text = "Search",
+                                color = accentColor,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier
+                                    .clickable { activeQuery = searchInput.trim() }
+                                    .padding(end = 12.dp, top = 6.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { activeQuery = searchInput.trim() }),
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = Color(0x33FFFFFF),
+                    focusedTextColor = LiquidColors.TextPrimary,
+                    unfocusedTextColor = LiquidColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Unified Explore Provider Tabs (stays visible across everything)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(visibleProviders) { prov ->
+                    val selected = prov == selectedProvider
+                    val provBg by animateColorAsState(
+                        targetValue = if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill,
+                        animationSpec = MotionCraft.Springs.snappy(),
+                        label = "ytProviderChipBg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(provBg)
+                            .tactilePress(pressedScale = 0.94f) { selectedProvider = prov }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = prov.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) accentColor else LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            // Shielded Liquid Glass YT Client embedded cleanly in the unified Explore view
+            YtClientSandboxView(
+                accentColor = accentColor,
+                searchQuery = activeQuery,
+                onExit = { selectedProvider = OpenCatalogProvider.SONGS },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
         return
     }
 

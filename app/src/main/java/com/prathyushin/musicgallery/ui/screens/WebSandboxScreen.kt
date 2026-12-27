@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.ui.screens
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import java.net.URLEncoder
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -573,6 +575,7 @@ private fun AddWebsiteDialog(
 @Composable
 fun YtClientSandboxView(
     accentColor: Color = LiquidColors.Accent,
+    searchQuery: String = "",
     onExit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -585,7 +588,23 @@ fun YtClientSandboxView(
     var showShieldSheet by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    val targetUrl = if (useMusicMode) "https://music.youtube.com" else "https://m.youtube.com"
+    val cleanQuery = searchQuery.trim()
+    val targetUrl = remember(useMusicMode, cleanQuery) {
+        if (cleanQuery.isNotEmpty()) {
+            val enc = URLEncoder.encode(cleanQuery, "UTF-8")
+            if (useMusicMode) "https://music.youtube.com/search?q=$enc"
+            else "https://m.youtube.com/results?search_query=$enc"
+        } else {
+            if (useMusicMode) "https://music.youtube.com" else "https://m.youtube.com"
+        }
+    }
+
+    LaunchedEffect(targetUrl) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (wv.url != targetUrl) {
+            wv.loadUrl(targetUrl)
+        }
+    }
 
     DisposableEffect(Unit) {
         stats.reset()
@@ -595,11 +614,17 @@ fun YtClientSandboxView(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(LiquidColors.Background)
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xFF15181F),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.09f)),
+        modifier = modifier.fillMaxSize()
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0E1015))
+        ) {
         // Liquid Glass top chrome bar
         Surface(
             color = Color(0xFF15181F),
@@ -768,6 +793,7 @@ fun YtClientSandboxView(
                 }
             }
         )
+        }
     }
 
     if (showShieldSheet) {
