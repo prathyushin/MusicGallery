@@ -59,6 +59,7 @@ import android.provider.Settings
 import com.prathyushin.musicgallery.aod.AodPlayerActivity
 import com.prathyushin.musicgallery.playback.SleepTimerLiveUpdate
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CameraAlt
 import com.prathyushin.musicgallery.data.MusicGalleryNotificationCenter
@@ -97,6 +98,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.AppVersion
+import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
@@ -563,6 +566,25 @@ private fun SettingsHomeList(
                         subtitle = "Desktop, Car & Connected Devices",
                         onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
                     )
+                    TelegramSettingsDivider()
+                    run {
+                        val settingsContext = LocalContext.current
+                        val ytFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
+                        LaunchedEffect(Unit) { ExplorerFeatureFlags.syncFromPrefs(settingsContext) }
+                        TelegramSettingsRow(
+                            icon = Icons.Rounded.Explore,
+                            badgeColor = Color(0xFFEF4444),
+                            title = "YouTube Explorer (Experimental)",
+                            subtitle = if (ytFlagEnabled) {
+                                "Enabled in Explorer · Isolated temp cache (tap to disable)"
+                            } else {
+                                "Off by default · Isolated disposable module (tap to enable)"
+                            },
+                            onClick = {
+                                ExplorerFeatureFlags.setYoutubeExplorerEnabled(settingsContext, !ytFlagEnabled)
+                            }
+                        )
+                    }
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
                         icon = Icons.Rounded.Backup,

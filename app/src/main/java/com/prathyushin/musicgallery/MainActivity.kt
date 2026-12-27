@@ -155,6 +155,8 @@ import com.prathyushin.musicgallery.ui.MusicGalleryTheme
 import com.prathyushin.musicgallery.ui.adaptive.rememberIsTelevision
 import com.prathyushin.musicgallery.ui.tv.TvAppScaffold
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
+import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
+import com.prathyushin.musicgallery.youtube.YoutubeFeature
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.QuickArtworkPickerDialog
@@ -540,6 +542,14 @@ fun MusicGalleryApp(
     var inspectedTrack by remember { mutableStateOf<Track?>(null) }
 
     var destination by remember { mutableStateOf(AppDestination.HOME) }
+    val youtubeExplorerEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
+    var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
+    LaunchedEffect(Unit) {
+        ExplorerFeatureFlags.syncFromPrefs(context)
+    }
+    LaunchedEffect(youtubeExplorerEnabled) {
+        if (!youtubeExplorerEnabled) explorerSegment = 0
+    }
     var libraryTab by remember { mutableStateOf(LibraryTab.PLAYLISTS) }
     LaunchedEffect(Unit) {
         OfflineDownloadManager.initialize(context.applicationContext)
@@ -1743,7 +1753,50 @@ fun MusicGalleryApp(
                                         )
                                     }
 
-                                    AppDestination.DISCOVER -> OpenMusicScreen(
+                                    AppDestination.DISCOVER -> Column(modifier = screenModifier) {
+                                        if (youtubeExplorerEnabled) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color.White.copy(alpha = 0.08f))
+                                                    .padding(4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                listOf("Open Catalogs", YoutubeFeature.displayLabel).forEachIndexed { idx, label ->
+                                                    val selected = explorerSegment == idx
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(
+                                                                if (selected) activePalette.accent.copy(alpha = 0.24f) else Color.Transparent
+                                                            )
+                                                            .clickable { explorerSegment = idx }
+                                                            .padding(vertical = 9.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                            ),
+                                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (youtubeExplorerEnabled && explorerSegment == 1) {
+                                            YoutubeFeature.Content(
+                                                accentColor = activePalette.accent,
+                                                onRequestPauseMainPlayer = { controller.pause() },
+                                                onFallbackToOpenCatalogs = { explorerSegment = 0 },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
                                         localTracks = tracks,
@@ -1836,8 +1889,9 @@ fun MusicGalleryApp(
                                             }
                                             Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = screenModifier
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    }
 
                                     AppDestination.STATS -> StatsScreen(
                                         stats = weeklyStats,

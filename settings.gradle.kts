@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MusicGallery"
-include(":app", ":desktop")
+include(":app", ":desktop", ":explorer-api", ":explorer-youtube")
