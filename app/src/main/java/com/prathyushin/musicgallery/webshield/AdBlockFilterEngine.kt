@@ -5,12 +5,35 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Result of evaluating a sub-resource or navigation URL against the multi-layer filter engine.
+ * Brave Shields blocking mode:
+ * - [STANDARD]: blocks third-party ads/trackers and explicit domain rules while allowing first-party paths.
+ * - [AGGRESSIVE]: also enforces first-party path/script rules (essential for YouTube & YouTube Music).
+ */
+enum class ShieldMode {
+    STANDARD,
+    AGGRESSIVE
+}
+
+/**
+ * MIME-typed noop redirect placeholders modeled after `brave/adblock-resources`
+ * so blocked ad scripts/JSON/pixels never throw syntax errors or stall playback.
+ */
+enum class RedirectResource {
+    NONE,
+    EMPTY_TEXT,
+    NOOP_JS,
+    NOOP_JSON,
+    TRANSPARENT_GIF
+}
+
+/**
+ * Result of evaluating a sub-resource or navigation URL against the 4-phase filter engine.
  */
 data class FilterDecision(
     val blocked: Boolean,
     val matchedRule: String? = null,
-    val category: BlockCategory = BlockCategory.NONE
+    val category: BlockCategory = BlockCategory.NONE,
+    val redirectResource: RedirectResource = RedirectResource.NONE
 )
 
 enum class BlockCategory {
@@ -25,28 +48,41 @@ private data class CompiledPatternRule(
     val raw: String,
     val pattern: String,
     val thirdPartyOnly: Boolean,
+    val firstPartyOnly: Boolean,
     val isException: Boolean,
-    val category: BlockCategory
+    val isImportant: Boolean,
+    val allowedDomains: Set<String>,
+    val category: BlockCategory,
+    val redirectResource: RedirectResource
 )
 
 /**
- * Layer 1: Brave Shields-style compiled network request filter engine.
+ * Layer 1: Brave Shields (`adblock-rust`) inspired 4-phase token-indexed network filter engine.
  *
- * Supports EasyList / EasyPrivacy rule syntax:
- * - Domain anchors: `||doubleclick.net^` (matches domain & all subdomains in O(labels) time)
- * - Exception allowlist rules: `@@||trusted.example.com^`
- * - Third-party modifier: `$third-party` or `$3p`
- * - URL path / substring patterns: `/pagead/`, `/ads/banner`
- * - Tracking query-parameter stripping (`utm_*`, `fbclid`, `gclid`, etc.)
+ * Evaluation phases (matching Brave's adblock-rust architecture):
+ * 1. **Important rules (`$important`)** — short-circuit immediately without consulting exceptions.
+ * 2. **Redirect rules (`$redirect=noopjs|noopjson|1x1-gif`)** — checked against exceptions, returning
+ *    valid MIME-typed placeholder payloads so scripts don't break or trigger anti-adblock checks.
+ * 3. **Standard / Aggressive filters** — O(labels) domain map + rarest-token inverted index.
+ * 4. **Exceptions (`@@`)** — negate Phase 2/3 matches.
  */
 class AdBlockFilterEngine(
-    initialRules: List<String> = DEFAULT_CORE_RULES
+    initialRules: List<String> = DEFAULT_CORE_RULES,
+    @Volatile var mode: ShieldMode = ShieldMode.AGGRESSIVE
 ) {
     private val blockedDomains = ConcurrentHashMap<String, BlockCategory>()
     private val blockedThirdPartyDomains = ConcurrentHashMap<String, BlockCategory>()
     private val exceptionDomains = ConcurrentHashMap.newKeySet<String>()
+
+    private val importantRules = mutableListOf<CompiledPatternRule>()
+    private val redirectRules = mutableListOf<CompiledPatternRule>()
     private val patternRules = mutableListOf<CompiledPatternRule>()
     private val exceptionPatternRules = mutableListOf<CompiledPatternRule>()
+
+    // Inverted token index (rarest token -> rules) + fallback list for tokenless rules
+    private val tokenIndex = HashMap<String, MutableList<CompiledPatternRule>>()
+    private val fallbackPatternRules = mutableListOf<CompiledPatternRule>()
+
     private val pausedPageHosts = ConcurrentHashMap.newKeySet<String>()
 
     init {
@@ -58,21 +94,53 @@ class AdBlockFilterEngine(
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) continue
-            if (line.contains("##") || line.contains("#@#")) continue // Cosmetic rules handled by CosmeticAndScriptletShield
+            if (line.contains("##") || line.contains("#@#") || line.contains("#?#")) continue
 
             val isException = line.startsWith("@@")
             val body = if (isException) line.substring(2) else line
             val parts = body.split("$", limit = 2)
             val rulePart = parts[0].trim().lowercase(Locale.ROOT)
-            val options = parts.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
-            val thirdPartyOnly = options.contains("third-party") || options.split(",").any { it.trim() == "3p" }
+            val optionsRaw = parts.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+            val optionTokens = optionsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+            val thirdPartyOnly = optionTokens.any { it == "third-party" || it == "3p" }
+            val firstPartyOnly = optionTokens.any { it == "first-party" || it == "1p" || it == "~third-party" }
+            val isImportant = optionTokens.any { it == "important" }
+
+            val domainOpt = optionTokens.firstOrNull { it.startsWith("domain=") }
+            val allowedDomains = domainOpt
+                ?.removePrefix("domain=")
+                ?.split("|")
+                ?.map { it.trim().trimStart('.') }
+                ?.filter { it.isNotEmpty() && !it.startsWith("~") }
+                ?.toSet()
+                .orEmpty()
+
+            val redirectOpt = optionTokens.firstOrNull { it.startsWith("redirect=") }
+                ?.removePrefix("redirect=")
+            val redirectResource = when (redirectOpt) {
+                "noopjs", "noop.js" -> RedirectResource.NOOP_JS
+                "noopjson", "noop.json" -> RedirectResource.NOOP_JSON
+                "1x1-gif", "1x1.gif" -> RedirectResource.TRANSPARENT_GIF
+                "empty", "nooptext" -> RedirectResource.EMPTY_TEXT
+                else -> RedirectResource.NONE
+            }
+
             val category = when {
-                options.contains("tracker") -> BlockCategory.TRACKER
-                options.contains("popup") -> BlockCategory.POPUP_REDIRECT
+                optionTokens.any { it == "tracker" } -> BlockCategory.TRACKER
+                optionTokens.any { it == "popup" } -> BlockCategory.POPUP_REDIRECT
                 else -> BlockCategory.AD_NETWORK
             }
 
-            if (rulePart.startsWith("||") && rulePart.endsWith("^") && !rulePart.substring(2, rulePart.length - 1).contains("/")) {
+            val isPureDomainRule = rulePart.startsWith("||") &&
+                rulePart.endsWith("^") &&
+                !rulePart.substring(2, rulePart.length - 1).contains("/") &&
+                !isImportant &&
+                redirectResource == RedirectResource.NONE &&
+                allowedDomains.isEmpty() &&
+                !firstPartyOnly
+
+            if (isPureDomainRule) {
                 val host = rulePart.substring(2, rulePart.length - 1).trimStart('.')
                 if (host.isNotEmpty()) {
                     when {
@@ -88,12 +156,34 @@ class AdBlockFilterEngine(
                         raw = line,
                         pattern = cleaned,
                         thirdPartyOnly = thirdPartyOnly,
+                        firstPartyOnly = firstPartyOnly,
                         isException = isException,
-                        category = category
+                        isImportant = isImportant,
+                        allowedDomains = allowedDomains,
+                        category = category,
+                        redirectResource = redirectResource
                     )
-                    if (isException) exceptionPatternRules += compiled else patternRules += compiled
+                    when {
+                        isException -> exceptionPatternRules += compiled
+                        isImportant -> importantRules += compiled
+                        redirectResource != RedirectResource.NONE -> redirectRules += compiled
+                        else -> {
+                            patternRules += compiled
+                            indexPatternRule(compiled)
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    private fun indexPatternRule(rule: CompiledPatternRule) {
+        val tokens = extractTokens(rule.pattern).filterNot { it in COMMON_STOP_TOKENS }
+        val chosen = tokens.maxByOrNull { it.length }
+        if (chosen != null) {
+            tokenIndex.getOrPut(chosen) { mutableListOf() }.add(rule)
+        } else {
+            fallbackPatternRules += rule
         }
     }
 
@@ -115,45 +205,135 @@ class AdBlockFilterEngine(
             return FilterDecision(false)
         }
 
-        // 1. Check domain exceptions first
-        if (matchesDomainSet(reqHost, exceptionDomains)) {
-            return FilterDecision(false)
-        }
-
         val lowerUrl = requestUrl.lowercase(Locale.ROOT)
         val isThirdParty = pageHost != null && !isSameSite(reqHost, pageHost)
+        val isFirstParty = pageHost != null && !isThirdParty
 
-        // 2. Check pattern exceptions
-        for (ex in exceptionPatternRules) {
-            if (ex.thirdPartyOnly && !isThirdParty) continue
-            if (lowerUrl.contains(ex.pattern)) return FilterDecision(false)
+        // PHASE 1: Important rules (short-circuit immediately, bypassing exceptions)
+        for (rule in importantRules) {
+            if (matchesCompiledRule(rule, lowerUrl, pageHost, isThirdParty, isFirstParty)) {
+                return FilterDecision(
+                    blocked = true,
+                    matchedRule = rule.raw,
+                    category = rule.category,
+                    redirectResource = if (rule.redirectResource != RedirectResource.NONE) {
+                        rule.redirectResource
+                    } else {
+                        inferRedirectForUrl(lowerUrl)
+                    }
+                )
+            }
         }
 
-        // 3. Fast O(labels) domain suffix match against blocked hosts
+        // Helper for Phase 4 Exceptions (evaluated before accepting Phase 2 or Phase 3 blocks)
+        fun isExcepted(): Boolean {
+            if (matchesDomainSet(reqHost, exceptionDomains)) return true
+            for (ex in exceptionPatternRules) {
+                if (matchesCompiledRule(ex, lowerUrl, pageHost, isThirdParty, isFirstParty)) return true
+            }
+            return false
+        }
+
+        // PHASE 2: Redirect rules (noopjs, noopjson, 1x1-gif)
+        for (rule in redirectRules) {
+            if (matchesCompiledRule(rule, lowerUrl, pageHost, isThirdParty, isFirstParty)) {
+                if (isExcepted()) return FilterDecision(false)
+                return FilterDecision(
+                    blocked = true,
+                    matchedRule = rule.raw,
+                    category = rule.category,
+                    redirectResource = rule.redirectResource
+                )
+            }
+        }
+
+        // PHASE 3A: Fast O(labels) domain suffix match against blocked hosts
         lookupDomainMap(reqHost, blockedDomains)?.let { (matchedDomain, cat) ->
-            return FilterDecision(blocked = true, matchedRule = "||$matchedDomain^", category = cat)
+            if (isExcepted()) return FilterDecision(false)
+            return FilterDecision(
+                blocked = true,
+                matchedRule = "||$matchedDomain^",
+                category = cat,
+                redirectResource = inferRedirectForUrl(lowerUrl)
+            )
         }
 
         if (isThirdParty) {
             lookupDomainMap(reqHost, blockedThirdPartyDomains)?.let { (matchedDomain, cat) ->
-                return FilterDecision(blocked = true, matchedRule = "||$matchedDomain^\$third-party", category = cat)
+                if (isExcepted()) return FilterDecision(false)
+                return FilterDecision(
+                    blocked = true,
+                    matchedRule = "||$matchedDomain^\$third-party",
+                    category = cat,
+                    redirectResource = inferRedirectForUrl(lowerUrl)
+                )
             }
         }
 
-        // 4. URL path/pattern rules
-        for (rule in patternRules) {
-            if (rule.thirdPartyOnly && !isThirdParty) continue
-            if (lowerUrl.contains(rule.pattern)) {
-                return FilterDecision(blocked = true, matchedRule = rule.raw, category = rule.category)
+        // PHASE 3B: Token-indexed pattern rules (O(url_tokens) lookup instead of full linear scan)
+        val urlTokens = extractTokens(lowerUrl)
+        for (tok in urlTokens) {
+            val bucket = tokenIndex[tok] ?: continue
+            for (rule in bucket) {
+                if (matchesCompiledRule(rule, lowerUrl, pageHost, isThirdParty, isFirstParty)) {
+                    if (isExcepted()) return FilterDecision(false)
+                    return FilterDecision(
+                        blocked = true,
+                        matchedRule = rule.raw,
+                        category = rule.category,
+                        redirectResource = inferRedirectForUrl(lowerUrl)
+                    )
+                }
+            }
+        }
+        for (rule in fallbackPatternRules) {
+            if (matchesCompiledRule(rule, lowerUrl, pageHost, isThirdParty, isFirstParty)) {
+                if (isExcepted()) return FilterDecision(false)
+                return FilterDecision(
+                    blocked = true,
+                    matchedRule = rule.raw,
+                    category = rule.category,
+                    redirectResource = inferRedirectForUrl(lowerUrl)
+                )
             }
         }
 
         return FilterDecision(false)
     }
 
+    private fun matchesCompiledRule(
+        rule: CompiledPatternRule,
+        lowerUrl: String,
+        pageHost: String?,
+        isThirdParty: Boolean,
+        isFirstParty: Boolean
+    ): Boolean {
+        if (rule.thirdPartyOnly && !isThirdParty) return false
+        if (rule.firstPartyOnly && !isFirstParty) return false
+        // In STANDARD mode (non-important), allow first-party resources (Brave Shields Standard behavior)
+        if (!rule.isImportant && !rule.isException && mode == ShieldMode.STANDARD && isFirstParty) {
+            return false
+        }
+        if (rule.allowedDomains.isNotEmpty()) {
+            if (pageHost == null || !matchesDomainSet(pageHost, rule.allowedDomains)) return false
+        }
+        return lowerUrl.contains(rule.pattern)
+    }
+
+    private fun inferRedirectForUrl(lowerUrl: String): RedirectResource {
+        val path = lowerUrl.substringBefore('?')
+        return when {
+            path.endsWith(".js") || lowerUrl.contains("ptracking") -> RedirectResource.NOOP_JS
+            path.endsWith(".json") || lowerUrl.contains("/youtubei/v1/log_event") -> RedirectResource.NOOP_JSON
+            path.endsWith(".gif") || path.endsWith(".png") || lowerUrl.contains("pagead/interaction") -> RedirectResource.TRANSPARENT_GIF
+            else -> RedirectResource.EMPTY_TEXT
+        }
+    }
+
     /**
-     * Strips common cross-site tracking query parameters (`utm_*`, `fbclid`, `gclid`, etc.)
-     * while preserving functional query parameters.
+     * Strips cross-site tracking query parameters (`utm_*`, `fbclid`, `gclid`, plus Brave's
+     * `clean-urls.json` YouTube parameters `si`, `pp`, `feature`, `kw`) while preserving
+     * functional parameters (`v`, `list`, `t`, `index`, `q`).
      */
     fun stripTrackingParams(url: String): String {
         val qIdx = url.indexOf('?')
@@ -164,9 +344,15 @@ class AdBlockFilterEngine(
         val fragment = if (fragIdx >= 0) url.substring(fragIdx) else ""
         if (query.isBlank()) return url
 
+        val host = extractHost(url).orEmpty()
+        val isYouTube = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+
         val kept = query.split('&').filter { pair ->
             val key = pair.substringBefore('=').lowercase(Locale.ROOT)
-            key.isNotEmpty() && !TRACKING_QUERY_PARAMS.contains(key) && !key.startsWith("utm_")
+            if (key.isEmpty()) return@filter false
+            if (TRACKING_QUERY_PARAMS.contains(key) || key.startsWith("utm_")) return@filter false
+            if (isYouTube && YOUTUBE_CLEAN_URL_PARAMS.contains(key)) return@filter false
+            true
         }
         return if (kept.isEmpty()) {
             base + fragment
@@ -197,10 +383,25 @@ class AdBlockFilterEngine(
     }
 
     companion object {
+        private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9_]+")
+        private val COMMON_STOP_TOKENS = setOf("http", "https", "www", "com", "net", "org", "api", "v1", "js", "json")
+
         private val TRACKING_QUERY_PARAMS = setOf(
             "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid",
             "igshid", "si", "ref_src", "ref_url", "_hsenc", "_hsmi", "spm", "vero_id"
         )
+
+        // Brave clean-urls.json YouTube tracking params (preserves v, list, t, index, q)
+        private val YOUTUBE_CLEAN_URL_PARAMS = setOf(
+            "pp", "feature", "kw", "ab_channel"
+        )
+
+        internal fun extractTokens(input: String): Set<String> {
+            return input.lowercase(Locale.ROOT)
+                .split(TOKEN_SPLIT_REGEX)
+                .filter { it.length >= 3 }
+                .toSet()
+        }
 
         fun extractHost(url: String): String? {
             return runCatching {
@@ -233,8 +434,7 @@ class AdBlockFilterEngine(
         }
 
         /**
-         * Curated built-in EasyList / EasyPrivacy core filter rules covering major ad networks,
-         * programmatic exchanges, pop-under scripts, and cross-site trackers.
+         * Curated built-in EasyList / EasyPrivacy / Brave Shields / uAssets core filter rules.
          */
         val DEFAULT_CORE_RULES: List<String> = listOf(
             // Major ad networks & exchanges
@@ -248,87 +448,85 @@ class AdBlockFilterEngine(
             "||amazon-adsystem.com^",
             "||criteo.com^",
             "||criteo.net^",
+            "||taboola.com^",
+            "||outbrain.com^",
             "||pubmatic.com^",
             "||rubiconproject.com^",
             "||openx.net^",
             "||casalemedia.com^",
             "||indexww.com^",
-            "||taboola.com^",
-            "||outbrain.com^",
+            "||moatads.com^",
+            "||media.net^",
             "||mgid.com^",
             "||revcontent.com^",
-            "||media.net^",
-            "||adroll.com^",
+            "||popads.net^\$popup",
+            "||popcash.net^\$popup",
+            "||propellerads.com^\$popup",
+            "||adsterra.com^\$popup",
+            "||exoclick.com^\$popup",
+            "||zedo.com^",
+            "||serving-sys.com^",
             "||smartadserver.com^",
             "||yieldmo.com^",
             "||sharethrough.com^",
             "||triplelift.com^",
-            "||3lift.com^",
+            "||33across.com^",
             "||bidswitch.net^",
-            "||moatads.com^",
-            "||adsafeprotected.com^",
-            "||doubleverify.com^",
+            "||spotxchange.com^",
+            "||teads.tv^",
             "||unityads.unity3d.com^",
             "||applovin.com^",
-            "||inmobi.com^",
             "||vungle.com^",
-            "||ironsrc.com^",
-            // Pop-under / aggressive redirect networks
-            "||popads.net^\$popup",
-            "||popcash.net^\$popup",
-            "||propellerads.com^\$popup",
-            "||exoclick.com^\$popup",
-            "||juicyads.com^\$popup",
-            "||adsterra.com^\$popup",
-            "||hilltopads.net^\$popup",
-            "||clickadu.com^\$popup",
-            "||onclickmax.com^\$popup",
-            // Trackers & analytics beacons (third-party)
-            "||google-analytics.com^\$third-party,tracker",
-            "||googletagmanager.com^\$third-party,tracker",
-            "||scorecardresearch.com^\$third-party,tracker",
-            "||quantserve.com^\$third-party,tracker",
-            "||hotjar.com^\$third-party,tracker",
-            "||fullstory.com^\$third-party,tracker",
-            "||mixpanel.com^\$third-party,tracker",
-            "||segment.io^\$third-party,tracker",
-            "||amplitude.com^\$third-party,tracker",
-            "||clarity.ms^\$third-party,tracker",
+            "||inmobi.com^",
+            "||chartboost.com^",
+
+            // Cross-site analytics, session replay & trackers
+            "||google-analytics.com^\$tracker",
+            "||googletagmanager.com^\$tracker",
+            "||googletagservices.com^\$tracker",
             "||connect.facebook.net^\$third-party,tracker",
-            "||ads-twitter.com^\$third-party,tracker",
-            "||analytics.tiktok.com^\$third-party,tracker",
-            "||bat.bing.com^\$third-party,tracker",
-            "||branch.io^\$third-party,tracker",
-            "||appsflyer.com^\$third-party,tracker",
-            "||adjust.com^\$third-party,tracker",
-            // Common ad URL path patterns
-            "/pagead/js/",
+            "||pixel.facebook.com^\$tracker",
+            "||analytics.tiktok.com^\$tracker",
+            "||ads-twitter.com^\$tracker",
+            "||static.ads-twitter.com^\$tracker",
+            "||bat.bing.com^\$tracker",
+            "||hotjar.com^\$tracker",
+            "||fullstory.com^\$tracker",
+            "||mixpanel.com^\$tracker",
+            "||segment.io^\$tracker",
+            "||amplitude.com^\$tracker",
+            "||scorecardresearch.com^\$tracker",
+            "||quantserve.com^\$tracker",
+            "||newrelic.com^\$tracker",
+            "||nr-data.net^\$tracker",
+            "||clarity.ms^\$tracker",
+            "||branch.io^\$tracker",
+            "||appsflyer.com^\$tracker",
+            "||adjust.com^\$tracker",
+
+            // Brave Shields / uAssets / NoYouTubeAds first-party & telemetry rules (Aggressive)
+            "/pagead/adview\$important,redirect=1x1-gif",
+            "/pagead/interaction/\$important,redirect=1x1-gif",
             "/pagead/ads",
+            "/api/stats/ads\$important,redirect=1x1-gif",
+            "/api/stats/atr\$important,redirect=1x1-gif",
+            "/api/stats/qoe?adformat=\$important,redirect=empty",
+            "/youtubei/v1/log_event\$redirect=noopjson,tracker",
+            "/youtubei/v1/ad_break\$important,redirect=noopjson",
+            "/ptracking\$redirect=noopjs,tracker",
+            "/get_midroll_info\$important,redirect=noopjson",
+            "/get_video_info?adformat=\$important",
+            "googleads.g.doubleclick.net",
+            "pagead2.googlesyndication.com",
+            "static.doubleclick.net",
             "/ads/banner",
             "/adserver/",
-            "/ad-delivery/",
-            "/prebid.js",
-            "/gpt/pubads_impl",
-            "googlesyndication.com/tag/js/",
-            // YouTube & YouTube Music Aggressive 1st-party + 3rd-party ad/telemetry endpoints
-            "||s0.2mdn.net^",
-            "||static.doubleclick.net^",
-            "||googleads.g.doubleclick.net^",
-            "||pubads.g.doubleclick.net^",
-            "||securepubads.g.doubleclick.net^",
-            "||pagead2.googlesyndication.com^",
-            "||tpc.googlesyndication.com^",
-            "||www.youtube.com/pagead",
-            "||m.youtube.com/pagead",
-            "||music.youtube.com/pagead",
-            "/pagead/",
-            "/api/stats/ads",
-            "/api/stats/atr",
-            "/api/stats/qoe?",
-            "/get_midroll_info",
-            "/ptracking",
-            "youtubei/v1/log_event",
-            "youtubei/v1/ad_break"
+            "/ad_beacon",
+            "/doubleclick/",
+            "/prebid.js\$redirect=noopjs",
+            "/gpt.js\$redirect=noopjs",
+            "/adsbygoogle.js\$redirect=noopjs",
+            "_ad_\$3p,domain=youtube.com|music.youtube.com"
         )
     }
 }

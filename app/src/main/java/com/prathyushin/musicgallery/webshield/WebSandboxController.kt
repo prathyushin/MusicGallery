@@ -163,11 +163,7 @@ class HardenedSandboxWebViewClient(
         if (decision.blocked) {
             stats.recordNetworkBlock(AdBlockFilterEngine.extractHost(url))
             onStatsChanged()
-            return WebResourceResponse(
-                "text/plain",
-                "utf-8",
-                ByteArrayInputStream(ByteArray(0))
-            )
+            return buildNoopRedirectResponse(decision.redirectResource)
         }
         return null
     }
@@ -208,6 +204,41 @@ class HardenedSandboxWebViewClient(
             stats.recordCosmeticPass()
             onStatsChanged()
         }
+    }
+    private fun buildNoopRedirectResponse(resource: RedirectResource): WebResourceResponse {
+        return when (resource) {
+            RedirectResource.NOOP_JS -> WebResourceResponse(
+                "application/javascript",
+                "utf-8",
+                ByteArrayInputStream("(function(){})();".toByteArray(Charsets.UTF_8))
+            )
+            RedirectResource.NOOP_JSON -> WebResourceResponse(
+                "application/json",
+                "utf-8",
+                ByteArrayInputStream("{}".toByteArray(Charsets.UTF_8))
+            )
+            RedirectResource.TRANSPARENT_GIF -> WebResourceResponse(
+                "image/gif",
+                null,
+                ByteArrayInputStream(TRANSPARENT_1X1_GIF)
+            )
+            RedirectResource.EMPTY_TEXT, RedirectResource.NONE -> WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
+    }
+
+    companion object {
+        // Valid 43-byte 1x1 transparent GIF (Brave adblock-resources 1x1.gif placeholder)
+        private val TRANSPARENT_1X1_GIF = byteArrayOf(
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00,
+            0x80.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0x21, 0xF9.toByte(), 0x04, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+            0x02, 0x02, 0x44, 0x01, 0x00, 0x3B
+        )
     }
 }
 

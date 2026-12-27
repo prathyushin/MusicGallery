@@ -57,7 +57,10 @@ object CosmeticAndScriptletShield {
         "ytmusic-mealbar-promo-renderer",
         "ytmusic-statement-banner-renderer",
         "ytm-mealbar-promo-renderer",
-        "ytmusic-popup-container tp-yt-paper-dialog"
+        "ytmusic-popup-container tp-yt-paper-dialog",
+        "ytd-enforcement-message-view-model",
+        "ytmusic-enforcement-message-view-model",
+        ".ytp-paid-content-overlay"
     )
 
     private val siteSpecificSelectors = HashMap<String, List<String>>().apply {
@@ -183,8 +186,25 @@ object CosmeticAndScriptletShield {
                       try {
                         urlStr = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
                       } catch (e) {}
-                      var shouldPrune = /\/youtubei\/v1\/(player|next|browse)|\/watch\?|\/playlist\?/.test(urlStr);
-                      var p = origFetch.apply(this, arguments);
+                      var isPlayerReq = /\/youtubei\/v1\/(player|get_watch)/.test(urlStr);
+                      var shouldPrune = isPlayerReq || /\/youtubei\/v1\/(next|browse)|\/watch\?|\/playlist\?/.test(urlStr);
+                      // Brave #56550 & trusted-prune-inbound-object: clean inbound player JSON body for non-Premium sessions
+                      if (isPlayerReq && init && typeof init.body === 'string' && init.body.charAt(0) === '{') {
+                        try {
+                          var isPremium = !!(window.ytInitialData && JSON.stringify(window.ytInitialData.topbar || '').indexOf('YOUTUBE_PREMIUM_LOGO') !== -1);
+                          if (!isPremium) {
+                            var reqBody = JSON.parse(init.body);
+                            if (reqBody && reqBody.context && reqBody.context.client && reqBody.context.client.configInfo) {
+                              delete reqBody.context.client.configInfo.appInstallData;
+                            }
+                            if (reqBody && !reqBody.params) {
+                              reqBody.params = 'eAFgAQ';
+                            }
+                            init = Object.assign({}, init, { body: JSON.stringify(reqBody) });
+                          }
+                        } catch (e) {}
+                      }
+                      var p = origFetch.call(this, input, init);
                       if (!shouldPrune) return p;
                       return p.then(function(resp) {
                         try {
@@ -246,8 +266,13 @@ object CosmeticAndScriptletShield {
                   Object.defineProperty(document, 'visibilityState', { configurable: true, get: function() { return 'visible'; } });
                   var origAddDocListener = document.addEventListener.bind(document);
                   document.addEventListener = function(type, listener, options) {
-                    if (type === 'visibilitychange' || type === 'webkitvisibilitychange') return;
+                    if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') return;
                     return origAddDocListener(type, listener, options);
+                  };
+                  var origAddWinListener = window.addEventListener.bind(window);
+                  window.addEventListener = function(type, listener, options) {
+                    if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') return;
+                    return origAddWinListener(type, listener, options);
                   };
                 } catch (e) {}
               }
@@ -286,18 +311,24 @@ object CosmeticAndScriptletShield {
                         snacks[s].style.setProperty('display', 'none', 'important');
                       }
                     }
-                    // SSAI bleed auto-skipper fallback: if an ad frame still renders, mute + fast-forward + click skip
+                    // SSAI bleed auto-skipper with clean unmute recovery once ad clears
                     var player = document.querySelector('.html5-video-player');
+                    var video = player ? player.querySelector('video') : document.querySelector('video');
                     if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
-                      var video = player.querySelector('video');
                       if (video) {
-                        video.muted = true;
+                        if (!video.muted) {
+                          window.__mgMutedForAd = true;
+                          video.muted = true;
+                        }
                         if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
                           video.currentTime = video.duration;
                         }
                       }
                       var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button');
                       if (skipBtn) skipBtn.click();
+                    } else if (window.__mgMutedForAd && video) {
+                      video.muted = false;
+                      window.__mgMutedForAd = false;
                     }
                   } catch (e) {}
                 }

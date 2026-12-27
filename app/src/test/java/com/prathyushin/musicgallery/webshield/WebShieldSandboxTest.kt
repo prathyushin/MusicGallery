@@ -175,4 +175,51 @@ class WebShieldSandboxTest {
         assertTrue(YtClientDomBridge.buildSeekToJs(42.5).contains("currentTime = 42.5"))
         assertTrue(YtClientDomBridge.buildPlayJs().contains("v.play()"))
     }
+
+    @Test
+    fun fourPhaseEngineSupportsImportantRedirectsAndAggressiveMode() {
+        val engine = AdBlockFilterEngine(mode = ShieldMode.AGGRESSIVE)
+        // Phase 1 $important rule beats @@ exception
+        engine.loadRules(listOf("@@/api/stats/ads"))
+        val importantDecision = engine.evaluate(
+            requestUrl = "https://music.youtube.com/api/stats/ads?v=abc",
+            pageUrl = "https://music.youtube.com/watch?v=abc"
+        )
+        assertTrue(importantDecision.blocked)
+        assertEquals(RedirectResource.TRANSPARENT_GIF, importantDecision.redirectResource)
+
+        // Phase 2 $redirect=noopjson returns NOOP_JSON placeholder
+        val logEventDecision = engine.evaluate(
+            requestUrl = "https://music.youtube.com/youtubei/v1/log_event?key=1",
+            pageUrl = "https://music.youtube.com/watch?v=abc"
+        )
+        assertTrue(logEventDecision.blocked)
+        assertEquals(RedirectResource.NOOP_JSON, logEventDecision.redirectResource)
+
+        // Standard mode skips non-important first-party rules, Aggressive blocks them
+        val standardEngine = AdBlockFilterEngine(mode = ShieldMode.STANDARD)
+        val firstPartyStandard = standardEngine.evaluate(
+            requestUrl = "https://music.youtube.com/youtubei/v1/log_event?key=1",
+            pageUrl = "https://music.youtube.com/watch?v=abc"
+        )
+        assertFalse(firstPartyStandard.blocked)
+
+        // Brave clean-urls.json strips si & pp while keeping v & list
+        val cleaned = engine.stripTrackingParams(
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123&si=trackme&pp=ygUIbWFsYXlhbGFt"
+        )
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123", cleaned)
+    }
+
+    @Test
+    fun documentStartScriptIncludesBraveSabrContextAndSsaiUnmuteRecovery() {
+        val js = CosmeticAndScriptletShield.buildDocumentStartScript()
+        assertTrue(js.contains("window !== window.top"))
+        assertTrue(js.contains("YOUTUBE_PREMIUM_LOGO"))
+        assertTrue(js.contains("eAFgAQ"))
+        assertTrue(js.contains("appInstallData"))
+        assertTrue(js.contains("pagehide"))
+        assertTrue(js.contains("__mgMutedForAd"))
+        assertTrue(js.contains("removeAttribute('inert')"))
+    }
 }
