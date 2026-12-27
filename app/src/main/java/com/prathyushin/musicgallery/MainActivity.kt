@@ -547,7 +547,7 @@ fun MusicGalleryApp(
     val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
     LaunchedEffect(Unit) {
-        ExplorerFeatureFlags.syncFromPrefs(context)
+        ExplorerFeatureFlags.syncFromPrefs(context, defaultEnabled = youtubePlugin != null)
     }
     LaunchedEffect(youtubeExplorerEnabled) {
         if (!youtubeExplorerEnabled) explorerSegment = 0

@@ -18,17 +18,21 @@ object ExplorerFeatureFlags {
     private val _youtubeEnabled = MutableStateFlow(false)
     val youtubeEnabled: StateFlow<Boolean> = _youtubeEnabled.asStateFlow()
 
-    fun syncFromPrefs(context: Context): Boolean {
-        val enabled = isYoutubeExplorerEnabled(context)
+    fun syncFromPrefs(context: Context, defaultEnabled: Boolean = false): Boolean {
+        val enabled = isYoutubeExplorerEnabled(context, defaultEnabled = defaultEnabled)
         _youtubeEnabled.value = enabled
         return enabled
     }
 
-    fun isYoutubeExplorerEnabled(context: Context): Boolean {
+    fun isYoutubeExplorerEnabled(context: Context, defaultEnabled: Boolean = false): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val remoteKilled = prefs.getBoolean(KEY_YT_REMOTE_KILLED, false)
         if (remoteKilled) return false
-        return prefs.getBoolean(KEY_YT_LOCAL_ENABLED, false)
+        return if (prefs.contains(KEY_YT_LOCAL_ENABLED)) {
+            prefs.getBoolean(KEY_YT_LOCAL_ENABLED, defaultEnabled)
+        } else {
+            defaultEnabled
+        }
     }
 
     fun isRemoteKillSwitchActive(context: Context): Boolean {

@@ -49,12 +49,37 @@ class PublicMusicChartsClientTest {
     }
 
     @Test
-    fun parseDeezerChartJson_extractsGlobalTracks() {
+    fun parseItunesRssJson_extractsAudioEnclosurePreviewUrl() {
+        val json = """
+            {
+              "feed": {
+                "entry": [
+                  {
+                    "im:name": { "label": "Aasa Kooda" },
+                    "im:artist": { "label": "Sai Abhyankkar" },
+                    "link": [
+                      { "attributes": { "rel": "alternate", "type": "text/html", "href": "https://music.apple.com/track" } },
+                      { "attributes": { "rel": "enclosure", "type": "audio/x-m4a", "href": "https://audio-ssl.itunes.apple.com/preview.m4a" } }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val entries = PublicMusicChartsClient.parseItunesRssJson(json, limit = 10)
+        assertEquals(1, entries.size)
+        assertEquals("https://audio-ssl.itunes.apple.com/preview.m4a", entries[0].previewUrl)
+    }
+
+    @Test
+    fun parseDeezerChartJson_extractsGlobalTracksAndPreviewUrl() {
         val json = """
             {
               "data": [
                 {
                   "title": "Blinding Lights",
+                  "preview": "https://cdns-preview.dzcdn.net/stream/preview.mp3",
                   "artist": { "name": "The Weeknd" },
                   "album": {
                     "title": "After Hours",
@@ -71,6 +96,7 @@ class PublicMusicChartsClientTest {
         assertEquals("The Weeknd", entries[0].artist)
         assertEquals("After Hours", entries[0].album)
         assertEquals("https://e-cdns-images.dzcdn.net/images/cover/1000x1000.jpg", entries[0].artworkUrl)
+        assertEquals("https://cdns-preview.dzcdn.net/stream/preview.mp3", entries[0].previewUrl)
     }
 
     @Test

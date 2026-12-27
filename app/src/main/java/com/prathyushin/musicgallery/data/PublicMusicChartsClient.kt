@@ -38,6 +38,7 @@ data class PublicChartEntry(
 
 sealed class ChartResolutionOutcome {
     data class ResolvedFullTrack(val track: Track) : ChartResolutionOutcome()
+    data class ResolvedPreviewTrack(val track: Track) : ChartResolutionOutcome()
     data class FallbackSearchQuery(val query: String) : ChartResolutionOutcome()
 }
 
@@ -227,6 +228,25 @@ object PublicMusicChartsClient {
             )
         }
 
+        val preview = entry.previewUrl?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        if (preview != null) {
+            val stableId = -((preview.hashCode().toLong() and 0x7FFFFFFFL) + 800_000_000L)
+            val previewTrack = Track(
+                id = stableId,
+                title = entry.title,
+                artist = entry.artist,
+                album = entry.album.ifBlank { "Top Charts Preview" },
+                albumId = 0L,
+                durationMs = if (entry.durationMs > 0L) entry.durationMs else 30_000L,
+                filePath = preview,
+                folderName = "Top Charts",
+                year = 2026,
+                artworkUri = entry.artworkUrl.ifBlank { null },
+                contentUri = preview
+            )
+            return@withContext ChartResolutionOutcome.ResolvedPreviewTrack(previewTrack)
+        }
+
         ChartResolutionOutcome.FallbackSearchQuery(fullQuery.ifBlank { entry.title })
     }
 
@@ -333,13 +353,32 @@ object PublicMusicChartsClient {
                     .replace("60x60bb", "600x600bb")
             }
 
+            var previewUrl: String? = null
+            val linksAny = item.opt("link")
+            val linkList = when (linksAny) {
+                is JSONArray -> (0 until linksAny.length()).mapNotNull { linksAny.optJSONObject(it) }
+                is JSONObject -> listOf(linksAny)
+                else -> emptyList()
+            }
+            for (lk in linkList) {
+                val attrs = lk.optJSONObject("attributes") ?: continue
+                val rel = attrs.optString("rel")
+                val type = attrs.optString("type")
+                val href = attrs.optString("href").trim()
+                if (rel.equals("enclosure", ignoreCase = true) && type.startsWith("audio/", ignoreCase = true) && href.startsWith("http", ignoreCase = true)) {
+                    previewUrl = href
+                    break
+                }
+            }
+
             out += PublicChartEntry(
                 rank = out.size + 1,
                 title = title,
                 artist = artist,
                 album = album,
                 artworkUrl = bestArt,
-                genre = genre
+                genre = genre,
+                previewUrl = previewUrl
             )
         }
         return out
@@ -365,13 +404,15 @@ object PublicMusicChartsClient {
                 }
             }.trim()
 
+            val previewUrl = item.optString("preview").trim().takeIf { it.startsWith("http", ignoreCase = true) }
             out += PublicChartEntry(
                 rank = out.size + 1,
                 title = title,
                 artist = artist,
                 album = album,
                 artworkUrl = art,
-                genre = ""
+                genre = "",
+                previewUrl = previewUrl
             )
         }
         return out

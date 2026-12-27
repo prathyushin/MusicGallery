@@ -1142,6 +1142,14 @@ fun OpenMusicScreen(
                                     is ChartResolutionOutcome.ResolvedFullTrack -> {
                                         onPlayStreamTrack(outcome.track)
                                     }
+                                    is ChartResolutionOutcome.ResolvedPreviewTrack -> {
+                                        onPlayStreamTrack(outcome.track)
+                                        Toast.makeText(
+                                            context,
+                                            "Playing preview · Full song not in local or open catalogs",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                     is ChartResolutionOutcome.FallbackSearchQuery -> {
                                         searchInput = outcome.query
                                         activeQuery = outcome.query

@@ -571,7 +571,7 @@ private fun SettingsHomeList(
                         TelegramSettingsDivider()
                         val settingsContext = LocalContext.current
                         val ytFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
-                        LaunchedEffect(Unit) { ExplorerFeatureFlags.syncFromPrefs(settingsContext) }
+                        LaunchedEffect(Unit) { ExplorerFeatureFlags.syncFromPrefs(settingsContext, defaultEnabled = true) }
                         TelegramSettingsRow(
                             icon = Icons.Rounded.Explore,
                             badgeColor = Color(0xFFEF4444),
