@@ -118,6 +118,7 @@ private val ElectricCobalt = Color(0xFF3781FC)
 
 private enum class OpenCatalogProvider(val label: String) {
     SONGS("All Songs"),
+    YT_CLIENT("YT Client"),
     SELF_HOSTED("My Server"),
     SOUNDCLOUD("SoundCloud"),
     PLUGINS("Plugins"),
@@ -290,6 +291,7 @@ fun OpenMusicScreen(
             OpenCatalogProvider.SOMAFM -> SomaFmCatalogClient.fetchChannels(songQuery, pageSize)
             OpenCatalogProvider.FUNKWHALE -> FunkwhaleCatalogClient.searchTracks(songQuery, pageSize, pageIndex)
             OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
+            OpenCatalogProvider.YT_CLIENT,
             OpenCatalogProvider.SELF_HOSTED,
             OpenCatalogProvider.SOUNDCLOUD,
             OpenCatalogProvider.PLUGINS,
@@ -303,6 +305,10 @@ fun OpenMusicScreen(
         provider: OpenCatalogProvider = selectedProvider,
         quickFilter: OpenMusicQuickFilter = selectedQuickFilter
     ) {
+        if (provider == OpenCatalogProvider.YT_CLIENT) {
+            loading = false
+            return
+        }
         val session = feedSessionId + 1
         feedSessionId = session
         loading = true
@@ -879,6 +885,15 @@ fun OpenMusicScreen(
                 }
             }
         )
+    }
+
+    if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
+        YtClientSandboxView(
+            accentColor = accentColor,
+            onExit = { selectedProvider = OpenCatalogProvider.SONGS },
+            modifier = modifier
+        )
+        return
     }
 
     LazyColumn(

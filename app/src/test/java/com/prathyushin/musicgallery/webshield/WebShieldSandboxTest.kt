@@ -106,4 +106,17 @@ class WebShieldSandboxTest {
         store.removeSite(sites.first().id)
         assertTrue(store.loadSites().isEmpty())
     }
+
+    @Test
+    fun ytClientShieldBlocksYouTubeAdEndpointsAndInjectsCosmeticSelectors() {
+        val engine = AdBlockFilterEngine()
+        assertTrue(engine.evaluate("https://m.youtube.com/api/stats/ads?adformat=1", "https://m.youtube.com").blocked)
+        assertTrue(engine.evaluate("https://music.youtube.com/get_midroll_info?v=abc", "https://music.youtube.com").blocked)
+        assertTrue(engine.evaluate("https://m.youtube.com/ptracking?pltype=ad", "https://m.youtube.com").blocked)
+        assertFalse(engine.evaluate("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "https://music.youtube.com").blocked)
+
+        val script = CosmeticAndScriptletShield.buildInjectionScript("music.youtube.com")
+        assertTrue(script.contains("ytm-promoted-sparkles-web-renderer"))
+        assertTrue(script.contains("ytmusic-mealbar-promo-renderer"))
+    }
 }

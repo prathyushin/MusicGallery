@@ -33,7 +33,29 @@ object CosmeticAndScriptletShield {
         ".mgbox"
     )
 
-    private val siteSpecificSelectors = HashMap<String, List<String>>()
+    val YOUTUBE_COSMETIC_SELECTORS: List<String> = listOf(
+        "ytm-promoted-sparkles-web-renderer",
+        "ytm-companion-ad-renderer",
+        "ytm-promoted-video-renderer",
+        "ytm-ad-slot-renderer",
+        "ytm-in-feed-ad-layout-renderer",
+        "ad-slot-renderer",
+        "ytd-ad-slot-renderer",
+        "ytd-promoted-sparkles-web-renderer",
+        ".ytp-ad-overlay-container",
+        ".ytp-ad-module",
+        ".video-ads",
+        "ytmusic-mealbar-promo-renderer",
+        "ytmusic-statement-banner-renderer",
+        "ytm-mealbar-promo-renderer",
+        "#masthead-ad"
+    )
+
+    private val siteSpecificSelectors = HashMap<String, List<String>>().apply {
+        put("youtube.com", YOUTUBE_COSMETIC_SELECTORS)
+        put("m.youtube.com", YOUTUBE_COSMETIC_SELECTORS)
+        put("music.youtube.com", YOUTUBE_COSMETIC_SELECTORS)
+    }
 
     fun registerSiteSelectors(host: String, selectors: List<String>) {
         val cleanHost = AdBlockFilterEngine.normalizeHost(host) ?: return

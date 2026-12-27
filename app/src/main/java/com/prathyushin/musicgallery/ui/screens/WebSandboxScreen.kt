@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -560,4 +561,297 @@ private fun AddWebsiteDialog(
             }
         }
     )
+}
+
+/**
+ * Dedicated Liquid Glass YT Client sandbox embedded inside the Explore ("Streaming World") tab.
+ *
+ * Uses the multi-layer Brave Shields-style blocker (network interception, cosmetic ad hiding,
+ * tracker stripping, and isolated WebView settings) while preserving full native touch,
+ * pinch-to-zoom, and smooth scrolling.
+ */
+@Composable
+fun YtClientSandboxView(
+    accentColor: Color = LiquidColors.Accent,
+    onExit: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val filterEngine = remember { AdBlockFilterEngine() }
+    val stats = remember { ShieldSessionStats() }
+    var useMusicMode by remember { mutableStateOf(true) }
+    var shieldEnabled by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(true) }
+    var blockedTotal by remember { mutableIntStateOf(0) }
+    var showShieldSheet by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val targetUrl = if (useMusicMode) "https://music.youtube.com" else "https://m.youtube.com"
+
+    DisposableEffect(Unit) {
+        stats.reset()
+        onDispose {
+            runCatching { webViewRef?.stopLoading() }
+            runCatching { webViewRef?.destroy() }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+    ) {
+        // Liquid Glass top chrome bar
+        Surface(
+            color = Color(0xFF15181F),
+            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 44.dp circular glass back button
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.10f)),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clickable {
+                            val wv = webViewRef
+                            if (wv != null && wv.canGoBack()) {
+                                wv.goBack()
+                            } else {
+                                onExit()
+                            }
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                // Music / Video Liquid Glass mode capsule
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.06f),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val modes = listOf("Music" to true, "Video" to false)
+                        modes.forEach { (label, isMusic) ->
+                            val selected = useMusicMode == isMusic
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(if (selected) accentColor else Color.Transparent)
+                                    .clickable {
+                                        if (useMusicMode != isMusic) {
+                                            useMusicMode = isMusic
+                                            val nextUrl = if (isMusic) "https://music.youtube.com" else "https://m.youtube.com"
+                                            webViewRef?.loadUrl(nextUrl)
+                                        }
+                                    }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) LiquidColors.contentOnAccent(accentColor) else LiquidColors.TextSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live Shield Pill
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (shieldEnabled) accentColor.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(0.75.dp, if (shieldEnabled) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f)),
+                    modifier = Modifier.clickable { showShieldSheet = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = "Shield Status",
+                            tint = if (shieldEnabled) accentColor else LiquidColors.TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (shieldEnabled) "$blockedTotal" else "Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Reload button
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable { webViewRef?.reload() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reload",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isLoading) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = accentColor,
+                trackColor = Color.Transparent
+            )
+        }
+
+        // Full-bleed hardened sandbox WebView with smooth touch, pinch-zoom & scroll
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(android.graphics.Color.parseColor("#0E1015"))
+                    WebSandboxHardener.applySandboxSettings(this)
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    webChromeClient = WebChromeClient()
+                    webViewClient = HardenedSandboxWebViewClient(
+                        filterEngine = filterEngine,
+                        stats = stats,
+                        isShieldEnabled = { shieldEnabled },
+                        customSelectorsProvider = {
+                            com.prathyushin.musicgallery.webshield.CosmeticAndScriptletShield.YOUTUBE_COSMETIC_SELECTORS
+                        },
+                        onStatsChanged = { blockedTotal = stats.totalBlocked() },
+                        onLoadingChanged = { loading -> isLoading = loading }
+                    )
+                    webViewRef = this
+                    loadUrl(targetUrl)
+                }
+            }
+        )
+    }
+
+    if (showShieldSheet) {
+        AlertDialog(
+            onDismissRequest = { showShieldSheet = false },
+            containerColor = Color(0xFF15181F),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "YT Client Shield",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (shieldEnabled) "Active protection" else "Protection paused",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Ad & Tracker Shield", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = shieldEnabled,
+                            onCheckedChange = { enabled ->
+                                shieldEnabled = enabled
+                                webViewRef?.reload()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = LiquidColors.contentOnAccent(accentColor),
+                                checkedTrackColor = accentColor
+                            )
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+                    Text(
+                        text = "Blocked this session: $blockedTotal (${stats.networkBlocked.get()} ads, ${stats.popupsBlocked.get()} pop-ups, ${stats.trackersStripped.get()} trackers)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        WebSandboxHardener.wipeSandboxSession(webViewRef)
+                        stats.reset()
+                        blockedTotal = 0
+                        showShieldSheet = false
+                        webViewRef?.loadUrl(targetUrl)
+                    }
+                ) {
+                    Text("Clear Session")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShieldSheet = false }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
 }

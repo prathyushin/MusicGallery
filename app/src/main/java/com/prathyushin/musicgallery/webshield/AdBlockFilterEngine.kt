@@ -309,7 +309,14 @@ class AdBlockFilterEngine(
             "/ad-delivery/",
             "/prebid.js",
             "/gpt/pubads_impl",
-            "googlesyndication.com/tag/js/"
+            "googlesyndication.com/tag/js/",
+            // YouTube & video ad/telemetry endpoints
+            "||s0.2mdn.net^",
+            "||static.doubleclick.net^",
+            "/api/stats/ads",
+            "/get_midroll_info",
+            "/ptracking",
+            "youtubei/v1/log_event"
         )
     }
 }
