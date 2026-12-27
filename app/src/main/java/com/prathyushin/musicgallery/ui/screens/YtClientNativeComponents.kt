@@ -1,0 +1,820 @@
+package com.prathyushin.musicgallery.ui.screens
+
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
+import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.motion.tactilePress
+import com.prathyushin.musicgallery.webshield.AdBlockFilterEngine
+import com.prathyushin.musicgallery.webshield.HardenedSandboxWebViewClient
+import com.prathyushin.musicgallery.webshield.ShieldSessionStats
+import com.prathyushin.musicgallery.webshield.WebSandboxHardener
+import com.prathyushin.musicgallery.webshield.YtClientDomBridge
+import com.prathyushin.musicgallery.webshield.YtClientTrack
+import com.prathyushin.musicgallery.webshield.YtPlaybackState
+import kotlinx.coroutines.delay
+
+/**
+ * State holder uniting MusicGallery's native Liquid Glass YT Client cards & mini-player
+ * with the hidden Brave-Shielded official web engine.
+ */
+class YtClientController {
+    val filterEngine = AdBlockFilterEngine()
+    val stats = ShieldSessionStats()
+
+    var tracks by mutableStateOf<List<YtClientTrack>>(emptyList())
+    var loading by mutableStateOf(false)
+    var blockedCount by mutableIntStateOf(0)
+    var playbackState by mutableStateOf(YtPlaybackState())
+    var likedVideoIds by mutableStateOf<Set<String>>(emptySet())
+    var infoTrack by mutableStateOf<YtClientTrack?>(null)
+    var showShieldInfo by mutableStateOf(false)
+    var pendingAutoPlay by mutableStateOf(false)
+
+    internal var catalogWebView: WebView? = null
+    internal var playbackWebView: WebView? = null
+    internal var lastCatalogUrl: String = ""
+
+    fun loadCatalog(query: String, quickFilterLabel: String, force: Boolean = false) {
+        val url = YtClientDomBridge.buildSearchUrl(query, quickFilterLabel)
+        if (!force && url == lastCatalogUrl && tracks.isNotEmpty()) return
+        lastCatalogUrl = url
+        loading = true
+        catalogWebView?.loadUrl(url)
+    }
+
+    fun playTrack(track: YtClientTrack) {
+        val current = playbackState.currentTrack
+        if (current?.videoId == track.videoId) {
+            togglePlayPause()
+            return
+        }
+        pendingAutoPlay = true
+        playbackState = YtPlaybackState(
+            currentTrack = track,
+            isPlaying = false,
+            isBuffering = true
+        )
+        playbackWebView?.loadUrl(YtClientDomBridge.buildWatchUrl(track.videoId))
+    }
+
+    fun togglePlayPause() {
+        pendingAutoPlay = false
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildTogglePlayPauseJs(), null)
+    }
+
+    fun playNext() {
+        val cur = playbackState.currentTrack ?: return
+        val list = tracks
+        if (list.isEmpty()) return
+        val idx = list.indexOfFirst { it.videoId == cur.videoId }
+        val next = list[(idx + 1) % list.size]
+        playTrack(next)
+    }
+
+    fun stopPlayback() {
+        pendingAutoPlay = false
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
+        playbackWebView?.loadUrl("about:blank")
+        playbackState = YtPlaybackState()
+    }
+
+    fun toggleLike(videoId: String) {
+        likedVideoIds = if (videoId in likedVideoIds) {
+            likedVideoIds - videoId
+        } else {
+            likedVideoIds + videoId
+        }
+    }
+
+    fun clearSession() {
+        WebSandboxHardener.wipeSandboxSession(catalogWebView)
+        WebSandboxHardener.wipeSandboxSession(playbackWebView)
+        stats.reset()
+        blockedCount = 0
+        lastCatalogUrl = ""
+    }
+
+    fun release() {
+        runCatching { catalogWebView?.stopLoading(); catalogWebView?.destroy() }
+        runCatching { playbackWebView?.stopLoading(); playbackWebView?.destroy() }
+        catalogWebView = null
+        playbackWebView = null
+    }
+}
+
+@Composable
+fun rememberYtClientController(): YtClientController {
+    val controller = remember { YtClientController() }
+    DisposableEffect(Unit) {
+        onDispose { controller.release() }
+    }
+    return controller
+}
+
+/**
+ * Hidden 1x1dp Brave-Shielded official web engines (catalog + audio playback) so the user
+ * sees ONLY MusicGallery's native Liquid Glass UI while audio & search stay 100% shielded.
+ */
+@Composable
+fun YtClientHiddenEngines(
+    controller: YtClientController,
+    active: Boolean,
+    searchQuery: String,
+    quickFilterLabel: String
+) {
+    // Load catalog whenever YT Client tab is active or search/filter changes
+    LaunchedEffect(active, searchQuery, quickFilterLabel) {
+        if (active) {
+            controller.loadCatalog(searchQuery, quickFilterLabel)
+        }
+    }
+
+    // Periodic DOM extraction while catalog is loading (handles Polymer hydration)
+    LaunchedEffect(active, controller.loading, controller.lastCatalogUrl) {
+        if (!active) return@LaunchedEffect
+        val delays = listOf(700L, 1200L, 1800L, 2600L)
+        for (waitMs in delays) {
+            delay(waitMs)
+            val wv = controller.catalogWebView ?: continue
+            wv.evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
+                val parsed = YtClientDomBridge.parseTracksJson(raw)
+                if (parsed.isNotEmpty()) {
+                    controller.tracks = parsed
+                    controller.loading = false
+                }
+            }
+            if (controller.tracks.isNotEmpty() && !controller.loading) break
+        }
+        if (controller.loading) {
+            controller.loading = false
+        }
+    }
+
+    // Live playback polling for the native Liquid Glass mini-player
+    LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
+        val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        while (controller.playbackState.currentTrack?.videoId == activeTrack.videoId) {
+            delay(650L)
+            val wv = controller.playbackWebView ?: continue
+            val js = YtClientDomBridge.buildPlaybackStateJs(autoPlayIfIdle = controller.pendingAutoPlay)
+            wv.evaluateJavascript(js) { raw ->
+                val updated = YtClientDomBridge.parsePlaybackStateJson(raw, activeTrack)
+                if (updated.isPlaying) {
+                    controller.pendingAutoPlay = false
+                }
+                controller.playbackState = updated
+            }
+        }
+    }
+
+    // Mount hidden 1x1dp shielded WebViews only when YT Client is active or playing
+    if (active || controller.playbackState.currentTrack != null) {
+        Box(
+            modifier = Modifier
+                .size(1.dp)
+                .alpha(0.01f)
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(1, 1)
+                        WebSandboxHardener.applySandboxSettings(this)
+                        settings.mediaPlaybackRequiresUserGesture = true
+                        webChromeClient = WebChromeClient()
+                        webViewClient = HardenedSandboxWebViewClient(
+                            filterEngine = controller.filterEngine,
+                            stats = controller.stats,
+                            isShieldEnabled = { true },
+                            onStatsChanged = { controller.blockedCount = controller.stats.totalBlocked() },
+                            onLoadingChanged = { busy ->
+                                if (!busy) {
+                                    evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
+                                        val parsed = YtClientDomBridge.parseTracksJson(raw)
+                                        if (parsed.isNotEmpty()) {
+                                            controller.tracks = parsed
+                                            controller.loading = false
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                        controller.catalogWebView = this
+                        if (active) {
+                            val url = YtClientDomBridge.buildSearchUrl(searchQuery, quickFilterLabel)
+                            controller.lastCatalogUrl = url
+                            controller.loading = true
+                            loadUrl(url)
+                        }
+                    }
+                },
+                modifier = Modifier.size(1.dp)
+            )
+
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(1, 1)
+                        WebSandboxHardener.applySandboxSettings(this)
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        webChromeClient = WebChromeClient()
+                        webViewClient = HardenedSandboxWebViewClient(
+                            filterEngine = controller.filterEngine,
+                            stats = controller.stats,
+                            isShieldEnabled = { true },
+                            onStatsChanged = { controller.blockedCount = controller.stats.totalBlocked() }
+                        )
+                        controller.playbackWebView = this
+                    }
+                },
+                modifier = Modifier.size(1.dp)
+            )
+        }
+    }
+
+    // Track info dialog
+    controller.infoTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { controller.infoTrack = null },
+            containerColor = Color(0xFF15181F),
+            title = {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Artist: ${track.artist}", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
+                    if (track.durationText.isNotBlank()) {
+                        Text("Duration: ${track.durationText}", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
+                    }
+                    Text(
+                        "Source: YT Client · Protected by multi-layer Ad & Tracker Shield (${controller.blockedCount} blocked this session).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { controller.infoTrack = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // Shield status dialog
+    if (controller.showShieldInfo) {
+        AlertDialog(
+            onDismissRequest = { controller.showShieldInfo = false },
+            containerColor = Color(0xFF15181F),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3781FC)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "YT Client Shield",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Multi-layer ad and tracker blocking is active across catalog browsing and playback.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                    Text(
+                        "Blocked this session: ${controller.blockedCount} (Network: ${controller.stats.networkBlocked.get()} · Trackers: ${controller.stats.trackersStripped.get()} · Popups: ${controller.stats.popupsBlocked.get()})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        controller.clearSession()
+                        controller.showShieldInfo = false
+                        controller.loadCatalog(searchQuery, quickFilterLabel, force = true)
+                    }
+                ) {
+                    Text("Clear Session")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { controller.showShieldInfo = false }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Compact Liquid Glass shield & refresh status bar inside the YT Client Explore feed.
+ */
+@Composable
+fun YtClientStatusHeader(
+    blockedCount: Int,
+    accentColor: Color,
+    onShieldClick: () -> Unit,
+    onRefreshClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "Top Charts",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = LiquidColors.TextPrimary
+            )
+            Text(
+                text = "Ad-shielded songs · tap any song to play",
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = accentColor.copy(alpha = 0.16f),
+                border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.35f)),
+                modifier = Modifier.clickable { onShieldClick() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "Shield status",
+                        tint = accentColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "$blockedCount",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier
+                    .size(34.dp)
+                    .clickable { onRefreshClick() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh YT Client",
+                        tint = LiquidColors.TextPrimary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Horizontal Top Charts shelf matching MusicGallery's Explore artwork cards (#1 · 3:45 + circular play button).
+ */
+@Composable
+fun YtClientTopChartsShelf(
+    tracks: List<YtClientTrack>,
+    playingVideoId: String?,
+    isPlaying: Boolean,
+    accentColor: Color,
+    onPlayTrack: (YtClientTrack) -> Unit
+) {
+    if (tracks.isEmpty()) return
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        itemsIndexed(tracks.take(8), key = { _, t -> "yt_chart_${t.videoId}" }) { idx, track ->
+            val isThisPlaying = playingVideoId == track.videoId && isPlaying
+            CalmSurfaceCard(
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .width(156.dp)
+                    .tactilePress(pressedScale = 0.96f) { onPlayTrack(track) }
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(136.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x28FFFFFF))
+                    ) {
+                        AsyncImage(
+                            model = track.artworkUrl,
+                            contentDescription = track.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Rank & duration badge (#1 · 3:45)
+                        val rankLabel = if (track.durationText.isNotBlank()) {
+                            "#${idx + 1} · ${track.durationText}"
+                        } else {
+                            "#${idx + 1}"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xB80E1015))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = rankLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                        // Bottom-right circular accent play/pause button
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isThisPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isThisPlaying) "Pause" else "Play",
+                                tint = LiquidColors.Background,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (playingVideoId == track.videoId) accentColor else LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Native Liquid Glass song row card matching MusicGallery's SomaFM / All Songs rows.
+ */
+@Composable
+fun YtClientTrackRowCard(
+    track: YtClientTrack,
+    isSelected: Boolean,
+    isPlaying: Boolean,
+    isLiked: Boolean,
+    accentColor: Color,
+    onPlayClick: () -> Unit,
+    onLikeClick: () -> Unit,
+    onInfoClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    CalmSurfaceCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .tactilePress(pressedScale = 0.975f) { onPlayClick() },
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x28FFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = track.artworkUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isSelected) accentColor else LiquidColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accentColor.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "YT Client",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = accentColor,
+                            maxLines = 1
+                        )
+                    }
+                    if (track.durationText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF3781FC).copy(alpha = 0.18f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = track.durationText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFF8AB4F8),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            IconButton(onClick = onLikeClick, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = if (isLiked) accentColor else LiquidColors.TextSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(onClick = onInfoClick, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Track info",
+                    tint = LiquidColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable { onPlayClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isSelected && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isSelected && isPlaying) "Pause" else "Play",
+                    tint = LiquidColors.Background,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Floating Liquid Glass mini-player docked above the bottom navigation bar whenever a
+ * YT Client track is playing.
+ */
+@Composable
+fun YtClientMiniPlayer(
+    playbackState: YtPlaybackState,
+    isLiked: Boolean,
+    accentColor: Color,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onLike: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val track = playbackState.currentTrack ?: return
+    val progress = if (playbackState.durationSec > 0.0) {
+        (playbackState.currentSec / playbackState.durationSec).toFloat().coerceIn(0f, 1f)
+    } else 0f
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xEC15181F),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
+        shadowElevation = 12.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = track.artworkUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x28FFFFFF))
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val timeHint = if (playbackState.durationSec > 0.0) {
+                        "${YtClientDomBridge.formatSeconds(playbackState.currentSec)} / ${YtClientDomBridge.formatSeconds(playbackState.durationSec)}"
+                    } else if (playbackState.isBuffering) {
+                        "Loading audio…"
+                    } else {
+                        track.artist
+                    }
+                    Text(
+                        text = timeHint,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onLike, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Like",
+                        tint = if (isLiked) accentColor else LiquidColors.TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable { onTogglePlayPause() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (playbackState.isBuffering && !playbackState.isPlaying) {
+                        CircularProgressIndicator(
+                            color = accentColor,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play or Pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next track",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Stop YT Client",
+                        tint = LiquidColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = accentColor,
+                    trackColor = Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                )
+            }
+        }
+    }
+}

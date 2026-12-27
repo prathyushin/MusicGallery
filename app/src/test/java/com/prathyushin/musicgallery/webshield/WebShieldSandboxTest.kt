@@ -132,4 +132,17 @@ class WebShieldSandboxTest {
         assertTrue(docStart.contains("removeAttribute('inert')"))
         assertTrue(docStart.contains("visibilityState"))
     }
+
+
+    @Test
+    fun ytClientDomBridgeParsesTracksAndFiltersShortClips() {
+        val sampleJson = """[
+            {"videoId":"abc12345678","title":"Veezha Veera","artist":"Sai Abhyankkar","artworkUrl":"https://i.ytimg.com/vi/abc12345678/hqdefault.jpg","durationText":"3:57","durationSec":237},
+            {"videoId":"short123456","title":"Short Clip","artist":"Test","artworkUrl":"","durationText":"0:32","durationSec":32}
+        ]"""
+        val tracks = YtClientDomBridge.parseTracksJson(sampleJson)
+        assertEquals(1, tracks.size)
+        assertEquals("Veezha Veera", tracks.first().title)
+        assertEquals("https://music.youtube.com/search?q=Malayalam+hit+songs", YtClientDomBridge.buildSearchUrl("", "Malayalam"))
+    }
 }

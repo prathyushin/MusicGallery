@@ -887,143 +887,19 @@ fun OpenMusicScreen(
         )
     }
 
-    if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Unified Streaming World header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "HYBRID STREAMING · OPEN CATALOGS, SERVERS & PLUGINS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp
-                            ),
-                            color = accentColor
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Streaming World",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary
-                    )
-                }
-            }
+    val ytClientController = rememberYtClientController()
 
-            // Unified Search Bar (routes search directly into YT Client)
-            OutlinedTextField(
-                value = searchInput,
-                onValueChange = { searchInput = it },
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        "Search songs, artists, albums…",
-                        color = LiquidColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (searchInput.isNotBlank() || activeQuery.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    searchInput = ""
-                                    activeQuery = ""
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    tint = LiquidColors.TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (searchInput.isNotBlank()) {
-                            Text(
-                                text = "Search",
-                                color = accentColor,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier
-                                    .clickable { activeQuery = searchInput.trim() }
-                                    .padding(end = 12.dp, top = 6.dp, bottom = 6.dp)
-                            )
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { activeQuery = searchInput.trim() }),
-                shape = RoundedCornerShape(20.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = Color(0x33FFFFFF),
-                    focusedTextColor = LiquidColors.TextPrimary,
-                    unfocusedTextColor = LiquidColors.TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Unified Explore Provider Tabs (stays visible across everything)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(visibleProviders) { prov ->
-                    val selected = prov == selectedProvider
-                    val provBg by animateColorAsState(
-                        targetValue = if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill,
-                        animationSpec = MotionCraft.Springs.snappy(),
-                        label = "ytProviderChipBg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(provBg)
-                            .tactilePress(pressedScale = 0.94f) { selectedProvider = prov }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = prov.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (selected) accentColor else LiquidColors.TextSecondary
-                        )
-                    }
-                }
-            }
-
-            // Shielded Liquid Glass YT Client embedded cleanly in the unified Explore view
-            YtClientSandboxView(
-                accentColor = accentColor,
-                searchQuery = activeQuery,
-                onExit = { selectedProvider = OpenCatalogProvider.SONGS },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        }
-        return
-    }
+    Box(modifier = modifier.fillMaxSize()) {
+        YtClientHiddenEngines(
+            controller = ytClientController,
+            active = selectedProvider == OpenCatalogProvider.YT_CLIENT,
+            searchQuery = activeQuery,
+            quickFilterLabel = selectedQuickFilter.label
+        )
 
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .elasticOverscroll(listState)
             .padding(horizontal = 20.dp),
@@ -1285,7 +1161,84 @@ fun OpenMusicScreen(
             }
         }
 
-        if (loading) {
+        if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
+            item(key = "yt_client_status_header") {
+                YtClientStatusHeader(
+                    blockedCount = ytClientController.blockedCount,
+                    accentColor = accentColor,
+                    onShieldClick = { ytClientController.showShieldInfo = true },
+                    onRefreshClick = {
+                        ytClientController.loadCatalog(activeQuery, selectedQuickFilter.label, force = true)
+                    }
+                )
+            }
+            if (ytClientController.loading && ytClientController.tracks.isEmpty()) {
+                item(key = "yt_client_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = accentColor)
+                            Spacer(Modifier.height(12.dp))
+                            val label = activeQuery.ifBlank { selectedQuickFilter.label }
+                            Text("Finding $label songs…", color = LiquidColors.TextSecondary)
+                        }
+                    }
+                }
+            } else if (ytClientController.tracks.isEmpty()) {
+                item(key = "yt_client_empty") {
+                    CalmSurfaceCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "No songs loaded yet. Tap refresh or try another search.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LiquidColors.TextPrimary
+                            )
+                            Text(
+                                text = "Tap to retry",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = accentColor,
+                                modifier = Modifier.clickable {
+                                    ytClientController.loadCatalog(activeQuery, selectedQuickFilter.label, force = true)
+                                }
+                            )
+                        }
+                    }
+                }
+            } else {
+                item(key = "yt_client_top_charts") {
+                    YtClientTopChartsShelf(
+                        tracks = ytClientController.tracks,
+                        playingVideoId = ytClientController.playbackState.currentTrack?.videoId,
+                        isPlaying = ytClientController.playbackState.isPlaying,
+                        accentColor = accentColor,
+                        onPlayTrack = { ytClientController.playTrack(it) }
+                    )
+                }
+                items(ytClientController.tracks, key = { "yt_row_${it.videoId}" }) { ytTrack ->
+                    val isSelected = ytClientController.playbackState.currentTrack?.videoId == ytTrack.videoId
+                    YtClientTrackRowCard(
+                        track = ytTrack,
+                        isSelected = isSelected,
+                        isPlaying = ytClientController.playbackState.isPlaying,
+                        isLiked = ytTrack.videoId in ytClientController.likedVideoIds,
+                        accentColor = accentColor,
+                        onPlayClick = { ytClientController.playTrack(ytTrack) },
+                        onLikeClick = { ytClientController.toggleLike(ytTrack.videoId) },
+                        onInfoClick = { ytClientController.infoTrack = ytTrack }
+                    )
+                }
+            }
+        } else if (loading) {
             item {
                 Box(
                     modifier = Modifier
@@ -2060,6 +2013,23 @@ fun OpenMusicScreen(
                 CulturalArchivesSection(accentColor = accentColor)
             }
         }
+    }
+
+        // Native Liquid Glass Mini-Player for active YT Client playback
+        YtClientMiniPlayer(
+            playbackState = ytClientController.playbackState,
+            isLiked = ytClientController.playbackState.currentTrack?.videoId in ytClientController.likedVideoIds,
+            accentColor = accentColor,
+            onTogglePlayPause = { ytClientController.togglePlayPause() },
+            onNext = { ytClientController.playNext() },
+            onLike = {
+                ytClientController.playbackState.currentTrack?.videoId?.let { ytClientController.toggleLike(it) }
+            },
+            onClose = { ytClientController.stopPlayback() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 104.dp)
+        )
     }
 }
 
