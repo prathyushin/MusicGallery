@@ -116,6 +116,7 @@ fun LibraryScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
+    onChangeTrackArtwork: (Track) -> Unit = {},
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenArtist: (ArtistGroup) -> Unit,
     onOpenFolder: (FolderGroup) -> Unit,
@@ -395,6 +396,7 @@ fun LibraryScreen(
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
+                                onChangeArtwork = { onChangeTrackArtwork(track) },
                                 onInspectTrack = { onInspectTrack(track) }
                             )
                         }
@@ -548,7 +550,8 @@ fun LibraryScreen(
                                                 onPlayNext = { onPlayNext(track) },
                                                 onAddToQueue = { onAddToQueue(track) },
                                                 onAddToPlaylist = { onAddToPlaylist(track) },
-                                                onInspectTrack = { onInspectTrack(track) }
+                                                onChangeArtwork = { onChangeTrackArtwork(track) },
+                                onInspectTrack = { onInspectTrack(track) }
                                             )
                                         }
                                         // Origin badge + 1-tap Streamed -> Download action

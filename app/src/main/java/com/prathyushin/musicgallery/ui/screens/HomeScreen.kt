@@ -132,6 +132,7 @@ fun HomeScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit,
+    onChangeTrackArtwork: (Track) -> Unit = {},
     onOpenAlbum: (AlbumGroup) -> Unit,
     pinnedMixTitles: Set<String> = emptySet(),
     onTogglePinMix: (String) -> Unit = {},
@@ -657,6 +658,7 @@ fun HomeScreen(
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
+                    onChangeArtwork = { onChangeTrackArtwork(track) },
                     onInspectTrack = { onInspectTrack(track) }
                 )
             }
@@ -679,6 +681,7 @@ fun HomeScreen(
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
+                    onChangeArtwork = { onChangeTrackArtwork(track) },
                     onInspectTrack = { onInspectTrack(track) }
                 )
             }
@@ -708,7 +711,8 @@ fun HomeScreen(
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
-                        onInspectTrack = { onInspectTrack(track) }
+                        onChangeArtwork = { onChangeTrackArtwork(track) },
+                    onInspectTrack = { onInspectTrack(track) }
                     )
                 }
             }

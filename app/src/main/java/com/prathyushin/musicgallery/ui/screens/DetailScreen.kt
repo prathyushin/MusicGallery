@@ -74,6 +74,7 @@ fun CollectionDetailScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
+    onChangeTrackArtwork: (Track) -> Unit = {},
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -96,6 +97,7 @@ fun CollectionDetailScreen(
         onAddToQueue = onAddToQueue,
         onAddToPlaylist = onAddToPlaylist,
         onInspectTrack = onInspectTrack,
+        onChangeTrackArtwork = onChangeTrackArtwork,
         onScrollCollapseChange = onScrollCollapseChange,
         modifier = modifier
     )
@@ -258,6 +260,7 @@ fun CollectionDetailScreen(
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onChangeArtwork = { onChangeTrackArtwork(track) },
                                     onInspectTrack = { onInspectTrack(track) }
                 )
             }

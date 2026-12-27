@@ -117,6 +117,7 @@ fun SearchScreen(
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onInspectTrack: (Track) -> Unit = {},
+    onChangeTrackArtwork: (Track) -> Unit = {},
     onPlayTrackAtTimestamp: ((Track, Long) -> Unit)? = null,
     onPlayStreamTrack: ((Track) -> Unit)? = null,
     onOpenStreamingHub: ((Int) -> Unit)? = null,
@@ -425,6 +426,7 @@ fun SearchScreen(
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
+                                onChangeArtwork = { onChangeTrackArtwork(track) },
                                 onInspectTrack = { onInspectTrack(track) }
                             )
                         }

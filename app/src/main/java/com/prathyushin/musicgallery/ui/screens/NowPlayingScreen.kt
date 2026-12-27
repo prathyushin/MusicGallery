@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Favorite
@@ -203,6 +204,7 @@ fun NowPlayingScreen(
     onPageSelected: (Int) -> Unit,
     similarTracks: List<Track> = emptyList(),
     onStartRadio: (Track) -> Unit = {},
+    onChangeArtwork: (Track) -> Unit = {},
     onQueueSimilarTrack: (Track) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
@@ -1440,6 +1442,16 @@ fun NowPlayingScreen(
                     onClick = {
                         activeSheet = PlayerSheet.NONE
                         showPinNoteDialog = true
+                    }
+                )
+                NowPlayingToolRow(
+                    icon = Icons.Rounded.Image,
+                    title = "Change Artwork",
+                    subtitle = "Pick from gallery, search online, or paste a link",
+                    accent = palette.accent,
+                    onClick = {
+                        activeSheet = PlayerSheet.NONE
+                        onChangeArtwork(track)
                     }
                 )
                 NowPlayingToolRow(

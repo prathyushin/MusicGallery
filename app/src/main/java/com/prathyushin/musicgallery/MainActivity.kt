@@ -157,6 +157,8 @@ import com.prathyushin.musicgallery.ui.tv.TvAppScaffold
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
+import com.prathyushin.musicgallery.ui.components.QuickArtworkPickerDialog
+import com.prathyushin.musicgallery.ui.components.QuickArtworkTarget
 import com.prathyushin.musicgallery.ui.components.ArtworkRepository
 import com.prathyushin.musicgallery.ui.components.LiquidAuraBackground
 import com.prathyushin.musicgallery.ui.components.LocalGlassIntensity
@@ -739,6 +741,7 @@ fun MusicGalleryApp(
     var showPlayer by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
+    var trackForArtworkDialog by remember { mutableStateOf<Track?>(null) }
     var activePalette by remember { mutableStateOf(ArtworkPalette.Default) }
     var sessionRestored by remember { mutableStateOf(false) }
 
@@ -1547,6 +1550,7 @@ fun MusicGalleryApp(
                                     },
                                     onAddToPlaylist = { trackForPlaylistDialog = it },
                                     onInspectTrack = { inspectedTrack = it },
+                                    onChangeTrackArtwork = { trackForArtworkDialog = it },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -1616,6 +1620,7 @@ fun MusicGalleryApp(
                                         },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
+                                    onChangeTrackArtwork = { trackForArtworkDialog = it },
                                         onOpenAlbum = { album ->
                                             sessionStore.saveLastCollection(album.name, album.artist)
                                             lastCollection = album.name to album.artist
@@ -1696,6 +1701,7 @@ fun MusicGalleryApp(
                                         },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
+                                    onChangeTrackArtwork = { trackForArtworkDialog = it },
                                         onOpenAlbum = { album ->
                                             sessionStore.saveLastCollection(album.name, album.artist)
                                             lastCollection = album.name to album.artist
@@ -1896,6 +1902,7 @@ fun MusicGalleryApp(
                                         },
                                         onAddToPlaylist = { trackForPlaylistDialog = it },
                                         onInspectTrack = { inspectedTrack = it },
+                                    onChangeTrackArtwork = { trackForArtworkDialog = it },
                                         onPlayTrackAtTimestamp = { track, tsMs ->
                                             playList(listOf(track), 0)
                                             controller.seekTo(tsMs)
@@ -2008,6 +2015,7 @@ fun MusicGalleryApp(
                                     },
                                     onCycleRepeat = controller::cycleRepeatMode,
                                     onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                    onChangeArtwork = { trackForArtworkDialog = it },
                                     localLibraryTracks = tracks,
                                     onPlayReplacementTrack = { replacement ->
                                         if (replacement.id < 0L) {
@@ -3523,6 +3531,14 @@ fun MusicGalleryApp(
                             Text("Done", color = activePalette.accent, fontWeight = FontWeight.Bold)
                         }
                     }
+                )
+            }
+
+            trackForArtworkDialog?.let { artworkTargetTrack ->
+                QuickArtworkPickerDialog(
+                    target = QuickArtworkTarget.TrackTarget(artworkTargetTrack),
+                    accentColor = activePalette.accent,
+                    onDismiss = { trackForArtworkDialog = null }
                 )
             }
 
