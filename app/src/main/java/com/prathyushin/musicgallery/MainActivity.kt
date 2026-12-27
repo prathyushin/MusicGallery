@@ -50,6 +50,8 @@ import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Tune
@@ -189,6 +191,7 @@ import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.ui.screens.NetworkAudioSettingsPage
 import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
+import com.prathyushin.musicgallery.ui.screens.YtClientSandboxView
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
@@ -546,6 +549,7 @@ fun MusicGalleryApp(
     val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
     val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
+    var youtubeSubMode by remember { mutableStateOf(0) } // 0 = Web Sandbox, 1 = API Search
     LaunchedEffect(Unit) {
         ExplorerFeatureFlags.syncFromPrefs(context, defaultEnabled = youtubePlugin != null)
     }
@@ -1792,12 +1796,67 @@ fun MusicGalleryApp(
                                             }
                                         }
                                         if (youtubeExplorerEnabled && explorerSegment == 1 && youtubePlugin != null) {
-                                            youtubePlugin.Content(
-                                                accentColor = activePalette.accent,
-                                                onRequestAudioFocusPauseMainPlayer = { controller.pause() },
-                                                onFallbackToOpenCatalogs = { explorerSegment = 0 },
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                listOf(
+                                                    Triple(0, "Web Sandbox", Icons.Rounded.Shield),
+                                                    Triple(1, "API Search", Icons.Rounded.Search)
+                                                ).forEach { (modeIdx, modeLabel, modeIcon) ->
+                                                    val isModeSelected = youtubeSubMode == modeIdx
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(
+                                                                if (isModeSelected) activePalette.accent.copy(alpha = 0.20f)
+                                                                else Color.White.copy(alpha = 0.06f)
+                                                            )
+                                                            .clickable { youtubeSubMode = modeIdx }
+                                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = modeIcon,
+                                                            contentDescription = null,
+                                                            tint = if (isModeSelected) activePalette.accent else Color.White.copy(alpha = 0.65f),
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = modeLabel,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Medium
+                                                            ),
+                                                            color = if (isModeSelected) Color.White else Color.White.copy(alpha = 0.70f),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (youtubeSubMode == 0) {
+                                                LaunchedEffect(Unit) {
+                                                    controller.pause()
+                                                }
+                                                YtClientSandboxView(
+                                                    accentColor = activePalette.accent,
+                                                    onExit = { youtubeSubMode = 1 },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 104.dp)
+                                                )
+                                            } else {
+                                                youtubePlugin.Content(
+                                                    accentColor = activePalette.accent,
+                                                    onRequestAudioFocusPauseMainPlayer = { controller.pause() },
+                                                    onFallbackToOpenCatalogs = { explorerSegment = 0 },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         } else OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
