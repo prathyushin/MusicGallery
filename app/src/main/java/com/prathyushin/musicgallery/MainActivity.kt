@@ -56,6 +56,9 @@ import android.os.SystemClock
 import androidx.compose.material.icons.rounded.QueueMusic
 import com.prathyushin.musicgallery.data.YoutubeSandboxBridge
 import com.prathyushin.musicgallery.playback.ListeningTimeTracker
+import android.webkit.WebView
+import androidx.compose.ui.draw.alpha
+import com.prathyushin.musicgallery.playback.SandboxMediaNotificationBridge
 import com.prathyushin.musicgallery.ui.screens.YoutubePlaylistsSandboxPanel
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SpatialAudio
@@ -556,6 +559,12 @@ fun MusicGalleryApp(
     var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
     var youtubeSubMode by remember { mutableStateOf(0) } // 0 = Web Sandbox, 1 = Playlists, 2 = API Search
     var sandboxTargetUrl by remember { mutableStateOf<String?>(null) }
+    var sandboxEverOpened by remember { mutableStateOf(false) }
+    var sandboxWebViewRef by remember { mutableStateOf<WebView?>(null) }
+    var activeSandboxTrack by remember { mutableStateOf<Track?>(null) }
+    var sandboxIsPlaying by remember { mutableStateOf(false) }
+    var sandboxPosMs by remember { mutableStateOf(0L) }
+    var sandboxDurMs by remember { mutableStateOf(180_000L) }
     val sandboxListeningTracker = remember { ListeningTimeTracker() }
     val likedSandboxTracks = remember(favorites, playlists, streamTracksById) {
         val ytLikedPl = playlists.firstOrNull {
@@ -1091,9 +1100,10 @@ fun MusicGalleryApp(
         }
     }
 
-    LaunchedEffect(currentTrack?.id, customization.accentPreset) {
-        val extracted = if (currentTrack != null) {
-            ArtworkRepository.extractPalette(context, currentTrack)
+    val paletteTrack = if (activeSandboxTrack != null && !playing) activeSandboxTrack else currentTrack
+    LaunchedEffect(paletteTrack?.id, customization.accentPreset) {
+        val extracted = if (paletteTrack != null) {
+            ArtworkRepository.extractPalette(context, paletteTrack)
         } else {
             ArtworkPalette.Default
         }
@@ -1205,11 +1215,79 @@ fun MusicGalleryApp(
         }
     }
 
+    fun sandboxEvalJs(js: String) {
+        val wv = sandboxWebViewRef ?: return
+        wv.post { wv.evaluateJavascript(js, null) }
+    }
+    fun sandboxTogglePlayPause() {
+        sandboxEvalJs(
+            """
+            (function(){
+              var btn = document.querySelector('.play-pause-button, #play-pause-button, button[aria-label*="Play"], button[aria-label*="Pause"]');
+              if (btn) { btn.click(); return; }
+              var m = document.querySelector('video, audio');
+              if (m) { if (m.paused) m.play(); else m.pause(); }
+            })();
+            """.trimIndent()
+        )
+        sandboxIsPlaying = !sandboxIsPlaying
+    }
+    fun sandboxNext() {
+        sandboxEvalJs(
+            """
+            (function(){
+              var btn = document.querySelector('.next-button, button[aria-label*="Next"], .ytp-next-button');
+              if (btn) btn.click();
+            })();
+            """.trimIndent()
+        )
+    }
+    fun sandboxPrevious() {
+        sandboxEvalJs(
+            """
+            (function(){
+              var btn = document.querySelector('.previous-button, button[aria-label*="Previous"], .ytp-prev-button');
+              if (btn) btn.click();
+            })();
+            """.trimIndent()
+        )
+    }
+    val sandboxNotifBridge = remember(context) {
+        SandboxMediaNotificationBridge(
+            context = context,
+            onPlayPause = { sandboxTogglePlayPause() },
+            onNext = { sandboxNext() },
+            onPrevious = { sandboxPrevious() }
+        )
+    }
+    DisposableEffect(sandboxNotifBridge) {
+        onDispose { sandboxNotifBridge.release() }
+    }
+    LaunchedEffect(playing) {
+        if (playing) {
+            if (sandboxIsPlaying) {
+                sandboxEvalJs("var m = document.querySelector('video, audio'); if (m && !m.paused) m.pause();")
+                sandboxIsPlaying = false
+            }
+            sandboxNotifBridge.clear()
+        }
+    }
+    LaunchedEffect(activeSandboxTrack?.id, activeSandboxTrack?.title, sandboxIsPlaying, sandboxPosMs / 2000L, sandboxDurMs, playing) {
+        val st = activeSandboxTrack
+        if (st != null && !playing) {
+            sandboxNotifBridge.update(st, sandboxIsPlaying, sandboxPosMs, sandboxDurMs)
+        } else {
+            sandboxNotifBridge.clear()
+        }
+    }
+
     fun openSandboxTrack(track: Track) {
         val vid = YoutubeSandboxBridge.extractVideoIdFromUri(track.contentUri) ?: return
         streamTracksById = streamTracksById + (track.id to track)
         controller.pause()
         sandboxTargetUrl = YoutubeSandboxBridge.watchUrlForVideoId(vid)
+        sandboxEverOpened = true
+        activeSandboxTrack = track
         destination = AppDestination.DISCOVER
         explorerSegment = 1
         youtubeSubMode = 0
@@ -1501,15 +1579,24 @@ fun MusicGalleryApp(
                                             .navigationBarsPadding()
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
-                                        if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
-                                            val effectiveDur = currentTrack?.let { t ->
+                                        val sandboxActive = activeSandboxTrack != null && !playing
+                                        val displayTrack = if (sandboxActive) activeSandboxTrack else currentTrack
+                                        val displayPlaying = if (sandboxActive) sandboxIsPlaying else playing
+                                        val displayPosMs = if (sandboxActive) sandboxPosMs else positionMs
+                                        val displayDurMs = if (sandboxActive) {
+                                            sandboxDurMs.coerceAtLeast(1L)
+                                        } else {
+                                            currentTrack?.let { t ->
                                                 if (durationMs > 0L) durationMs else t.durationMs.coerceAtLeast(1L)
                                             } ?: 1L
+                                        }
+                                        val displayProgress = (displayPosMs.toFloat() / displayDurMs.toFloat()).coerceIn(0f, 1f)
+                                        if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
                                             GlassPlayerFloatingChrome(
                                                 destination = destination,
-                                                currentTrack = currentTrack,
-                                                playing = playing,
-                                                progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                currentTrack = displayTrack,
+                                                playing = displayPlaying,
+                                                progress = displayProgress,
                                                 accentColor = activePalette.accent,
                                                 experienceMode = customization.experienceMode,
                                                 bottomNavConfig = customization.bottomNavConfig,
@@ -1520,14 +1607,30 @@ fun MusicGalleryApp(
                                                     isBottomChromeCollapsed = false
                                                     destination = next
                                                 },
-                                                onOpenPlayer = { showPlayer = true },
-                                                onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                                onNext = controller::next,
-                                                onPrevious = controller::previous
+                                                onOpenPlayer = {
+                                                    if (sandboxActive) {
+                                                        activeDetail = null
+                                                        destination = AppDestination.DISCOVER
+                                                        explorerSegment = 1
+                                                        youtubeSubMode = 0
+                                                    } else {
+                                                        showPlayer = true
+                                                    }
+                                                },
+                                                onPlayPause = {
+                                                    if (sandboxActive) sandboxTogglePlayPause()
+                                                    else if (playing) controller.pause() else controller.resume()
+                                                },
+                                                onNext = {
+                                                    if (sandboxActive) sandboxNext() else controller.next()
+                                                },
+                                                onPrevious = {
+                                                    if (sandboxActive) sandboxPrevious() else controller.previous()
+                                                }
                                             )
                                         } else {
                                             AnimatedVisibility(
-                                                visible = currentTrack != null,
+                                                visible = displayTrack != null,
                                                 enter = fadeIn(tween(200)) + slideInVertically(
                                                     initialOffsetY = { it / 2 },
                                                     animationSpec = MotionCraft.Springs.smooth()
@@ -1537,18 +1640,37 @@ fun MusicGalleryApp(
                                                     animationSpec = MotionCraft.Springs.snappy()
                                                 )
                                             ) {
-                                                currentTrack?.let { track ->
-                                                    val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs.coerceAtLeast(1L)
+                                                displayTrack?.let { track ->
                                                     LiquidMiniPlayer(
                                                         track = track,
-                                                        playing = playing,
-                                                        progress = positionMs.toFloat() / effectiveDur.toFloat(),
+                                                        playing = displayPlaying,
+                                                        progress = displayProgress,
                                                         isFavorite = track.id in favorites,
                                                         accentColor = activePalette.accent,
-                                                        onOpen = { showPlayer = true },
-                                                        onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
-                                                        onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                                        onNext = controller::next
+                                                        onOpen = {
+                                                            if (sandboxActive) {
+                                                                activeDetail = null
+                                                                destination = AppDestination.DISCOVER
+                                                                explorerSegment = 1
+                                                                youtubeSubMode = 0
+                                                            } else {
+                                                                showPlayer = true
+                                                            }
+                                                        },
+                                                        onToggleFavorite = {
+                                                            if (YoutubeSandboxBridge.isSandboxTrack(track)) {
+                                                                likeAndLinkSandboxTrack(track)
+                                                            } else {
+                                                                libraryViewModel.toggleFavorite(track.id)
+                                                            }
+                                                        },
+                                                        onPlayPause = {
+                                                            if (sandboxActive) sandboxTogglePlayPause()
+                                                            else if (playing) controller.pause() else controller.resume()
+                                                        },
+                                                        onNext = {
+                                                            if (sandboxActive) sandboxNext() else controller.next()
+                                                        }
                                                     )
                                                 }
                                             }
@@ -1628,18 +1750,45 @@ fun MusicGalleryApp(
                                 )
                             } else {
                                 when (targetDestination) {
-                                    AppDestination.HOME -> HomeScreen(
+                                    AppDestination.HOME -> {
+                                        val sandboxPool = remember(streamTracksById, activeSandboxTrack, youtubeExplorerEnabled) {
+                                            if (!youtubeExplorerEnabled) emptyList()
+                                            else buildList {
+                                                activeSandboxTrack?.let { add(it) }
+                                                addAll(streamTracksById.values.filter { YoutubeSandboxBridge.isSandboxTrack(it) })
+                                            }.distinctBy { it.id }
+                                        }
+                                        val effectiveRecentlyPlayed = remember(recentlyPlayed, sandboxPool) {
+                                            (sandboxPool.take(6) + recentlyPlayed).distinctBy { it.id }
+                                        }
+                                        val effectiveDaylistMix = remember(daylistMix, sandboxPool) {
+                                            val base = daylistMix
+                                            if (base != null && sandboxPool.isNotEmpty()) {
+                                                base.copy(
+                                                    tracks = (sandboxPool.take(3) + base.tracks).distinctBy { it.id }
+                                                )
+                                            } else base
+                                        }
+                                        val effectiveWeeklyDiscoveryDrop = remember(weeklyDiscoveryDrop, sandboxPool) {
+                                            val base = weeklyDiscoveryDrop
+                                            if (base != null && sandboxPool.isNotEmpty()) {
+                                                base.copy(
+                                                    tracks = (sandboxPool.take(4) + base.tracks).distinctBy { it.id }
+                                                )
+                                            } else base
+                                        }
+                                        HomeScreen(
                                         savedStreamTracks = streamTracksById.values.toList(),
                                         tracks = tracks,
                                         recentlyAdded = recentlyAdded,
                                         mostPlayed = mostPlayed,
-                                        recentlyPlayed = recentlyPlayed,
+                                        recentlyPlayed = effectiveRecentlyPlayed,
                                         weatherMix = weatherMix,
                                         liveWeatherTempC = if (liveWeatherEnabled) liveWeatherTempC else null,
                                         liveWeatherCode = if (liveWeatherEnabled) liveWeatherCode else null,
                                         habitMix = habitMix,
-                                        daylistMix = daylistMix,
-                                        weeklyDiscoveryDrop = weeklyDiscoveryDrop,
+                                        daylistMix = effectiveDaylistMix,
+                                        weeklyDiscoveryDrop = effectiveWeeklyDiscoveryDrop,
                                         lastCollection = lastCollection,
                                         onResumeLastCollection = {
                                             val saved = lastCollection
@@ -1716,7 +1865,8 @@ fun MusicGalleryApp(
                                         onOpenExplore = { destination = AppDestination.DISCOVER },
                                         onOpenPodcasts = { switchMode(true) },
                                         modifier = screenModifier
-                                    )
+                                        )
+                                    }
 
                                     AppDestination.LIBRARY -> {
                                         val hybridDownloadStatuses by com.prathyushin.musicgallery.data.HybridDownloadCoordinator.statuses.collectAsState()
@@ -1899,94 +2049,10 @@ fun MusicGalleryApp(
                                             when (youtubeSubMode) {
                                                 0 -> {
                                                     LaunchedEffect(Unit) {
+                                                        sandboxEverOpened = true
                                                         controller.pause()
                                                     }
-                                                    DisposableEffect(Unit) {
-                                                        onDispose {
-                                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
-                                                                val flush = sandboxListeningTracker.flush(SystemClock.elapsedRealtime())
-                                                                if (flush != null) {
-                                                                    streamTracksById[flush.trackId]?.let { t ->
-                                                                        libraryViewModel.recordListeningTime(t, flush.listenedMs)
-                                                                        if (flush.countsAsPlay) {
-                                                                            HybridEndlessQueueEngine.recordCompletedTrack(t)
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    YtClientSandboxView(
-                                                        accentColor = activePalette.accent,
-                                                        initialUrl = sandboxTargetUrl,
-                                                        likedVideoIds = likedSandboxVideoIds,
-                                                        onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, _, durSec ->
-                                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
-                                                                val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
-                                                                val sandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
-                                                                    videoId = vid,
-                                                                    title = title,
-                                                                    artist = artist,
-                                                                    artworkUrl = artwork,
-                                                                    durationMs = durMs
-                                                                )
-                                                                if (streamTracksById[sandboxTrack.id]?.title != sandboxTrack.title ||
-                                                                    streamTracksById[sandboxTrack.id]?.artist != sandboxTrack.artist
-                                                                ) {
-                                                                    streamTracksById = streamTracksById + (sandboxTrack.id to sandboxTrack)
-                                                                }
-                                                                val nowRt = SystemClock.elapsedRealtime()
-                                                                val emitted = sandboxListeningTracker.onPlaybackStateChanged(
-                                                                    trackId = sandboxTrack.id,
-                                                                    trackDurationMs = durMs,
-                                                                    isPlaying = isPlaying,
-                                                                    nowRealtimeMs = nowRt
-                                                                )
-                                                                if (emitted != null) {
-                                                                    streamTracksById[emitted.trackId]?.let { prev ->
-                                                                        libraryViewModel.recordListeningTime(prev, emitted.listenedMs)
-                                                                        if (emitted.countsAsPlay) {
-                                                                            HybridEndlessQueueEngine.recordCompletedTrack(prev)
-                                                                        }
-                                                                    }
-                                                                } else if (isPlaying) {
-                                                                    sandboxListeningTracker.onTick(nowRt)
-                                                                    if (sandboxListeningTracker.currentAccumulatedSessionMs >= 30_000L) {
-                                                                        val periodicFlush = sandboxListeningTracker.flush(nowRt)
-                                                                        if (periodicFlush != null) {
-                                                                            libraryViewModel.recordListeningTime(sandboxTrack, periodicFlush.listenedMs)
-                                                                            if (periodicFlush.countsAsPlay) {
-                                                                                HybridEndlessQueueEngine.recordCompletedTrack(sandboxTrack)
-                                                                            }
-                                                                            sessionTracksPlayed = (sessionTracksPlayed + 1).coerceAtLeast(1)
-                                                                            activeSessionSummary = SessionProgressSnapshot(
-                                                                                tracksPlayed = sessionTracksPlayed,
-                                                                                minutesListened = ((activeSessionSummary?.minutesListened ?: 0) + (periodicFlush.listenedMs / 60_000L).toInt().coerceAtLeast(1)),
-                                                                                lastTrackTitle = sandboxTrack.title,
-                                                                                lastArtist = sandboxTrack.artist,
-                                                                                isMeaningfulSession = true
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        onLikeCurrentTrack = { vid, title, artist, artwork, durMs ->
-                                                            likeAndLinkSandboxTrack(
-                                                                YoutubeSandboxBridge.buildSandboxTrack(
-                                                                    videoId = vid,
-                                                                    title = title,
-                                                                    artist = artist,
-                                                                    artworkUrl = artwork,
-                                                                    durationMs = durMs
-                                                                )
-                                                            )
-                                                        },
-                                                        onExit = { youtubeSubMode = 1 },
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 104.dp)
-                                                    )
+                                                    Spacer(modifier = Modifier.weight(1f))
                                                 }
                                                 1 -> {
                                                     YoutubePlaylistsSandboxPanel(
@@ -2193,6 +2259,125 @@ fun MusicGalleryApp(
                                     )
                                 }
                             }
+                            }
+
+                            // Persistent Web Sandbox host: stays alive across Home/Library/Stats so audio,
+                            // Dynamic Island, Lock Screen, and Notification controls work seamlessly everywhere.
+                            if (youtubeExplorerEnabled && sandboxEverOpened) {
+                                val isSandboxVisible = destination == AppDestination.DISCOVER &&
+                                    explorerSegment == 1 &&
+                                    youtubeSubMode == 0 &&
+                                    activeDetail == null &&
+                                    !showPlayer &&
+                                    !isPodcastMode
+                                Box(
+                                    modifier = if (isSandboxVisible) {
+                                        Modifier
+                                            .fillMaxSize()
+                                            .padding(
+                                                top = padding.calculateTopPadding() + 100.dp,
+                                                start = 12.dp,
+                                                end = 12.dp,
+                                                bottom = 104.dp
+                                            )
+                                    } else {
+                                        Modifier
+                                            .size(1.dp)
+                                            .alpha(0f)
+                                    }
+                                ) {
+                                    DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                                                val flush = sandboxListeningTracker.flush(SystemClock.elapsedRealtime())
+                                                if (flush != null) {
+                                                    streamTracksById[flush.trackId]?.let { t ->
+                                                        libraryViewModel.recordListeningTime(t, flush.listenedMs)
+                                                        if (flush.countsAsPlay) {
+                                                            HybridEndlessQueueEngine.recordCompletedTrack(t)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            sandboxNotifBridge.clear()
+                                        }
+                                    }
+                                    YtClientSandboxView(
+                                        accentColor = activePalette.accent,
+                                        initialUrl = sandboxTargetUrl,
+                                        likedVideoIds = likedSandboxVideoIds,
+                                        onWebViewReady = { wv -> sandboxWebViewRef = wv },
+                                        onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, curSec, durSec ->
+                                            val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
+                                            val curMs = (curSec * 1000.0).toLong().coerceAtLeast(0L)
+                                            val sandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
+                                                videoId = vid,
+                                                title = title,
+                                                artist = artist,
+                                                artworkUrl = artwork,
+                                                durationMs = durMs
+                                            )
+                                            activeSandboxTrack = sandboxTrack
+                                            sandboxIsPlaying = isPlaying
+                                            sandboxPosMs = curMs
+                                            sandboxDurMs = durMs
+                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                                                if (streamTracksById[sandboxTrack.id]?.title != sandboxTrack.title ||
+                                                    streamTracksById[sandboxTrack.id]?.artist != sandboxTrack.artist
+                                                ) {
+                                                    streamTracksById = streamTracksById + (sandboxTrack.id to sandboxTrack)
+                                                }
+                                                val nowRt = SystemClock.elapsedRealtime()
+                                                val emitted = sandboxListeningTracker.onPlaybackStateChanged(
+                                                    trackId = sandboxTrack.id,
+                                                    trackDurationMs = durMs,
+                                                    isPlaying = isPlaying,
+                                                    nowRealtimeMs = nowRt
+                                                )
+                                                if (emitted != null) {
+                                                    streamTracksById[emitted.trackId]?.let { prev ->
+                                                        libraryViewModel.recordListeningTime(prev, emitted.listenedMs)
+                                                        if (emitted.countsAsPlay) {
+                                                            HybridEndlessQueueEngine.recordCompletedTrack(prev)
+                                                        }
+                                                    }
+                                                } else if (isPlaying) {
+                                                    sandboxListeningTracker.onTick(nowRt)
+                                                    if (sandboxListeningTracker.currentAccumulatedSessionMs >= 30_000L) {
+                                                        val periodicFlush = sandboxListeningTracker.flush(nowRt)
+                                                        if (periodicFlush != null) {
+                                                            libraryViewModel.recordListeningTime(sandboxTrack, periodicFlush.listenedMs)
+                                                            if (periodicFlush.countsAsPlay) {
+                                                                HybridEndlessQueueEngine.recordCompletedTrack(sandboxTrack)
+                                                            }
+                                                            sessionTracksPlayed = (sessionTracksPlayed + 1).coerceAtLeast(1)
+                                                            activeSessionSummary = SessionProgressSnapshot(
+                                                                tracksPlayed = sessionTracksPlayed,
+                                                                minutesListened = ((activeSessionSummary?.minutesListened ?: 0) + (periodicFlush.listenedMs / 60_000L).toInt().coerceAtLeast(1)),
+                                                                lastTrackTitle = sandboxTrack.title,
+                                                                lastArtist = sandboxTrack.artist,
+                                                                isMeaningfulSession = true
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onLikeCurrentTrack = { vid, title, artist, artwork, durMs ->
+                                            likeAndLinkSandboxTrack(
+                                                YoutubeSandboxBridge.buildSandboxTrack(
+                                                    videoId = vid,
+                                                    title = title,
+                                                    artist = artist,
+                                                    artworkUrl = artwork,
+                                                    durationMs = durMs
+                                                )
+                                            )
+                                        },
+                                        onExit = { youtubeSubMode = 1 },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
 

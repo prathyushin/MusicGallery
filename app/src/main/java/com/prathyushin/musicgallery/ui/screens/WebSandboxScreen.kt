@@ -584,6 +584,7 @@ fun YtClientSandboxView(
     likedVideoIds: Set<String> = emptySet(),
     onPlaybackTelemetry: ((videoId: String, title: String, artist: String, artworkUrl: String, isPlaying: Boolean, currentSec: Double, durationSec: Double) -> Unit)? = null,
     onLikeCurrentTrack: ((videoId: String, title: String, artist: String, artworkUrl: String, durationMs: Long) -> Unit)? = null,
+    onWebViewReady: ((WebView?) -> Unit)? = null,
     onExit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -685,6 +686,7 @@ fun YtClientSandboxView(
     DisposableEffect(Unit) {
         stats.reset()
         onDispose {
+            onWebViewReady?.invoke(null)
             runCatching { webViewRef?.stopLoading() }
             runCatching { webViewRef?.destroy() }
         }
@@ -898,6 +900,7 @@ fun YtClientSandboxView(
                         onLoadingChanged = { loading -> isLoading = loading }
                     )
                     webViewRef = this
+                    onWebViewReady?.invoke(this)
                     loadUrl(targetUrl)
                 }
             }
