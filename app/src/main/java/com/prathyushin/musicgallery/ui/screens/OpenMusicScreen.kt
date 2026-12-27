@@ -175,6 +175,7 @@ fun OpenMusicScreen(
     favoriteIds: Set<Long> = emptySet(),
     onToggleFavorite: ((Track) -> Unit)? = null,
     localTracks: List<Track> = emptyList(),
+    externalYtClientController: YtClientController? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -887,15 +888,29 @@ fun OpenMusicScreen(
         )
     }
 
-    val ytClientController = rememberYtClientController()
+    val localYtController = if (externalYtClientController == null) rememberYtClientController() else null
+    val ytClientController = externalYtClientController ?: localYtController!!
+    val isYtHostedExternally = externalYtClientController != null
+
+    LaunchedEffect(selectedProvider, activeQuery, selectedQuickFilter.label) {
+        val isYt = selectedProvider == OpenCatalogProvider.YT_CLIENT
+        ytClientController.catalogActive = isYt
+        ytClientController.catalogSearchQuery = activeQuery
+        ytClientController.catalogQuickFilter = selectedQuickFilter.label
+        if (isYt) {
+            ytClientController.loadCatalog(activeQuery, selectedQuickFilter.label)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        YtClientHiddenEngines(
-            controller = ytClientController,
-            active = selectedProvider == OpenCatalogProvider.YT_CLIENT,
-            searchQuery = activeQuery,
-            quickFilterLabel = selectedQuickFilter.label
-        )
+        if (!isYtHostedExternally) {
+            YtClientHiddenEngines(
+                controller = ytClientController,
+                active = selectedProvider == OpenCatalogProvider.YT_CLIENT,
+                searchQuery = activeQuery,
+                quickFilterLabel = selectedQuickFilter.label
+            )
+        }
 
     LazyColumn(
         state = listState,
@@ -1238,7 +1253,7 @@ fun OpenMusicScreen(
                         track = ytTrack,
                         isSelected = isSelected,
                         isPlaying = ytClientController.playbackState.isPlaying,
-                        isLiked = ytTrack.videoId in ytClientController.likedVideoIds,
+                        isLiked = ytTrack.stableTrackId() in favoriteIds || ytTrack.videoId in ytClientController.likedVideoIds,
                         accentColor = accentColor,
                         onPlayClick = { ytClientController.playTrack(ytTrack) },
                         onLikeClick = { ytClientController.toggleLike(ytTrack.videoId) },
@@ -2023,8 +2038,8 @@ fun OpenMusicScreen(
         }
     }
 
-        // Native Liquid Glass Mini-Player for active YT Client playback
-        YtClientMiniPlayer(
+        // Standalone fallback mini-player only when OpenMusicScreen is used outside MainActivity
+        if (!isYtHostedExternally) YtClientMiniPlayer(
             playbackState = ytClientController.playbackState,
             isLiked = ytClientController.playbackState.currentTrack?.videoId in ytClientController.likedVideoIds,
             accentColor = accentColor,

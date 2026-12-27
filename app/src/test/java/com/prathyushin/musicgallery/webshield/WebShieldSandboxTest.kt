@@ -145,4 +145,34 @@ class WebShieldSandboxTest {
         assertEquals("Veezha Veera", tracks.first().title)
         assertEquals("https://music.youtube.com/search?q=Malayalam+hit+songs", YtClientDomBridge.buildSearchUrl("", "Malayalam"))
     }
+
+    @Test
+    fun ytClientTrackMapsToUnifiedTrackAndAlgorithmFeatures() {
+        val yt = YtClientTrack(
+            videoId = "dQw4w9WgXcQ",
+            title = "Malayalam Melody Hit",
+            artist = "K. S. Chithra, Vidyasagar",
+            artworkUrl = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            durationText = "4:12",
+            durationSec = 252
+        )
+        val track = yt.toTrack()
+        assertTrue(track.id < 0L)
+        assertEquals("YouTube Music", track.album)
+        assertEquals("yt:dQw4w9WgXcQ", track.stableTrackKey)
+        assertEquals("dQw4w9WgXcQ", YtClientDomBridge.extractVideoId(track))
+
+        val roundTrip = YtClientDomBridge.fromTrack(track)
+        assertEquals("dQw4w9WgXcQ", roundTrip?.videoId)
+        assertEquals("Malayalam Melody Hit", roundTrip?.title)
+
+        val features = YtClientDomBridge.computeAlgorithmFeatures(track, hourOfDay = 20)
+        assertTrue(features.contains("source:yt_client"))
+        assertTrue(features.contains("slot:evening"))
+        assertTrue(features.contains("lang:ml"))
+        assertTrue(features.any { it.startsWith("artist:") })
+
+        assertTrue(YtClientDomBridge.buildSeekToJs(42.5).contains("currentTime = 42.5"))
+        assertTrue(YtClientDomBridge.buildPlayJs().contains("v.play()"))
+    }
 }

@@ -59,7 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.webshield.YtClientExternalControlBus
+import com.prathyushin.musicgallery.webshield.YtClientMediaNotificationBridge
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -90,16 +94,60 @@ class YtClientController {
     var showShieldInfo by mutableStateOf(false)
     var pendingAutoPlay by mutableStateOf(false)
 
+    // Catalog search parameters kept on the controller so root-mounted engines can load seamlessly
+    var catalogActive by mutableStateOf(false)
+    var catalogSearchQuery by mutableStateOf("")
+    var catalogQuickFilter by mutableStateOf("Trending")
+
+    // System integration callbacks (wired from MainActivity)
+    var onTrackActivated: ((YtClientTrack) -> Unit)? = null
+    var onListeningTimeDelta: ((YtClientTrack, Long) -> Unit)? = null
+    var onTrackCompletedOrSwitched: ((YtClientTrack, Long, Long, Boolean, Boolean) -> Unit)? = null
+    var onToggleFavoriteTrack: ((Track) -> Unit)? = null
+    var isFavoriteTrackProvider: ((Long) -> Boolean)? = null
+
     internal var catalogWebView: WebView? = null
     internal var playbackWebView: WebView? = null
     internal var lastCatalogUrl: String = ""
+    internal var currentTrackAccumulatedPlayMs: Long = 0L
+    internal var currentTrackUnflushedMs: Long = 0L
+
+    val isActive: Boolean
+        get() = playbackState.currentTrack != null
+
+    val currentAsTrack: Track?
+        get() = playbackState.currentTrack?.toTrack(liveDurationSec = playbackState.durationSec)
+
+    val queueAsTracks: List<Track>
+        get() = tracks.map { it.toTrack() }
 
     fun loadCatalog(query: String, quickFilterLabel: String, force: Boolean = false) {
+        catalogSearchQuery = query
+        catalogQuickFilter = quickFilterLabel
         val url = YtClientDomBridge.buildSearchUrl(query, quickFilterLabel)
         if (!force && url == lastCatalogUrl && tracks.isNotEmpty()) return
         lastCatalogUrl = url
         loading = true
         catalogWebView?.loadUrl(url)
+    }
+
+    private fun finalizePreviousTrackIfAny(completedNaturally: Boolean) {
+        val prev = playbackState.currentTrack ?: return
+        val totalPlayed = currentTrackAccumulatedPlayMs
+        val unflushed = currentTrackUnflushedMs
+        if (unflushed >= 3_000L) {
+            onListeningTimeDelta?.invoke(prev, unflushed)
+            currentTrackUnflushedMs = 0L
+        }
+        val durMs = (playbackState.durationSec * 1000.0).toLong()
+            .coerceAtLeast(prev.durationSec * 1000L)
+        val isEarlySkip = !completedNaturally && totalPlayed in 1L..19_999L
+        val isCompleted = completedNaturally || (durMs > 0L && totalPlayed >= (durMs * 0.75).toLong()) || totalPlayed >= 90_000L
+        if (totalPlayed >= 3_000L) {
+            onTrackCompletedOrSwitched?.invoke(prev, totalPlayed, durMs, isCompleted, isEarlySkip)
+        }
+        currentTrackAccumulatedPlayMs = 0L
+        currentTrackUnflushedMs = 0L
     }
 
     fun playTrack(track: YtClientTrack) {
@@ -108,30 +156,83 @@ class YtClientController {
             togglePlayPause()
             return
         }
+        finalizePreviousTrackIfAny(completedNaturally = false)
+        // Ensure the track is present in the queue list if started from Home/Stats/Favorites
+        if (tracks.none { it.videoId == track.videoId }) {
+            tracks = listOf(track) + tracks
+        }
         pendingAutoPlay = true
         playbackState = YtPlaybackState(
             currentTrack = track,
             isPlaying = false,
-            isBuffering = true
+            isBuffering = true,
+            currentSec = 0.0,
+            durationSec = track.durationSec.toDouble()
         )
+        onTrackActivated?.invoke(track)
         playbackWebView?.loadUrl(YtClientDomBridge.buildWatchUrl(track.videoId))
     }
 
-    fun togglePlayPause() {
-        pendingAutoPlay = false
-        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildTogglePlayPauseJs(), null)
+    fun playQueueAt(index: Int) {
+        val target = tracks.getOrNull(index) ?: return
+        playTrack(target)
     }
 
-    fun playNext() {
+    fun pause() {
+        pendingAutoPlay = false
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
+        if (playbackState.isPlaying) {
+            playbackState = playbackState.copy(isPlaying = false)
+        }
+    }
+
+    fun resume() {
+        pendingAutoPlay = true
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPlayJs(), null)
+    }
+
+    fun togglePlayPause() {
+        if (playbackState.isPlaying) {
+            pause()
+        } else {
+            resume()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val targetSec = (positionMs.coerceAtLeast(0L) / 1000.0)
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildSeekToJs(targetSec), null)
+        playbackState = playbackState.copy(currentSec = targetSec)
+    }
+
+    fun playNext(completedNaturally: Boolean = false) {
         val cur = playbackState.currentTrack ?: return
         val list = tracks
         if (list.isEmpty()) return
+        if (completedNaturally) {
+            finalizePreviousTrackIfAny(completedNaturally = true)
+            playbackState = playbackState.copy(currentTrack = null)
+        }
         val idx = list.indexOfFirst { it.videoId == cur.videoId }
         val next = list[(idx + 1) % list.size]
         playTrack(next)
     }
 
+    fun playPrevious() {
+        val cur = playbackState.currentTrack ?: return
+        if (playbackState.currentSec > 3.5) {
+            seekTo(0L)
+            return
+        }
+        val list = tracks
+        if (list.isEmpty()) return
+        val idx = list.indexOfFirst { it.videoId == cur.videoId }
+        val prevIdx = if (idx <= 0) list.lastIndex else idx - 1
+        playTrack(list[prevIdx])
+    }
+
     fun stopPlayback() {
+        finalizePreviousTrackIfAny(completedNaturally = false)
         pendingAutoPlay = false
         playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
         playbackWebView?.loadUrl("about:blank")
@@ -144,6 +245,11 @@ class YtClientController {
         } else {
             likedVideoIds + videoId
         }
+        val matched = tracks.firstOrNull { it.videoId == videoId }
+            ?: playbackState.currentTrack?.takeIf { it.videoId == videoId }
+        if (matched != null) {
+            onToggleFavoriteTrack?.invoke(matched.toTrack())
+        }
     }
 
     fun clearSession() {
@@ -155,6 +261,7 @@ class YtClientController {
     }
 
     fun release() {
+        finalizePreviousTrackIfAny(completedNaturally = false)
         runCatching { catalogWebView?.stopLoading(); catalogWebView?.destroy() }
         runCatching { playbackWebView?.stopLoading(); playbackWebView?.destroy() }
         catalogWebView = null
@@ -178,10 +285,50 @@ fun rememberYtClientController(): YtClientController {
 @Composable
 fun YtClientHiddenEngines(
     controller: YtClientController,
-    active: Boolean,
-    searchQuery: String,
-    quickFilterLabel: String
+    active: Boolean = controller.catalogActive,
+    searchQuery: String = controller.catalogSearchQuery,
+    quickFilterLabel: String = controller.catalogQuickFilter,
+    isActiveEngine: Boolean = true
 ) {
+    val context = LocalContext.current
+
+    // System MediaSession + Notification.MediaStyle + Lock Screen + Home Screen Widgets bridge
+    val mediaBridge = remember(context) {
+        YtClientMediaNotificationBridge(
+            context = context,
+            onPlay = { controller.resume() },
+            onPause = { controller.pause() },
+            onTogglePlayPause = { controller.togglePlayPause() },
+            onNext = { controller.playNext() },
+            onPrevious = { controller.playPrevious() },
+            onSeekTo = { posMs -> controller.seekTo(posMs) },
+            onStop = { controller.stopPlayback() }
+        )
+    }
+
+    DisposableEffect(mediaBridge, controller) {
+        YtClientExternalControlBus.listener = object : YtClientExternalControlBus.Listener {
+            override fun isYtPlaybackActive(): Boolean = isActiveEngine && controller.isActive
+            override fun onTogglePlayPause() = controller.togglePlayPause()
+            override fun onNext() = controller.playNext()
+            override fun onPrevious() = controller.playPrevious()
+            override fun onToggleFavorite() {
+                controller.playbackState.currentTrack?.let { controller.toggleLike(it.videoId) }
+            }
+        }
+        onDispose {
+            YtClientExternalControlBus.listener = null
+            mediaBridge.release()
+        }
+    }
+
+    // Clear YT notification & media session whenever Media3 takes over or YT stops
+    LaunchedEffect(isActiveEngine, controller.playbackState.currentTrack?.videoId) {
+        if (!isActiveEngine || controller.playbackState.currentTrack == null) {
+            mediaBridge.clear()
+        }
+    }
+
     // Load catalog whenever YT Client tab is active or search/filter changes
     LaunchedEffect(active, searchQuery, quickFilterLabel) {
         if (active) {
@@ -210,24 +357,65 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Live playback polling for the native Liquid Glass mini-player
+    // Live playback polling + Stats/Algorithm listening-time flush + Notification/LockScreen/Widget sync
     LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        var lastTickAt = System.currentTimeMillis()
         while (controller.playbackState.currentTrack?.videoId == activeTrack.videoId) {
             delay(650L)
+            val now = System.currentTimeMillis()
+            val delta = (now - lastTickAt).coerceIn(0L, 2_000L)
+            lastTickAt = now
             val wv = controller.playbackWebView ?: continue
             val js = YtClientDomBridge.buildPlaybackStateJs(autoPlayIfIdle = controller.pendingAutoPlay)
             wv.evaluateJavascript(js) { raw ->
                 val updated = YtClientDomBridge.parsePlaybackStateJson(raw, activeTrack)
                 if (updated.isPlaying) {
                     controller.pendingAutoPlay = false
+                    controller.currentTrackAccumulatedPlayMs += delta
+                    controller.currentTrackUnflushedMs += delta
+                    // Flush listening time every 10s so Stats & Recaps stay live
+                    if (controller.currentTrackUnflushedMs >= 10_000L) {
+                        val flushMs = controller.currentTrackUnflushedMs
+                        controller.currentTrackUnflushedMs = 0L
+                        controller.onListeningTimeDelta?.invoke(activeTrack, flushMs)
+                    }
                 }
                 controller.playbackState = updated
+
+                // Sync Lock Screen, Notification Shade & Home Screen Widgets
+                if (isActiveEngine) {
+                    val trackId = activeTrack.stableTrackId()
+                    val isFav = controller.isFavoriteTrackProvider?.invoke(trackId)
+                        ?: (activeTrack.videoId in controller.likedVideoIds)
+                    val curIdx = controller.tracks.indexOfFirst { it.videoId == activeTrack.videoId }
+                    val upNext = if (curIdx >= 0) {
+                        controller.tracks.drop(curIdx + 1).take(3).map { it.title }
+                    } else emptyList()
+                    mediaBridge.update(
+                        track = activeTrack,
+                        isPlaying = updated.isPlaying,
+                        isBuffering = updated.isBuffering,
+                        positionMs = (updated.currentSec * 1000.0).toLong(),
+                        durationMs = (updated.durationSec * 1000.0).toLong(),
+                        isFavorite = isFav,
+                        upNextTitles = upNext
+                    )
+                }
+
+                // Auto-advance to next song when track finishes naturally
+                if (!updated.isPlaying && !updated.isBuffering &&
+                    updated.durationSec > 15.0 &&
+                    updated.currentSec >= (updated.durationSec - 1.5) &&
+                    controller.currentTrackAccumulatedPlayMs > 5_000L
+                ) {
+                    controller.playNext(completedNaturally = true)
+                }
             }
         }
     }
 
-    // Mount hidden 1x1dp shielded WebViews only when YT Client is active or playing
+    // Mount hidden 1x1dp shielded WebViews at app root so playback survives tab switches
     if (active || controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
@@ -284,6 +472,10 @@ fun YtClientHiddenEngines(
                             onStatsChanged = { controller.blockedCount = controller.stats.totalBlocked() }
                         )
                         controller.playbackWebView = this
+                        // If playback was triggered before this WebView mounted (e.g. from Home/Stats), start immediately!
+                        controller.playbackState.currentTrack?.let { pending ->
+                            loadUrl(YtClientDomBridge.buildWatchUrl(pending.videoId))
+                        }
                     }
                 },
                 modifier = Modifier.size(1.dp)

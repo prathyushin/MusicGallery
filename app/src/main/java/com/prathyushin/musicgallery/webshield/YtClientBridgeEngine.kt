@@ -1,6 +1,9 @@
 package com.prathyushin.musicgallery.webshield
 
+import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.model.TrackSource
 import org.json.JSONArray
+import kotlin.math.abs
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -15,7 +18,39 @@ data class YtClientTrack(
     val artworkUrl: String,
     val durationText: String = "",
     val durationSec: Int = 0
-)
+) {
+    /** Deterministic negative Track ID that never collides with MediaStore IDs. */
+    fun stableTrackId(): Long = -((abs(videoId.hashCode().toLong()) and 0x3FFFFFFFL) + 9_000_000L)
+
+    /**
+     * Converts this YT Client track into a first-class MusicGallery [Track] so it flows
+     * natively through Mini-Player, Now Playing, Stats, Recaps, Favorites, and Recommenders.
+     */
+    fun toTrack(liveDurationSec: Double = 0.0): Track {
+        val effectiveDurMs = when {
+            liveDurationSec > 1.0 -> (liveDurationSec * 1000.0).toLong()
+            durationSec > 0 -> durationSec * 1000L
+            else -> 210_000L
+        }
+        val safeArt = artworkUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+        return Track(
+            id = stableTrackId(),
+            title = title,
+            artist = artist.ifBlank { "YouTube Music" },
+            album = "YouTube Music",
+            durationMs = effectiveDurMs,
+            artworkUri = safeArt,
+            contentUri = YtClientDomBridge.buildWatchUrl(videoId),
+            folderName = YT_CLIENT_FOLDER,
+            source = TrackSource.OpenCatalog(providerId = "YT_CLIENT", remoteItemId = videoId),
+            stableTrackKey = "yt:$videoId"
+        )
+    }
+
+    companion object {
+        const val YT_CLIENT_FOLDER = "YT Client"
+    }
+}
 
 /**
  * Live playback state mirrored from the official Brave-Shielded web audio engine
@@ -228,6 +263,94 @@ object YtClientDomBridge {
           } catch (e) {}
         })();
     """.trimIndent()
+
+    fun buildPlayJs(): String = """
+        (function() {
+          try {
+            var v = document.querySelector('video');
+            if (v && v.paused) {
+              var pr = v.play();
+              if (pr && pr.catch) pr.catch(function(){});
+            }
+          } catch (e) {}
+        })();
+    """.trimIndent()
+
+    fun buildSeekToJs(seconds: Double): String {
+        val safeSec = seconds.coerceAtLeast(0.0)
+        return """
+            (function() {
+              try {
+                var v = document.querySelector('video');
+                if (v && isFinite($safeSec)) {
+                  v.currentTime = $safeSec;
+                }
+              } catch (e) {}
+            })();
+        """.trimIndent()
+    }
+
+    /** Extracts a YouTube video ID if [track] originated from YT Client, or null otherwise. */
+    fun extractVideoId(track: Track): String? {
+        if (track.stableTrackKey.startsWith("yt:")) {
+            return track.stableTrackKey.removePrefix("yt:").trim().takeIf { it.length >= 8 }
+        }
+        val src = track.source
+        if (src is TrackSource.OpenCatalog && src.providerId.equals("YT_CLIENT", ignoreCase = true)) {
+            return src.remoteItemId.trim().takeIf { it.length >= 8 }
+        }
+        val uri = track.contentUri.orEmpty()
+        val match = Regex("""(?:music\.)?youtube\.com/watch\?.*v=([A-Za-z0-9_-]{8,15})""").find(uri)
+        return match?.groupValues?.getOrNull(1)
+    }
+
+    /** Reconstructs a [YtClientTrack] from a persisted/stats/favorites [Track]. */
+    fun fromTrack(track: Track): YtClientTrack? {
+        val vid = extractVideoId(track) ?: return null
+        val durSec = (track.durationMs / 1000L).toInt().coerceAtLeast(0)
+        return YtClientTrack(
+            videoId = vid,
+            title = track.title,
+            artist = track.artist.ifBlank { "YouTube Music" },
+            artworkUrl = track.artworkUri.orEmpty().ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" },
+            durationText = if (durSec > 0) formatSeconds(durSec.toDouble()) else "",
+            durationSec = durSec
+        )
+    }
+
+    /**
+     * Builds normalized taste-vector feature keys from a YT Client track so the on-device
+     * recommendation engine (`RecoDao`, `VibeRecommendationEngine`, `SmartQueueDatabase`)
+     * learns the user's artist, language, and time-of-day preferences from sandbox listens.
+     */
+    fun computeAlgorithmFeatures(track: Track, hourOfDay: Int): List<String> {
+        val slot = when (hourOfDay) {
+            in 5..11 -> "morning"
+            in 12..16 -> "afternoon"
+            in 17..21 -> "evening"
+            else -> "night"
+        }
+        val features = mutableListOf("source:yt_client", "slot:$slot")
+        val primaryArtist = track.artist
+            .split(",", "&", "·", "feat.", "ft.")
+            .firstOrNull()
+            .orEmpty()
+            .trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9 ]"), "")
+            .trim()
+        if (primaryArtist.isNotEmpty() && primaryArtist != "youtube music") {
+            features += "artist:$primaryArtist"
+        }
+        val combined = "${track.title} ${track.artist}".lowercase()
+        when {
+            combined.contains("malayalam") || Regex("[\u0D00-\u0D7F]").containsMatchIn(combined) -> features += "lang:ml"
+            combined.contains("hindi") || combined.contains("bollywood") || Regex("[\u0900-\u097F]").containsMatchIn(combined) -> features += "lang:hi"
+            combined.contains("tamil") || Regex("[\u0B80-\u0BFF]").containsMatchIn(combined) -> features += "lang:ta"
+            combined.contains("telugu") || Regex("[\u0C00-\u0C7F]").containsMatchIn(combined) -> features += "lang:te"
+        }
+        return features.distinct()
+    }
 
     /**
      * Parses the JSON string returned by `WebView.evaluateJavascript(...)`,

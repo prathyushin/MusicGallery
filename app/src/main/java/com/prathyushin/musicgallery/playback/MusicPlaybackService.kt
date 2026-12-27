@@ -1153,6 +1153,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 p.play()
             }
         }
+        if (com.prathyushin.musicgallery.webshield.YtClientExternalControlBus.handleWidgetAction(intent?.action)) {
+            return super.onStartCommand(intent, flags, startId)
+        }
         val player = exoPlayer
         when (intent?.action) {
             WidgetUpdater.ACTION_TOGGLE_PLAY -> if (player != null) {

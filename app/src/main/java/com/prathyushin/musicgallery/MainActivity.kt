@@ -200,6 +200,9 @@ import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.ui.screens.NetworkAudioSettingsPage
 import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
 import com.prathyushin.musicgallery.ui.screens.YtClientSandboxView
+import com.prathyushin.musicgallery.ui.screens.YtClientHiddenEngines
+import com.prathyushin.musicgallery.ui.screens.rememberYtClientController
+import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import com.prathyushin.musicgallery.ui.screens.PodcastStudioScreen
 import com.prathyushin.musicgallery.ui.screens.SearchScreen
 import com.prathyushin.musicgallery.ui.screens.StatsScreen
@@ -831,10 +834,79 @@ fun MusicGalleryApp(
         )
     }
 
-    val playing by controller.isPlaying.collectAsState()
+    val media3Playing by controller.isPlaying.collectAsState()
     val currentMediaId by controller.currentMediaId.collectAsState()
-    val positionMs by controller.positionMs.collectAsState()
-    val durationMs by controller.durationMs.collectAsState()
+    val media3PositionMs by controller.positionMs.collectAsState()
+    val media3DurationMs by controller.durationMs.collectAsState()
+
+    // Global Brave-Shielded YT Client controller lifted to app root so playback survives tab switches
+    // and flows into Mini-Player, Now Playing, Notification, Lock Screen, Widgets, Stats & Algorithm
+    val ytClientController = rememberYtClientController()
+    var activeEngineIsYt by remember { mutableStateOf(false) }
+    var lastYtCompletedKey by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(media3Playing) {
+        if (media3Playing && activeEngineIsYt) {
+            activeEngineIsYt = false
+            ytClientController.pause()
+        }
+    }
+
+    LaunchedEffect(ytClientController, favorites) {
+        ytClientController.isFavoriteTrackProvider = { id -> id in favorites }
+    }
+
+    LaunchedEffect(ytClientController) {
+        ytClientController.onTrackActivated = { ytTrack ->
+            val asTrack = ytTrack.toTrack()
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            activeEngineIsYt = true
+            controller.pause()
+            runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
+        }
+        ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
+            val asTrack = ytTrack.toTrack(liveDurationSec = ytClientController.playbackState.durationSec)
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            libraryViewModel.recordListeningTime(asTrack, deltaMs)
+        }
+        ytClientController.onTrackCompletedOrSwitched = { ytTrack, playedMs, durMs, isCompleted, isEarlySkip ->
+            val asTrack = ytTrack.toTrack(liveDurationSec = durMs / 1000.0)
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            libraryViewModel.recordYtClientAlgorithmSignal(
+                track = asTrack,
+                playedMs = playedMs,
+                durationMs = durMs,
+                isCompleted = isCompleted,
+                isEarlySkip = isEarlySkip,
+                prevTrackKey = lastYtCompletedKey
+            )
+            when {
+                isEarlySkip -> HybridEndlessQueueEngine.recordEarlySkip(asTrack)
+                isCompleted -> {
+                    HybridEndlessQueueEngine.recordCompletedTrack(asTrack)
+                    lastYtCompletedKey = asTrack.resolvedStableKey()
+                }
+            }
+            ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
+        }
+        ytClientController.onToggleFavoriteTrack = { favTrack ->
+            streamTracksById = streamTracksById + (favTrack.id to favTrack)
+            libraryViewModel.toggleFavorite(favTrack.id)
+        }
+    }
+
+    val playing = if (activeEngineIsYt) ytClientController.playbackState.isPlaying else media3Playing
+    val positionMs = if (activeEngineIsYt) {
+        (ytClientController.playbackState.currentSec * 1000.0).toLong()
+    } else {
+        media3PositionMs
+    }
+    val durationMs = if (activeEngineIsYt) {
+        (ytClientController.playbackState.durationSec * 1000.0).toLong()
+            .coerceAtLeast(ytClientController.currentAsTrack?.durationMs ?: 0L)
+    } else {
+        media3DurationMs
+    }
     val playbackSpeed by controller.playbackSpeed.collectAsState()
     val abLoop by controller.abLoop.collectAsState()
     val shuffleEnabled by controller.shuffleEnabled.collectAsState()
@@ -882,13 +954,15 @@ fun MusicGalleryApp(
     }
     val audioEffects by controller.audioEffects.collectAsState()
 
-    val queueTracks = remember(queueMediaIds, tracksById) {
+    val media3QueueTracks = remember(queueMediaIds, tracksById) {
         queueMediaIds.mapNotNull { id -> id.toLongOrNull()?.let { tracksById[it] } }
     }
-    val currentTrack = remember(currentMediaId, tracksById, queueTracks, currentQueueIndex) {
+    val media3CurrentTrack = remember(currentMediaId, tracksById, media3QueueTracks, currentQueueIndex) {
         currentMediaId?.toLongOrNull()?.let { tracksById[it] }
-            ?: queueTracks.getOrNull(currentQueueIndex)
+            ?: media3QueueTracks.getOrNull(currentQueueIndex)
     }
+    val queueTracks = if (activeEngineIsYt) ytClientController.queueAsTracks else media3QueueTracks
+    val currentTrack = if (activeEngineIsYt) ytClientController.currentAsTrack else media3CurrentTrack
 
     var pendingNotifAction by remember {
         mutableStateOf(
@@ -1320,9 +1394,18 @@ fun MusicGalleryApp(
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         val requested = list[index]
+        val ytRequested = YtClientDomBridge.fromTrack(requested)
+        if (ytRequested != null) {
+            ytClientController.playTrack(ytRequested)
+            return
+        }
         if (YoutubeSandboxBridge.isSandboxTrack(requested)) {
             openSandboxTrack(requested)
             return
+        }
+        if (activeEngineIsYt) {
+            activeEngineIsYt = false
+            ytClientController.pause()
         }
         val filtered = list.filter { t ->
             if (com.prathyushin.musicgallery.data.LibraryAudioFilter.isStreamTrack(t.id, t.contentUri)) {
@@ -1452,6 +1535,10 @@ fun MusicGalleryApp(
             return@CompositionLocalProvider
         }
         Box(Modifier.fillMaxSize()) {
+            YtClientHiddenEngines(
+                controller = ytClientController,
+                isActiveEngine = activeEngineIsYt
+            )
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
                     PodcastStudioScreen(
@@ -1608,7 +1695,7 @@ fun MusicGalleryApp(
                                                     destination = next
                                                 },
                                                 onOpenPlayer = {
-                                                    if (sandboxActive) {
+                                                    if (sandboxActive && !activeEngineIsYt) {
                                                         activeDetail = null
                                                         destination = AppDestination.DISCOVER
                                                         explorerSegment = 1
@@ -1618,14 +1705,26 @@ fun MusicGalleryApp(
                                                     }
                                                 },
                                                 onPlayPause = {
-                                                    if (sandboxActive) sandboxTogglePlayPause()
-                                                    else if (playing) controller.pause() else controller.resume()
+                                                    when {
+                                                        activeEngineIsYt -> ytClientController.togglePlayPause()
+                                                        sandboxActive -> sandboxTogglePlayPause()
+                                                        playing -> controller.pause()
+                                                        else -> controller.resume()
+                                                    }
                                                 },
                                                 onNext = {
-                                                    if (sandboxActive) sandboxNext() else controller.next()
+                                                    when {
+                                                        activeEngineIsYt -> ytClientController.playNext()
+                                                        sandboxActive -> sandboxNext()
+                                                        else -> controller.next()
+                                                    }
                                                 },
                                                 onPrevious = {
-                                                    if (sandboxActive) sandboxPrevious() else controller.previous()
+                                                    when {
+                                                        activeEngineIsYt -> ytClientController.playPrevious()
+                                                        sandboxActive -> sandboxPrevious()
+                                                        else -> controller.previous()
+                                                    }
                                                 }
                                             )
                                         } else {
@@ -1648,7 +1747,7 @@ fun MusicGalleryApp(
                                                         isFavorite = track.id in favorites,
                                                         accentColor = activePalette.accent,
                                                         onOpen = {
-                                                            if (sandboxActive) {
+                                                            if (sandboxActive && !activeEngineIsYt) {
                                                                 activeDetail = null
                                                                 destination = AppDestination.DISCOVER
                                                                 explorerSegment = 1
@@ -1657,19 +1756,21 @@ fun MusicGalleryApp(
                                                                 showPlayer = true
                                                             }
                                                         },
-                                                        onToggleFavorite = {
-                                                            if (YoutubeSandboxBridge.isSandboxTrack(track)) {
-                                                                likeAndLinkSandboxTrack(track)
-                                                            } else {
-                                                                libraryViewModel.toggleFavorite(track.id)
+                                                        onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                                        onPlayPause = {
+                                                            when {
+                                                                activeEngineIsYt -> ytClientController.togglePlayPause()
+                                                                sandboxActive -> sandboxTogglePlayPause()
+                                                                playing -> controller.pause()
+                                                                else -> controller.resume()
                                                             }
                                                         },
-                                                        onPlayPause = {
-                                                            if (sandboxActive) sandboxTogglePlayPause()
-                                                            else if (playing) controller.pause() else controller.resume()
-                                                        },
                                                         onNext = {
-                                                            if (sandboxActive) sandboxNext() else controller.next()
+                                                            when {
+                                                                activeEngineIsYt -> ytClientController.playNext()
+                                                                sandboxActive -> sandboxNext()
+                                                                else -> controller.next()
+                                                            }
                                                         }
                                                     )
                                                 }
@@ -2086,6 +2187,7 @@ fun MusicGalleryApp(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
                                         localTracks = tracks,
+                                        externalYtClientController = ytClientController,
                                         favoriteIds = favorites,
                                         onToggleFavorite = { favTrack ->
                                             streamTracksById = streamTracksById + (favTrack.id to favTrack)
@@ -2457,10 +2559,13 @@ fun MusicGalleryApp(
                                     onVirtualizerChange = controller::setVirtualizer,
                                     onCrossfadeChange = controller::setCrossfadeSeconds,
                                     onClose = { showPlayer = false },
-                                    onPlayPause = { if (playing) controller.pause() else controller.resume() },
-                                    onNext = controller::next,
-                                    onPrevious = controller::previous,
-                                    onSeekTo = controller::seekTo,
+                                    onPlayPause = {
+                                        if (activeEngineIsYt) ytClientController.togglePlayPause()
+                                        else if (playing) controller.pause() else controller.resume()
+                                    },
+                                    onNext = { if (activeEngineIsYt) ytClientController.playNext() else controller.next() },
+                                    onPrevious = { if (activeEngineIsYt) ytClientController.playPrevious() else controller.previous() },
+                                    onSeekTo = { pos -> if (activeEngineIsYt) ytClientController.seekTo(pos) else controller.seekTo(pos) },
                                     onToggleShuffle = {
                                         controller.cycleShuffleMode(
                                             onSmartShuffleEnabled = {
@@ -2482,7 +2587,7 @@ fun MusicGalleryApp(
                                         }
                                         controller.playQueue(listOf(replacement), 0)
                                     },
-                                    onPageSelected = controller::skipToQueueIndex,
+                                    onPageSelected = { idx -> if (activeEngineIsYt) ytClientController.playQueueAt(idx) else controller.skipToQueueIndex(idx) },
                                     similarTracks = similarTracks,
                                     onStartRadio = ::startRadioFrom,
                                     onQueueSimilarTrack = { sim ->
