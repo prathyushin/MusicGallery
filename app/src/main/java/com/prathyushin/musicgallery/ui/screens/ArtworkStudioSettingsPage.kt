@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -164,11 +167,11 @@ internal fun ArtworkStudioSettingsPage(
     // Rename dialog state (works for Song, Album, and Playlist!)
     var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
 
-    fun applyImageUrlToTarget(target: CoverEditTarget, imageUrl: String) {
+    fun applyImageUrlToTarget(target: CoverEditTarget, imageUrl: String, allowWebsiteExtract: Boolean = false) {
         scope.launch {
             onlineLoading = true
             onlineError = null
-            when (target) {
+            val savedOk = when (target) {
                 is CoverEditTarget.SongTarget -> {
                     val saved = CoverArtFetcher.saveCustomCover(context, target.track.id, imageUrl)
                     if (saved != null) {
@@ -176,9 +179,8 @@ internal fun ArtworkStudioSettingsPage(
                         missingTrackIds = missingTrackIds - target.track.id
                         statusBanner = "Updated cover for \"${target.track.title}\""
                         onlineTarget = null
-                    } else {
-                        onlineError = "Could not load that image from the internet. Try another link or result."
                     }
+                    saved != null
                 }
                 is CoverEditTarget.AlbumTarget -> {
                     val saved = CoverArtFetcher.saveCustomAlbumCover(context, target.album.id, imageUrl)
@@ -187,9 +189,8 @@ internal fun ArtworkStudioSettingsPage(
                         missingTrackIds = missingTrackIds - target.album.tracks.map { it.id }.toSet()
                         statusBanner = "Updated album cover for \"${target.album.name}\""
                         onlineTarget = null
-                    } else {
-                        onlineError = "Could not load that image from the internet. Try another link or result."
                     }
+                    saved != null
                 }
                 is CoverEditTarget.PlaylistTarget -> {
                     val saved = CoverArtFetcher.saveCustomPlaylistCover(context, target.playlist.id, imageUrl)
@@ -197,9 +198,21 @@ internal fun ArtworkStudioSettingsPage(
                         ArtworkRepository.notifyPlaylistCoverUpdated(target.playlist.id)
                         statusBanner = "Updated playlist cover for \"${target.playlist.name}\""
                         onlineTarget = null
-                    } else {
-                        onlineError = "Could not load that image from the internet. Try another link or result."
                     }
+                    saved != null
+                }
+            }
+            if (!savedOk) {
+                if (allowWebsiteExtract) {
+                    val extracted = CoverArtFetcher.fetchImagesFromWebsite(imageUrl, limit = 15)
+                    if (extracted.isNotEmpty()) {
+                        onlineCandidates = extracted
+                        onlineError = null
+                    } else {
+                        onlineError = "No downloadable photos found at that link. Try a direct image link or another search."
+                    }
+                } else {
+                    onlineError = "Could not load that photo. Tap another result or paste a link."
                 }
             }
             onlineLoading = false
@@ -216,22 +229,31 @@ internal fun ArtworkStudioSettingsPage(
                 onlineLoading = false
                 return@launch
             }
-            val raw = CoverArtFetcher.searchCovers(clean, limit = 12)
-            onlineCandidates = when (target) {
-                is CoverEditTarget.SongTarget -> CoverArtFetcher.rankCandidatesForTrack(
-                    candidates = raw,
-                    title = target.track.title,
-                    artist = target.track.artist,
-                    album = target.track.album,
-                    durationMs = target.track.durationMs
-                ).map { it.first }.take(9)
-                is CoverEditTarget.AlbumTarget -> CoverArtFetcher.rankCandidatesForTrack(
-                    candidates = raw,
-                    title = target.album.name,
-                    artist = target.album.artist,
-                    album = target.album.name
-                ).map { it.first }.take(9)
-                is CoverEditTarget.PlaylistTarget -> raw.take(9)
+            val raw = CoverArtFetcher.searchCovers(clean, limit = 15, includeWebImages = true)
+            val isDefaultQuery = clean.equals(target.defaultSearchQuery.trim(), ignoreCase = true)
+            onlineCandidates = if (!isDefaultQuery) {
+                // Respect the user's exact custom web search order without re-ranking against old track metadata
+                raw.take(12)
+            } else {
+                val musicFirst = raw.filter { it.source != "Web" }
+                val webExtra = raw.filter { it.source == "Web" }
+                val rankedMusic = when (target) {
+                    is CoverEditTarget.SongTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                        candidates = musicFirst,
+                        title = target.track.title,
+                        artist = target.track.artist,
+                        album = target.track.album,
+                        durationMs = target.track.durationMs
+                    ).map { it.first }
+                    is CoverEditTarget.AlbumTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                        candidates = musicFirst,
+                        title = target.album.name,
+                        artist = target.album.artist,
+                        album = target.album.name
+                    ).map { it.first }
+                    is CoverEditTarget.PlaylistTarget -> musicFirst
+                }
+                (rankedMusic.take(6) + webExtra.take(6)).distinctBy { it.artworkUrl }.take(12)
             }
             onlineLoading = false
         }
@@ -731,7 +753,7 @@ internal fun ArtworkStudioSettingsPage(
                             onValueChange = { onlineSearchText = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            placeholder = { Text("Search album or song", style = MaterialTheme.typography.bodySmall) },
+                            placeholder = { Text("Search any photo, movie, artist, or song", style = MaterialTheme.typography.bodySmall) },
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accentColor,
@@ -763,7 +785,7 @@ internal fun ArtworkStudioSettingsPage(
                             onValueChange = { directImageUrlText = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            placeholder = { Text("Or paste image link (https://...)", style = MaterialTheme.typography.bodySmall) },
+                            placeholder = { Text("Or paste photo / website link (https://...)", style = MaterialTheme.typography.bodySmall) },
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accentColor,
@@ -777,7 +799,7 @@ internal fun ArtworkStudioSettingsPage(
                             onClick = {
                                 val raw = directImageUrlText.trim()
                                 if (InputSanitizer.isSafePublicHttpsUrl(raw)) {
-                                    applyImageUrlToTarget(activeOnlineTarget, raw)
+                                    applyImageUrlToTarget(activeOnlineTarget, raw, allowWebsiteExtract = true)
                                 } else {
                                     onlineError = "Please paste a valid public https:// image link."
                                 }
@@ -814,8 +836,14 @@ internal fun ArtworkStudioSettingsPage(
                             )
                         }
                         else -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                onlineCandidates.take(6).chunked(3).forEach { rowItems ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                onlineCandidates.take(12).chunked(3).forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)

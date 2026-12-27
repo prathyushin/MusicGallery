@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -117,28 +120,36 @@ fun QuickArtworkPickerDialog(
                 onlineLoading = false
                 return@launch
             }
-            val raw = CoverArtFetcher.searchCovers(clean, limit = 12)
-            onlineCandidates = when (target) {
-                is QuickArtworkTarget.TrackTarget -> CoverArtFetcher.rankCandidatesForTrack(
-                    candidates = raw,
-                    title = target.track.title,
-                    artist = target.track.artist,
-                    album = target.track.album,
-                    durationMs = target.track.durationMs
-                ).map { it.first }.take(9)
-                is QuickArtworkTarget.AlbumTarget -> CoverArtFetcher.rankCandidatesForTrack(
-                    candidates = raw,
-                    title = target.albumName,
-                    artist = target.artistName,
-                    album = target.albumName
-                ).map { it.first }.take(9)
-                is QuickArtworkTarget.PlaylistTarget -> raw.take(9)
+            val raw = CoverArtFetcher.searchCovers(clean, limit = 15, includeWebImages = true)
+            val isDefaultQuery = clean.equals(target.defaultSearchQuery.trim(), ignoreCase = true)
+            onlineCandidates = if (!isDefaultQuery) {
+                raw.take(12)
+            } else {
+                val musicFirst = raw.filter { it.source != "Web" }
+                val webExtra = raw.filter { it.source == "Web" }
+                val rankedMusic = when (target) {
+                    is QuickArtworkTarget.TrackTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                        candidates = musicFirst,
+                        title = target.track.title,
+                        artist = target.track.artist,
+                        album = target.track.album,
+                        durationMs = target.track.durationMs
+                    ).map { it.first }
+                    is QuickArtworkTarget.AlbumTarget -> CoverArtFetcher.rankCandidatesForTrack(
+                        candidates = musicFirst,
+                        title = target.albumName,
+                        artist = target.artistName,
+                        album = target.albumName
+                    ).map { it.first }
+                    is QuickArtworkTarget.PlaylistTarget -> musicFirst
+                }
+                (rankedMusic.take(6) + webExtra.take(6)).distinctBy { it.artworkUrl }.take(12)
             }
             onlineLoading = false
         }
     }
 
-    fun applyImageUrl(imageUrl: String) {
+    fun applyImageUrl(imageUrl: String, allowWebsiteExtract: Boolean = false) {
         scope.launch {
             onlineLoading = true
             onlineError = null
@@ -159,12 +170,22 @@ fun QuickArtworkPickerDialog(
                     saved != null
                 }
             }
-            onlineLoading = false
             if (updated) {
+                onlineLoading = false
                 Toast.makeText(context, "Updated artwork for \"${target.displayTitle}\"", Toast.LENGTH_SHORT).show()
                 onDismiss()
+            } else if (allowWebsiteExtract) {
+                val extracted = CoverArtFetcher.fetchImagesFromWebsite(imageUrl, limit = 15)
+                onlineLoading = false
+                if (extracted.isNotEmpty()) {
+                    onlineCandidates = extracted
+                    onlineError = null
+                } else {
+                    onlineError = "No downloadable photos found at that link. Try a direct image link or another search."
+                }
             } else {
-                onlineError = "Could not load that image. Try another link or result."
+                onlineLoading = false
+                onlineError = "Could not load that photo. Tap another result or paste a link."
             }
         }
     }
@@ -233,7 +254,7 @@ fun QuickArtworkPickerDialog(
                         onValueChange = { onlineSearchText = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("Search cover art", style = MaterialTheme.typography.bodySmall) },
+                        placeholder = { Text("Search any photo, movie, artist, or song", style = MaterialTheme.typography.bodySmall) },
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accentColor,
@@ -264,7 +285,7 @@ fun QuickArtworkPickerDialog(
                         onValueChange = { directImageUrlText = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("Or paste image link (https://...)", style = MaterialTheme.typography.bodySmall) },
+                        placeholder = { Text("Or paste photo / website link (https://...)", style = MaterialTheme.typography.bodySmall) },
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accentColor,
@@ -278,7 +299,7 @@ fun QuickArtworkPickerDialog(
                         onClick = {
                             val raw = directImageUrlText.trim()
                             if (InputSanitizer.isSafePublicHttpsUrl(raw)) {
-                                applyImageUrl(raw)
+                                applyImageUrl(raw, allowWebsiteExtract = true)
                             } else {
                                 onlineError = "Please paste a valid public https:// image link."
                             }
@@ -315,8 +336,14 @@ fun QuickArtworkPickerDialog(
                         )
                     }
                     else -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            onlineCandidates.take(6).chunked(3).forEach { rowItems ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            onlineCandidates.take(12).chunked(3).forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)

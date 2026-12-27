@@ -151,4 +151,52 @@ class CoverArtFetcherTest {
         assertTrue(ranked.first().second > 0.80f)
         assertTrue(ranked.first().second > ranked.last().second)
     }
+
+    @Test
+    fun parseBingImageHtml_extractsHighResUrlsAcrossWebsites() {
+        val html = """
+            <a m="{&quot;murl&quot;:&quot;https://images.example.com/posters/king.jpg&quot;,&quot;t&quot;:&quot;King&quot;}"></a>
+            <a m="{&quot;murl&quot;:&quot;https://cdn.other.org/icon.svg&quot;}"></a>
+            <a m="{&quot;murl&quot;:&quot;https://photos.site.net/cover2.webp&quot;}"></a>
+        """.trimIndent()
+        val parsed = CoverArtFetcher.parseBingImageHtml(html, query = "King poster", limit = 10)
+        assertEquals(2, parsed.size)
+        assertEquals("https://images.example.com/posters/king.jpg", parsed[0].artworkUrl)
+        assertEquals("https://photos.site.net/cover2.webp", parsed[1].artworkUrl)
+    }
+
+    @Test
+    fun parseDuckDuckGoImageJson_extractsUnfilteredWebPhotos() {
+        val json = """
+            {
+              "results": [
+                { "title": "Aavesham Still", "image": "https://cdn.movies.org/aavesham.jpg" },
+                { "title": "Skip SVG", "image": "https://cdn.movies.org/logo.svg" }
+              ]
+            }
+        """.trimIndent()
+        val parsed = CoverArtFetcher.parseDuckDuckGoImageJson(json, query = "Aavesham", limit = 10)
+        assertEquals(1, parsed.size)
+        assertEquals("https://cdn.movies.org/aavesham.jpg", parsed[0].artworkUrl)
+        assertEquals("Aavesham Still", parsed[0].title)
+    }
+
+    @Test
+    fun extractImagesFromHtml_extractsOpenGraphAndRelativeImgUrls() {
+        val html = """
+            <html>
+              <head>
+                <meta property="og:image" content="https://cinema.example.com/hero.jpg" />
+              </head>
+              <body>
+                <img src="/media/still-1.png" />
+                <img src="/favicon.ico" />
+              </body>
+            </html>
+        """.trimIndent()
+        val extracted = CoverArtFetcher.extractImagesFromHtml(html, "https://cinema.example.com/film/1")
+        assertEquals(2, extracted.size)
+        assertEquals("https://cinema.example.com/hero.jpg", extracted[0].artworkUrl)
+        assertEquals("https://cinema.example.com/media/still-1.png", extracted[1].artworkUrl)
+    }
 }
