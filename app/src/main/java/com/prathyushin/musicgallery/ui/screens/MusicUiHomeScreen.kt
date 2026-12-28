@@ -62,7 +62,8 @@ fun MusicUiHomeScreen(
     currentTrackId: Long?,
     accentColor: Color,
     userName: String,
-    greeting: String,
+    headline: String = "Listen Now",
+    greeting: String = "",
     onPlayTracks: (List<Track>, Int) -> Unit,
     onShuffleAll: () -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
@@ -97,16 +98,20 @@ fun MusicUiHomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Listen Now",
+                        text = headline.ifBlank { "Listen Now" },
                         style = typeTokens.displayHero,
-                        color = LiquidColors.TextPrimary
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (userName.isNotBlank()) {
+                    if (greeting.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = greeting,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = LiquidColors.TextSecondary
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

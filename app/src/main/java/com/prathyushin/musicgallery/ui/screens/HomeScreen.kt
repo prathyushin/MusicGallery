@@ -84,7 +84,7 @@ import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
-import com.prathyushin.musicgallery.ui.components.buildSeasonalGreeting
+import com.prathyushin.musicgallery.ui.components.rememberHomeGreetingState
 import com.prathyushin.musicgallery.ui.components.rememberCurrentHourOfDay
 
 private enum class HomeFilterChip(val label: String) {
@@ -147,13 +147,12 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val currentHour = rememberCurrentHourOfDay()
-    val greeting = remember(activeSeason, userName, currentHour) {
-        buildSeasonalGreeting(
-            season = activeSeason,
-            userName = if (customization.uiDesignStyle == UiDesignStyle.LIQUID_GLASS) "" else userName,
-            hourOfDay = currentHour
-        )
-    }
+    val homeGreeting = rememberHomeGreetingState(
+        hourOfDay = currentHour,
+        weatherCode = liveWeatherCode,
+        userName = userName,
+        activeSeason = activeSeason
+    )
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
@@ -190,14 +189,6 @@ fun HomeScreen(
     val featuredTrack = featuredQueue.firstOrNull()
 
     if (customization.uiDesignStyle == UiDesignStyle.GLASS_PLAYER) {
-        val naturalGreeting = remember(currentHour, userName) {
-            val base = formatTimeOfDayGreeting(currentHour)
-            val trimmed = userName.trim()
-            if (trimmed.isNotEmpty()) "$base, $trimmed" else base
-        }
-        val weatherWhisper = remember(liveWeatherCode, liveWeatherTempC, currentHour) {
-            formatWeatherWhisper(liveWeatherCode, liveWeatherTempC, currentHour)
-        }
         GlassPlayerHomeScreen(
             tracks = tracks,
             albums = albums,
@@ -206,8 +197,9 @@ fun HomeScreen(
             currentTrackId = currentTrackId,
             accentColor = accentColor,
             userName = userName,
-            greeting = naturalGreeting,
-            weatherSubtext = weatherWhisper,
+            headline = homeGreeting.headline,
+            greeting = homeGreeting.firstOpenSubtext.orEmpty(),
+            weatherSubtext = "",
             onPlayTracks = onPlayTracks,
             onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
             onOpenAlbum = onOpenAlbum,
@@ -226,7 +218,8 @@ fun HomeScreen(
             currentTrackId = currentTrackId,
             accentColor = accentColor,
             userName = userName,
-            greeting = greeting,
+            headline = homeGreeting.headline,
+            greeting = homeGreeting.firstOpenSubtext.orEmpty(),
             onPlayTracks = onPlayTracks,
             onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
             onOpenAlbum = onOpenAlbum,
@@ -249,19 +242,24 @@ fun HomeScreen(
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Listen Now",
+                        text = homeGreeting.headline,
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.8).sp
                         ),
-                        color = LiquidColors.TextPrimary
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (userName.isNotBlank()) {
+                    val firstOpenLine = homeGreeting.firstOpenSubtext
+                    if (!firstOpenLine.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = greeting,
+                            text = firstOpenLine,
                             style = MaterialTheme.typography.bodySmall,
-                            color = LiquidColors.TextSecondary
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -403,66 +401,40 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         contentPadding = PaddingValues(top = 10.dp, bottom = 165.dp)
     ) {
-        // Natural time-of-day greeting with compact, subtle weather whisper subtext
+        // Hybrid Poetic 2-Word Vibe Headline + Once-a-Day Session-Aware Greeting
         item {
-            val timeGreeting = remember(currentHour) { formatTimeOfDayGreeting(currentHour) }
-            val weatherWhisper = remember(liveWeatherCode, liveWeatherTempC, currentHour) {
-                formatWeatherWhisper(liveWeatherCode, liveWeatherTempC, currentHour)
+            val subtextLine = if (tracks.isEmpty()) {
+                "Scanning audio stored on your device."
+            } else {
+                homeGreeting.firstOpenSubtext
             }
-            val trimmedName = userName.trim()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
             ) {
                 Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
-                            append(timeGreeting)
-                        }
-                        if (trimmedName.isNotEmpty()) {
-                            withStyle(SpanStyle(color = LiquidColors.TextPrimary)) {
-                                append(", ")
-                            }
-                            withStyle(SpanStyle(color = labelAccent)) {
-                                append(trimmedName)
-                            }
-                        }
-                    },
+                    text = homeGreeting.headline,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
+                        fontSize = 28.sp,
+                        lineHeight = 34.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp
                     ),
+                    color = LiquidColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = if (tracks.isEmpty()) {
-                        "Scanning audio stored on your device."
-                    } else {
-                        weatherWhisper
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        letterSpacing = 0.1.sp
-                    ),
-                    color = LiquidColors.TextSecondary.copy(alpha = 0.84f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (tracks.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
+                if (!subtextLine.isNullOrBlank()) {
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "${tracks.size} songs · ${albums.size} albums",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontFeatureSettings = "tnum"
+                        text = subtextLine,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            letterSpacing = 0.1.sp
                         ),
-                        color = LiquidColors.TextSecondary.copy(alpha = 0.56f),
+                        color = LiquidColors.TextSecondary.copy(alpha = 0.86f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

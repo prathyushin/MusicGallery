@@ -78,7 +78,8 @@ fun GlassPlayerHomeScreen(
     currentTrackId: Long?,
     accentColor: Color,
     userName: String,
-    greeting: String,
+    headline: String = "Home",
+    greeting: String = "",
     weatherSubtext: String = "",
     onPlayTracks: (List<Track>, Int) -> Unit,
     onShuffleAll: () -> Unit,
@@ -133,22 +134,25 @@ fun GlassPlayerHomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Home",
+                        text = headline.ifBlank { "Home" },
                         style = typeTokens.displayHero.copy(
-                            fontSize = 34.sp,
+                            fontSize = 32.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp
                         ),
-                        color = primaryText
+                        color = primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (greeting.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = greeting,
                             style = typeTokens.artistSubtitle.copy(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            color = primaryText.copy(alpha = 0.78f),
+                            color = secondaryText.copy(alpha = 0.88f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
