@@ -39,6 +39,10 @@ object ScrobbleQueueEngine {
     @Synchronized
     fun enqueueIfQualified(track: Track, playedMs: Long, nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
         if (!isQualifiedScrobble(track.durationMs, playedMs)) return false
+        // Idempotent dedupe: ignore duplicate scrobble for the same track within 5s
+        if (queue.any { it.trackId == track.id && kotlin.math.abs(it.listenedAtEpochSec - nowEpochSec) <= 5L }) {
+            return false
+        }
         queue += QueuedScrobble(
             trackId = track.id,
             title = track.title,
@@ -48,6 +52,13 @@ object ScrobbleQueueEngine {
             listenedAtEpochSec = nowEpochSec
         )
         return true
+    }
+
+    @Synchronized
+    internal fun removeSubmittedItems(submitted: List<QueuedScrobble>) {
+        if (submitted.isEmpty()) return
+        val keys = submitted.map { it.trackId to it.listenedAtEpochSec }.toSet()
+        queue.removeAll { (it.trackId to it.listenedAtEpochSec) in keys }
     }
 
     @Synchronized
@@ -97,7 +108,7 @@ object ScrobbleQueueEngine {
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 if (code !in 200..299) error("ListenBrainz HTTP $code")
-                clearQueue()
+                removeSubmittedItems(items)
                 items.size
             } finally {
                 conn.disconnect()

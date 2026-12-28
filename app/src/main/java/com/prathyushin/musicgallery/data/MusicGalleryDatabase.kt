@@ -8,9 +8,18 @@ import com.prathyushin.musicgallery.model.ListeningStats
 import com.prathyushin.musicgallery.model.Playlist
 import com.prathyushin.musicgallery.model.RepeatTrackStat
 import com.prathyushin.musicgallery.model.TopArtistStat
+import com.prathyushin.musicgallery.intelligence.CanonicalListeningEvent
+import com.prathyushin.musicgallery.intelligence.ListeningEventType
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.TrackIdentity
 
 class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        runCatching { db.enableWriteAheadLogging() }
+        runCatching { db.rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() } }
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -59,6 +68,88 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         createStreamHistoryTable(db)
         createHybridLinkingAndOutboxTables(db)
         createNotificationEventsTable(db)
+        ensureCanonicalEventsTable(db)
+    }
+
+    private fun ensureCanonicalEventsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS canonical_listening_events (
+                event_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                remote_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                occurred_at_ms INTEGER NOT NULL,
+                session_id TEXT NOT NULL,
+                playback_position_ms INTEGER,
+                duration_ms INTEGER,
+                artist_name TEXT NOT NULL DEFAULT '',
+                language_tag TEXT NOT NULL DEFAULT '',
+                schema_version INTEGER NOT NULL DEFAULT 1
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_canonical_events_time ON canonical_listening_events(occurred_at_ms)")
+    }
+
+    /**
+     * Idempotently persists a [CanonicalListeningEvent] using PRIMARY KEY (event_id) + CONFLICT_IGNORE.
+     * Returns true if inserted, false if this eventId was already recorded.
+     */
+    fun insertCanonicalEventIdempotent(event: CanonicalListeningEvent): Boolean {
+        val db = writableDatabase
+        ensureCanonicalEventsTable(db)
+        val cv = ContentValues().apply {
+            put("event_id", event.eventId)
+            put("source_id", event.trackIdentity.sourceId)
+            put("remote_id", event.trackIdentity.remoteId)
+            put("event_type", event.eventType.name)
+            put("occurred_at_ms", event.occurredAtEpochMs)
+            put("session_id", event.sessionId)
+            if (event.playbackPositionMs != null) put("playback_position_ms", event.playbackPositionMs) else putNull("playback_position_ms")
+            if (event.durationMs != null) put("duration_ms", event.durationMs) else putNull("duration_ms")
+            put("artist_name", event.artistName)
+            put("language_tag", event.languageTag)
+            put("schema_version", event.schemaVersion)
+        }
+        val rowId = db.insertWithOnConflict("canonical_listening_events", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        return rowId != -1L
+    }
+
+    fun readCanonicalEvents(limit: Int = 500): List<CanonicalListeningEvent> {
+        val db = readableDatabase
+        ensureCanonicalEventsTable(db)
+        val out = ArrayList<CanonicalListeningEvent>()
+        db.rawQuery(
+            "SELECT event_id, source_id, remote_id, event_type, occurred_at_ms, session_id, playback_position_ms, duration_ms, artist_name, language_tag, schema_version " +
+                "FROM canonical_listening_events ORDER BY occurred_at_ms ASC LIMIT ?",
+            arrayOf(limit.coerceIn(1, 5000).toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val type = runCatching { ListeningEventType.valueOf(c.getString(3)) }
+                    .getOrDefault(ListeningEventType.PLAY_STARTED)
+                out += CanonicalListeningEvent(
+                    eventId = c.getString(0),
+                    trackIdentity = TrackIdentity(c.getString(1), c.getString(2)),
+                    sourceId = c.getString(1),
+                    eventType = type,
+                    occurredAtEpochMs = c.getLong(4),
+                    sessionId = c.getString(5),
+                    playbackPositionMs = if (c.isNull(6)) null else c.getLong(6),
+                    durationMs = if (c.isNull(7)) null else c.getLong(7),
+                    artistName = c.getString(8).orEmpty(),
+                    languageTag = c.getString(9).orEmpty(),
+                    schemaVersion = c.getInt(10)
+                )
+            }
+        }
+        return out
+    }
+
+    fun clearCanonicalEvents() {
+        val db = writableDatabase
+        ensureCanonicalEventsTable(db)
+        db.delete("canonical_listening_events", null, null)
     }
 
     private fun createOverridesTable(db: SQLiteDatabase) {

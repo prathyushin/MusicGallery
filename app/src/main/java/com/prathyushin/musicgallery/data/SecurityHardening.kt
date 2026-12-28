@@ -298,12 +298,17 @@ object NetworkRateLimiter {
         minIntervalMs: Long = 500L,
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
-        val prev = lastRequestMs[bucket]
-        if (prev != null && nowMs - prev < minIntervalMs) {
-            return false
+        var allowed = false
+        lastRequestMs.compute(bucket) { _, prev ->
+            if (prev != null && nowMs - prev < minIntervalMs) {
+                allowed = false
+                prev
+            } else {
+                allowed = true
+                nowMs
+            }
         }
-        lastRequestMs[bucket] = nowMs
-        return true
+        return allowed
     }
 
     suspend fun <T> run(
