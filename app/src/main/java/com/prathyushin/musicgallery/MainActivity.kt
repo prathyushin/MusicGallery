@@ -2478,6 +2478,12 @@ fun MusicGalleryApp(
                                             streamingHubTab = tabIdx
                                             showStreamingHub = true
                                         },
+                                        showYtClientCatalog = youtubeExplorerEnabled,
+                                        onPlayYtClientTrack = { ytTrack ->
+                                            controller.pause()
+                                            activeAudioEngine = 1
+                                            ytClientController.playTrack(ytTrack)
+                                        },
                                         modifier = screenModifier
                                     )
                                 }

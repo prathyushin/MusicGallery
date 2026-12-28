@@ -158,7 +158,7 @@ class YtClientController {
             existing.forEach(::putBetter)
             incoming.forEach(::putBetter)
         }
-        tracks = byId.values.take(60)
+        tracks = byId.values.take(250)
     }
 
     fun syncFromSandbox(newTracks: List<YtClientTrack>, prioritizeFirst: Boolean = false) {
@@ -422,7 +422,7 @@ fun YtClientHiddenEngines(
             val combined = LinkedHashMap<String, YtClientTrack>()
             sandboxFirst.forEach { combined[it.videoId] = it }
             fetched.forEach { combined.putIfAbsent(it.videoId, it) }
-            controller.tracks = combined.values.take(60)
+            controller.tracks = combined.values.take(250)
         } else if (controller.sandboxSyncedTracks.isNotEmpty()) {
             controller.mergeTracks(controller.sandboxSyncedTracks, prioritizeIncoming = false)
         }

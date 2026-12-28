@@ -6,6 +6,8 @@ import org.json.JSONArray
 import kotlin.math.abs
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -15,6 +17,11 @@ import java.net.URLEncoder
  * A song/track item surfaced from the official YouTube Music web client inside
  * our Brave-Shielded sandbox so it can be rendered as a native Liquid Glass card.
  */
+data class YtCatalogPage(
+    val tracks: List<YtClientTrack> = emptyList(),
+    val continuationToken: String? = null
+)
+
 data class YtClientTrack(
     val videoId: String,
     val title: String,
@@ -713,98 +720,309 @@ object YtClientDomBridge {
      * immediately without getting stuck on a 1x1 hidden WebView's virtualized DOM.
      */
     suspend fun fetchCatalogViaHttp(query: String, quickFilterLabel: String): List<YtClientTrack> =
-        withContext(Dispatchers.IO) {
-            val clean = query.trim()
-            val effectiveQuery = if (clean.isNotEmpty()) {
-                clean
-            } else {
-                when (quickFilterLabel.trim().lowercase()) {
-                    "trending", "" -> "top trending hit songs"
-                    "malayalam" -> "Malayalam hit songs"
-                    "hindi" -> "Hindi Bollywood hit songs"
-                    "tamil" -> "Tamil hit songs"
-                    "telugu" -> "Telugu hit songs"
-                    "english" -> "English pop hit songs"
-                    else -> "${quickFilterLabel.trim()} songs"
-                }
+        fetchCatalogPage(query = query, quickFilterLabel = quickFilterLabel).tracks
+
+    /**
+     * Unlimited multi-pass YouTube Music & YouTube search with continuation pagination.
+     *
+     * - Initial page runs Songs-filtered WEB_REMIX + Broad WEB_REMIX in parallel so official studio
+     *   tracks, indie uploads, live/acoustic renditions, OSTs, and regional classics all appear.
+     * - Falls back to public YouTube web search if combined hits are sparse (< 20).
+     * - Subsequent pages follow the server continuation token, or smartly expand query facets
+     *   ("live", "acoustic", "album", "remix", "unplugged") if continuation runs dry.
+     */
+    suspend fun fetchCatalogPage(
+        query: String,
+        quickFilterLabel: String,
+        continuationToken: String? = null,
+        pageIndex: Int = 1
+    ): YtCatalogPage = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        val effectiveQuery = if (clean.isNotEmpty()) {
+            clean
+        } else {
+            when (quickFilterLabel.trim().lowercase()) {
+                "trending", "" -> "top trending hit songs"
+                "malayalam" -> "Malayalam hit songs"
+                "hindi" -> "Hindi Bollywood hit songs"
+                "tamil" -> "Tamil hit songs"
+                "telugu" -> "Telugu hit songs"
+                "english" -> "English pop hit songs"
+                else -> "${quickFilterLabel.trim()} songs"
             }
-
-            // 1. Official YouTube Music public web search endpoint (WEB_REMIX)
-            val fromMusicApi = runCatching {
-                val url = URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    setRequestProperty("Origin", "https://music.youtube.com")
-                    setRequestProperty("Referer", "https://music.youtube.com/")
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    )
-                }
-                val payload = JSONObject().apply {
-                    put(
-                        "context",
-                        JSONObject().put(
-                            "client",
-                            JSONObject().apply {
-                                put("clientName", "WEB_REMIX")
-                                put("clientVersion", "1.20250101.01.00")
-                                put("hl", "en")
-                                put("gl", "IN")
-                            }
-                        )
-                    )
-                    put("query", effectiveQuery)
-                    put("params", "EgWKAQIIAWoMEAMQBBAJEAoQBRAV") // Songs filter
-                }.toString()
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val body = if (code in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else ""
-                conn.disconnect()
-                if (body.isNotBlank()) parseInnertubeSearchJson(body) else emptyList()
-            }.getOrDefault(emptyList())
-
-            if (fromMusicApi.isNotEmpty()) return@withContext fromMusicApi
-
-            // 2. Fallback: public m.youtube.com search results HTML (ytInitialData)
-            runCatching {
-                val enc = URLEncoder.encode("$effectiveQuery official audio song", "UTF-8")
-                val url = URL("https://www.youtube.com/results?search_query=$enc")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                    )
-                    setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                }
-                val code = conn.responseCode
-                val html = if (code in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else ""
-                conn.disconnect()
-                if (html.isBlank()) return@runCatching emptyList()
-                val jsonStart = html.indexOf("var ytInitialData = ")
-                if (jsonStart < 0) return@runCatching emptyList()
-                val bodyStart = jsonStart + "var ytInitialData = ".length
-                val endIdx = html.indexOf(";</script>", bodyStart)
-                if (endIdx <= bodyStart) return@runCatching emptyList()
-                parseInnertubeSearchJson(html.substring(bodyStart, endIdx))
-            }.getOrDefault(emptyList())
         }
 
-    internal fun parseInnertubeSearchJson(rawJson: String): List<YtClientTrack> {
+        // Continuation page (Load More / Infinite Scroll)
+        if (!continuationToken.isNullOrBlank()) {
+            val contPage = postInnertubeSearch(
+                query = effectiveQuery,
+                params = null,
+                continuationToken = continuationToken
+            )
+            if (contPage.tracks.isNotEmpty()) {
+                return@withContext contPage
+            }
+        }
+
+        // Smart facet expansion when loading page 2+ without a server continuation token
+        if (pageIndex > 1) {
+            val suffixes = listOf(
+                "official audio",
+                "full song",
+                "live unplugged",
+                "album hits",
+                "jukebox songs",
+                "remix acoustic"
+            )
+            val suffix = suffixes[(pageIndex - 2) % suffixes.size]
+            val expandedQuery = "$effectiveQuery $suffix"
+            val page = coroutineScope {
+                val musicJob = async { postInnertubeSearch(query = expandedQuery, params = null) }
+                val webJob = async { fetchYoutubeWebSearchFallback(expandedQuery) }
+                val mRes = musicJob.await()
+                val wRes = webJob.await()
+                val merged = LinkedHashMap<String, YtClientTrack>()
+                mRes.tracks.forEach { merged[it.videoId] = it }
+                wRes.forEach { merged.putIfAbsent(it.videoId, it) }
+                YtCatalogPage(
+                    tracks = merged.values.take(60),
+                    continuationToken = mRes.continuationToken
+                )
+            }
+            return@withContext page
+        }
+
+        // Initial page: run Songs-filtered + Broad YouTube Music in parallel for maximum availability
+        val (songsPage, broadPage) = coroutineScope {
+            val songsJob = async {
+                postInnertubeSearch(
+                    query = effectiveQuery,
+                    params = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV" // Songs filter
+                )
+            }
+            val broadJob = async {
+                postInnertubeSearch(
+                    query = effectiveQuery,
+                    params = null // Broad: catches videos, OSTs, live, covers, indie, rare regional songs
+                )
+            }
+            songsJob.await() to broadJob.await()
+        }
+
+        val merged = LinkedHashMap<String, YtClientTrack>()
+        songsPage.tracks.forEach { merged[it.videoId] = it }
+        broadPage.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
+
+        // Pass 3: If results are still sparse (< 20), enrich with public YouTube web search
+        if (merged.size < 20) {
+            val webFallback = fetchYoutubeWebSearchFallback(effectiveQuery)
+            webFallback.forEach { merged.putIfAbsent(it.videoId, it) }
+        }
+
+        val nextToken = songsPage.continuationToken ?: broadPage.continuationToken
+        YtCatalogPage(
+            tracks = merged.values.take(80),
+            continuationToken = nextToken
+        )
+    }
+
+    /**
+     * Fetches live autocomplete search suggestions for instant song/artist discovery.
+     */
+    suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+
+        // 1. YouTube Music autocomplete endpoint
+        val fromMusic = runCatching {
+            val url = URL("https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Origin", "https://music.youtube.com")
+                setRequestProperty("Referer", "https://music.youtube.com/")
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                )
+            }
+            val payload = JSONObject().apply {
+                put(
+                    "context",
+                    JSONObject().put(
+                        "client",
+                        JSONObject().apply {
+                            put("clientName", "WEB_REMIX")
+                            put("clientVersion", "1.20250101.01.00")
+                            put("hl", "en")
+                            put("gl", "IN")
+                        }
+                    )
+                )
+                put("input", clean)
+            }.toString()
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            parseMusicSuggestionsJson(body)
+        }.getOrDefault(emptyList())
+
+        if (fromMusic.isNotEmpty()) return@withContext fromMusic
+
+        // 2. Fallback: public YouTube suggestqueries endpoint
+        runCatching {
+            val enc = URLEncoder.encode(clean, "UTF-8")
+            val url = URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=$enc")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+            }
+            val code = conn.responseCode
+            val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+            conn.disconnect()
+            val arr = JSONArray(body)
+            val items = arr.optJSONArray(1) ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until items.length().coerceAtMost(8)) {
+                    val s = items.optString(i).trim()
+                    if (s.isNotBlank() && !s.equals(clean, ignoreCase = true)) add(s)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun parseMusicSuggestionsJson(rawJson: String): List<String> {
+        if (rawJson.isBlank()) return emptyList()
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        val stack = ArrayDeque<Any>()
+        stack.add(root)
+        var guard = 0
+        while (stack.isNotEmpty() && out.size < 8 && guard < 3_000) {
+            guard++
+            when (val node = stack.removeLast()) {
+                is JSONObject -> {
+                    val sugg = node.optJSONObject("searchSuggestionRenderer")
+                    if (sugg != null) {
+                        val navQuery = sugg.optJSONObject("navigationEndpoint")
+                            ?.optJSONObject("searchEndpoint")
+                            ?.optString("query").orEmpty().trim()
+                        if (navQuery.isNotBlank()) out.add(navQuery)
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val v = node.opt(keys.next())
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        val v = node.opt(i)
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    private fun postInnertubeSearch(
+        query: String,
+        params: String?,
+        continuationToken: String? = null
+    ): YtCatalogPage = runCatching {
+        val endpoint = if (!continuationToken.isNullOrBlank()) {
+            val encTok = URLEncoder.encode(continuationToken, "UTF-8")
+            "https://music.youtube.com/youtubei/v1/search?ctoken=$encTok&continuation=$encTok&prettyPrint=false"
+        } else {
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
+        }
+        val url = URL(endpoint)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Origin", "https://music.youtube.com")
+            setRequestProperty("Referer", "https://music.youtube.com/")
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            )
+        }
+        val payload = JSONObject().apply {
+            put(
+                "context",
+                JSONObject().put(
+                    "client",
+                    JSONObject().apply {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", "1.20250101.01.00")
+                        put("hl", "en")
+                        put("gl", "IN")
+                    }
+                )
+            )
+            if (!continuationToken.isNullOrBlank()) {
+                put("continuation", continuationToken)
+            } else {
+                put("query", query)
+                if (!params.isNullOrBlank()) {
+                    put("params", params)
+                }
+            }
+        }.toString()
+        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val body = if (code in 200..299) {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } else ""
+        conn.disconnect()
+        if (body.isNotBlank()) parseInnertubeSearchPage(body) else YtCatalogPage()
+    }.getOrDefault(YtCatalogPage())
+
+    private fun fetchYoutubeWebSearchFallback(effectiveQuery: String): List<YtClientTrack> = runCatching {
+        val enc = URLEncoder.encode("$effectiveQuery song audio", "UTF-8")
+        val url = URL("https://www.youtube.com/results?search_query=$enc")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        }
+        val code = conn.responseCode
+        val html = if (code in 200..299) {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } else ""
+        conn.disconnect()
+        if (html.isBlank()) return@runCatching emptyList()
+        val jsonStart = html.indexOf("var ytInitialData = ")
+        if (jsonStart < 0) return@runCatching emptyList()
+        val bodyStart = jsonStart + "var ytInitialData = ".length
+        val endIdx = html.indexOf(";</script>", bodyStart)
+        if (endIdx <= bodyStart) return@runCatching emptyList()
+        parseInnertubeSearchPage(html.substring(bodyStart, endIdx)).tracks
+    }.getOrDefault(emptyList())
+
+    internal fun parseInnertubeSearchJson(rawJson: String): List<YtClientTrack> =
+        parseInnertubeSearchPage(rawJson).tracks
+
+    internal fun parseInnertubeSearchPage(rawJson: String, maxResults: Int = 80): YtCatalogPage {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return YtCatalogPage()
         val results = ArrayList<YtClientTrack>()
         val seen = HashSet<String>()
+        var continuationToken: String? = null
 
         fun parseDurSec(txt: String): Int {
             val m = Regex("""(\d+):(\d{2})(?::(\d{2}))?""").find(txt) ?: return 0
@@ -833,7 +1051,7 @@ object YtClientDomBridge {
             val cleanTitle = title.replace(Regex("""\s+"""), " ").trim()
             if (cleanVid.length < 8 || !seen.add(cleanVid) || isGenericPlaceholderTitle(cleanTitle)) return
             val sec = parseDurSec(durTxt)
-            if (sec in 1..59) return
+            if (sec in 1..45) return
             val cleanArtist = artist
                 .replace(Regex("""\b\d+:\d{2}(?::\d{2})?\b"""), "")
                 .replace(Regex("""\b(Song|Video|Single|EP|Album)\b""", RegexOption.IGNORE_CASE), "")
@@ -855,10 +1073,20 @@ object YtClientDomBridge {
         val stack = ArrayDeque<Any>()
         stack.add(root)
         var guard = 0
-        while (stack.isNotEmpty() && results.size < 30 && guard < 12_000) {
+        while (stack.isNotEmpty() && results.size < maxResults && guard < 24_000) {
             guard++
             when (val node = stack.removeLast()) {
                 is JSONObject -> {
+                    if (continuationToken == null) {
+                        val nextCont = node.optJSONObject("nextContinuationData")?.optString("continuation").orEmpty().trim()
+                        if (nextCont.isNotBlank()) {
+                            continuationToken = nextCont
+                        } else {
+                            val cmdTok = node.optJSONObject("continuationCommand")?.optString("token").orEmpty().trim()
+                            if (cmdTok.isNotBlank()) continuationToken = cmdTok
+                        }
+                    }
+
                     val mItem = node.optJSONObject("musicResponsiveListItemRenderer")
                     if (mItem != null) {
                         var vid = mItem.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
@@ -895,6 +1123,25 @@ object YtClientDomBridge {
                         }
                     }
 
+                    val twoRow = node.optJSONObject("musicTwoRowItemRenderer")
+                    if (twoRow != null) {
+                        val vid = twoRow.optJSONObject("navigationEndpoint")
+                            ?.optJSONObject("watchEndpoint")
+                            ?.optString("videoId").orEmpty()
+                        if (vid.isNotBlank()) {
+                            val tStr = runsText(twoRow.optJSONObject("title"))
+                            val aStr = runsText(twoRow.optJSONObject("subtitle"))
+                            val thumbs = twoRow.optJSONObject("thumbnailRenderer")
+                                ?.optJSONObject("musicThumbnailRenderer")
+                                ?.optJSONObject("thumbnail")
+                                ?.optJSONArray("thumbnails")
+                            val thUrl = if (thumbs != null && thumbs.length() > 0) {
+                                thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+                            } else ""
+                            addCandidate(vid, tStr, aStr, thUrl, "")
+                        }
+                    }
+
                     val vItem = node.optJSONObject("videoRenderer")
                     if (vItem != null) {
                         val vid = vItem.optString("videoId")
@@ -926,7 +1173,7 @@ object YtClientDomBridge {
                 }
             }
         }
-        return results
+        return YtCatalogPage(tracks = results, continuationToken = continuationToken)
     }
 
     /**

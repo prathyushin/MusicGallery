@@ -77,6 +77,10 @@ import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.prathyushin.musicgallery.webshield.YtClientDomBridge
+import com.prathyushin.musicgallery.webshield.YtClientTrack
 
 private val SearchTurquoise = Color(0xFF64DBE8)
 private val SearchFlushOrange = Color(0xFFFF6D04)
@@ -122,6 +126,8 @@ fun SearchScreen(
     onPlayStreamTrack: ((Track) -> Unit)? = null,
     onOpenStreamingHub: ((Int) -> Unit)? = null,
     onSearchTracks: ((String) -> List<Track>)? = null,
+    showYtClientCatalog: Boolean = false,
+    onPlayYtClientTrack: ((YtClientTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -131,6 +137,12 @@ fun SearchScreen(
     var onlineRadioHits by remember { mutableStateOf<List<RadioStation>>(emptyList()) }
     var onlineOpenHits by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var registryStreamHits by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var ytStreamHits by remember { mutableStateOf<List<YtClientTrack>>(emptyList()) }
+    var ytContinuationToken by remember { mutableStateOf<String?>(null) }
+    var ytPageIndex by remember { mutableStateOf(1) }
+    var ytLoadingMore by remember { mutableStateOf(false) }
+    var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    val searchScope = rememberCoroutineScope()
     var loadingOnline by remember { mutableStateOf(false) }
     var cleanOriginalTarget by remember { mutableStateOf<Track?>(null) }
 
@@ -155,6 +167,9 @@ fun SearchScreen(
             onlineRadioHits = emptyList()
             onlineOpenHits = emptyList()
             registryStreamHits = emptyList()
+            ytStreamHits = emptyList()
+            ytContinuationToken = null
+            ytPageIndex = 1
             loadingOnline = false
             return@LaunchedEffect
         }
@@ -164,6 +179,9 @@ fun SearchScreen(
         onlineRadioHits = emptyList()
         onlineOpenHits = emptyList()
         registryStreamHits = emptyList()
+        ytStreamHits = emptyList()
+        ytContinuationToken = null
+        ytPageIndex = 1
         coroutineScope {
             // Stream each online source into the UI as soon as IT finishes (no waiting for the slowest server)
             val radioJob = async {
@@ -221,9 +239,35 @@ fun SearchScreen(
                     registryStreamHits = hits
                 }
             }
-            listOf(radioJob, openJob, registryJob).awaitAll()
+            val ytJob = async {
+                if (showYtClientCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
+                    val page = withTimeoutOrNull(6_500L) {
+                        YtClientDomBridge.fetchCatalogPage(
+                            query = effectiveQuery,
+                            quickFilterLabel = "",
+                            continuationToken = null,
+                            pageIndex = 1
+                        )
+                    }
+                    if (page != null) {
+                        ytStreamHits = page.tracks
+                        ytContinuationToken = page.continuationToken
+                    }
+                }
+            }
+            listOf(radioJob, openJob, registryJob, ytJob).awaitAll()
         }
         loadingOnline = false
+    }
+
+    LaunchedEffect(query, showYtClientCatalog) {
+        val q = query.trim()
+        if (!showYtClientCatalog || q.length < 2) {
+            ytSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        ytSuggestions = YtClientDomBridge.fetchSearchSuggestions(q)
     }
 
     val localResults = remember(effectiveQuery, tracks, selectedScope) {
@@ -329,6 +373,34 @@ fun SearchScreen(
                 }
             }
         }
+        if (showYtClientCatalog && ytSuggestions.isNotEmpty() && query.trim().length >= 2) {
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ytSuggestions, key = { "search_sugg_$it" }) { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LiquidColors.Accent.copy(alpha = 0.16f))
+                            .clickable {
+                                onQueryChange(suggestion)
+                                ytSuggestions = emptyList()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, null, tint = LiquidColors.Accent, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = LiquidColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         when {
@@ -339,7 +411,7 @@ fun SearchScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && registryStreamHits.isEmpty() && !loadingOnline -> {
+            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && registryStreamHits.isEmpty() && ytStreamHits.isEmpty() && !loadingOnline -> {
                 Box(Modifier.fillMaxWidth().padding(vertical = 72.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.SearchOff, null, tint = LiquidColors.TextSecondary, modifier = Modifier.size(44.dp))
@@ -401,6 +473,120 @@ fun SearchScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    if (ytStreamHits.isNotEmpty() && onPlayYtClientTrack != null) {
+                        item(key = "yt_search_section_header") {
+                            Text(
+                                text = "STREAMING WORLD (${ytStreamHits.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.Accent,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(ytStreamHits, key = { _, t -> "yt_s_${t.videoId}" }) { _, ytTrack ->
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { onPlayYtClientTrack(ytTrack) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = ytTrack.artworkUrl,
+                                        contentDescription = ytTrack.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = ytTrack.title,
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(ytTrack.artist)
+                                                if (ytTrack.durationText.isNotBlank()) {
+                                                    append(" · ")
+                                                    append(ytTrack.durationText)
+                                                }
+                                            },
+                                            color = LiquidColors.TextSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play",
+                                        tint = LiquidColors.Accent,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "yt_search_load_more") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (ytLoadingMore) {
+                                    CircularProgressIndicator(
+                                        color = LiquidColors.Accent,
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Load More Streaming Songs (${ytStreamHits.size} loaded)",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.Accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(LiquidColors.Accent.copy(alpha = 0.16f))
+                                            .clickable {
+                                                if (ytLoadingMore) return@clickable
+                                                ytLoadingMore = true
+                                                val nextPage = ytPageIndex + 1
+                                                val token = ytContinuationToken
+                                                val qSnap = effectiveQuery
+                                                searchScope.launch {
+                                                    val page = YtClientDomBridge.fetchCatalogPage(
+                                                        query = qSnap,
+                                                        quickFilterLabel = "",
+                                                        continuationToken = token,
+                                                        pageIndex = nextPage
+                                                    )
+                                                    if (qSnap == effectiveQuery) {
+                                                        val merged = LinkedHashMap<String, YtClientTrack>()
+                                                        ytStreamHits.forEach { merged[it.videoId] = it }
+                                                        page.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
+                                                        ytStreamHits = merged.values.take(200)
+                                                        ytContinuationToken = page.continuationToken
+                                                        ytPageIndex = nextPage
+                                                    }
+                                                    ytLoadingMore = false
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
                                 }
                             }
                         }

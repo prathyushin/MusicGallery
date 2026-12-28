@@ -117,6 +117,8 @@ import com.prathyushin.musicgallery.ui.motion.MotionCraft
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.material.icons.rounded.Add
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TurquoiseSea = Color(0xFF64DBE8)
@@ -911,9 +913,81 @@ fun OpenMusicScreen(
 
     var ytCatalogResult by remember { mutableStateOf(YoutubeCatalogFetchResult()) }
     var ytCatalogLoading by remember { mutableStateOf(false) }
+    var ytLoadingMore by remember { mutableStateOf(false) }
+    var ytContinuationToken by remember { mutableStateOf<String?>(null) }
+    var ytPageIndex by remember { mutableStateOf(1) }
     var ytReloadTick by remember { mutableStateOf(0) }
     var showYtApiKeyDialog by remember { mutableStateOf(false) }
     var ytApiKeyDraft by remember { mutableStateOf(YoutubeOfficialCatalogClient.getApiKey(context)) }
+    var ytSearchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    val searchHistoryPrefs = remember(context) {
+        context.getSharedPreferences("streaming_world_search_history", android.content.Context.MODE_PRIVATE)
+    }
+    var ytRecentSearches by remember {
+        mutableStateOf(
+            searchHistoryPrefs.getString("recent_queries", "")
+                .orEmpty()
+                .split("|")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .take(8)
+        )
+    }
+
+    fun recordRecentSearch(raw: String) {
+        val clean = raw.trim()
+        if (clean.length < 2) return
+        val updated = (listOf(clean) + ytRecentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
+        ytRecentSearches = updated
+        searchHistoryPrefs.edit().putString("recent_queries", updated.joinToString("|")).apply()
+    }
+
+    fun loadMoreYtTracks() {
+        if (ytLoadingMore || ytCatalogLoading) return
+        ytLoadingMore = true
+        val nextPage = ytPageIndex + 1
+        val tokenToUse = ytContinuationToken
+        val qSnap = activeQuery
+        val fSnap = selectedQuickFilter.label
+        scope.launch {
+            val page = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
+                query = qSnap,
+                quickFilterLabel = fSnap,
+                continuationToken = tokenToUse,
+                pageIndex = nextPage
+            )
+            if (qSnap == activeQuery && fSnap == selectedQuickFilter.label) {
+                val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
+                ytCatalogResult.tracks.forEach { merged[it.videoId] = it }
+                page.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
+                val updatedList = merged.values.take(250)
+                ytCatalogResult = ytCatalogResult.copy(tracks = updatedList)
+                ytContinuationToken = page.continuationToken
+                ytPageIndex = nextPage
+                if (page.tracks.isNotEmpty()) {
+                    ytClientController.mergeTracks(page.tracks, prioritizeIncoming = false)
+                }
+            }
+            ytLoadingMore = false
+        }
+    }
+
+    // Live autocomplete suggestions + debounced auto-search when typing in Streaming World / YT Client
+    LaunchedEffect(searchInput, showYtClientCatalog, selectedProvider) {
+        val q = searchInput.trim()
+        if (!showYtClientCatalog || q.length < 2) {
+            ytSearchSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(240L)
+        ytSearchSuggestions = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchSearchSuggestions(q)
+        if (selectedProvider == OpenCatalogProvider.YT_CLIENT && q != activeQuery) {
+            delay(360L)
+            if (searchInput.trim() == q && q != activeQuery) {
+                activeQuery = q
+            }
+        }
+    }
 
     LaunchedEffect(showYtClientCatalog, selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {
         val wantsYtFeed = showYtClientCatalog && (
@@ -923,10 +997,17 @@ fun OpenMusicScreen(
         ytClientController.catalogActive = wantsYtFeed
         if (wantsYtFeed) {
             ytCatalogLoading = true
-            val directJsonTracks = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogViaHttp(
+            ytLoadingMore = false
+            ytPageIndex = 1
+            ytContinuationToken = null
+            if (activeQuery.isNotBlank()) recordRecentSearch(activeQuery)
+            val directPage = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
                 query = activeQuery,
-                quickFilterLabel = selectedQuickFilter.label
+                quickFilterLabel = selectedQuickFilter.label,
+                continuationToken = null,
+                pageIndex = 1
             )
+            val directJsonTracks = directPage.tracks
             val hasApiKey = YoutubeOfficialCatalogClient.getApiKey(context).isNotBlank()
             val officialResult = if (hasApiKey || directJsonTracks.isEmpty()) {
                 YoutubeOfficialCatalogClient.fetchCatalog(
@@ -941,7 +1022,8 @@ fun OpenMusicScreen(
             val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
             directJsonTracks.forEach { merged[it.videoId] = it }
             officialResult.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
-            val finalTracks = merged.values.take(40)
+            val finalTracks = merged.values.take(120)
+            ytContinuationToken = directPage.continuationToken
             ytCatalogResult = officialResult.copy(
                 tracks = finalTracks,
                 needsApiKey = false,
@@ -1132,6 +1214,44 @@ fun OpenMusicScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        // Live Autocomplete Suggestions or Recent Searches
+        val chipSuggestions = if (searchInput.trim().length >= 2) ytSearchSuggestions else ytRecentSearches
+        if (showYtClientCatalog && chipSuggestions.isNotEmpty()) {
+            item(key = "yt_search_suggestions_row") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(chipSuggestions, key = { "sugg_$it" }) { suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accentColor.copy(alpha = 0.14f))
+                                .clickable {
+                                    searchInput = suggestion
+                                    activeQuery = suggestion
+                                    ytSearchSuggestions = emptyList()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LiquidColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Language & Genre Quick-Filter Chips (Malayalam, Hindi, Tamil, Telugu, English, Hip Hop, Jazz, etc.)
@@ -1363,6 +1483,60 @@ fun OpenMusicScreen(
                         },
                         onInfoClick = { ytClientController.infoTrack = ytTrack }
                     )
+                }
+                item(key = "yt_client_load_more_footer") {
+                    LaunchedEffect(displayYtTracks.size, activeQuery, selectedQuickFilter.label) {
+                        if (displayYtTracks.size in 1..200 && !ytLoadingMore && !ytCatalogLoading) {
+                            // Auto-load next page smoothly when the user scrolls to the bottom
+                            loadMoreYtTracks()
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (ytLoadingMore) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = accentColor,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text(
+                                    text = "Loading more songs… (${displayYtTracks.size} loaded)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LiquidColors.TextSecondary
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(accentColor.copy(alpha = 0.20f))
+                                    .tactilePress(pressedScale = 0.96f) { loadMoreYtTracks() }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Load More Songs (${displayYtTracks.size} loaded)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = accentColor
+                                )
+                            }
+                        }
+                    }
                 }
             } else if (ytCatalogResult.chartFallbackItems.isNotEmpty()) {
                 items(ytCatalogResult.chartFallbackItems, key = { "yt_chart_${it.rank}_${it.title}" }) { entry ->
