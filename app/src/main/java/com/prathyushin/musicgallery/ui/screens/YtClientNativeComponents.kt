@@ -108,6 +108,8 @@ class YtClientController {
     var onTrackCompletedOrSwitched: ((YtClientTrack, Long, Long, Boolean, Boolean) -> Unit)? = null
     var onToggleFavoriteTrack: ((Track) -> Unit)? = null
     var isFavoriteTrackProvider: ((Long) -> Boolean)? = null
+    var onRequestNextFromConductor: ((Boolean) -> Boolean)? = null
+    var onRequestPreviousFromConductor: (() -> Boolean)? = null
 
     internal var playbackWebView: WebView? = null
     internal var lastCatalogUrl: String = ""
@@ -286,12 +288,15 @@ class YtClientController {
 
     fun playNext(completedNaturally: Boolean = false) {
         val cur = playbackState.currentTrack ?: return
-        val list = tracks
-        if (list.isEmpty()) return
         if (completedNaturally) {
             finalizePreviousTrackIfAny(completedNaturally = true)
             playbackState = playbackState.copy(currentTrack = null)
         }
+        if (onRequestNextFromConductor?.invoke(completedNaturally) == true) {
+            return
+        }
+        val list = tracks
+        if (list.isEmpty()) return
         val idx = list.indexOfFirst { it.videoId == cur.videoId }
         val next = list[(idx + 1) % list.size]
         playTrack(next)
@@ -301,6 +306,9 @@ class YtClientController {
         val cur = playbackState.currentTrack ?: return
         if (playbackState.currentSec > 3.5) {
             seekTo(0L)
+            return
+        }
+        if (onRequestPreviousFromConductor?.invoke() == true) {
             return
         }
         val list = tracks

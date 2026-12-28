@@ -888,7 +888,45 @@ fun MusicGalleryApp(
         ytClientController.isFavoriteTrackProvider = { id -> id in favorites }
     }
 
+    fun playMasterQueueTrack(target: Track) {
+        val route = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.routeForTrack(target)
+        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.syncActiveTrackFromEngine(
+            trackId = target.id,
+            stableKey = target.resolvedStableKey(),
+            route = route
+        )
+        if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(target)) {
+            val ytTarget = YtClientDomBridge.fromTrack(target)
+            if (ytTarget != null) {
+                controller.pause()
+                pauseWebSandboxNow()
+                activeAudioEngine = 1
+                ytClientController.playTrack(ytTarget)
+            }
+        } else {
+            ytClientController.pause()
+            pauseWebSandboxNow()
+            activeAudioEngine = 0
+            if (HybridEndlessQueueEngine.isOnlineTrack(target)) {
+                streamTracksById = streamTracksById + (target.id to target)
+            }
+            controller.playQueue(listOf(target), 0)
+        }
+    }
+
+    fun advanceMasterQueue(delta: Int): Boolean {
+        val uState = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+        if (uState.entries.size <= 1 || uState.activeIndex < 0) return false
+        val nextIdx = uState.activeIndex + delta
+        if (nextIdx !in uState.entries.indices) return false
+        val target = uState.entries[nextIdx].track
+        playMasterQueueTrack(target)
+        return true
+    }
+
     LaunchedEffect(ytClientController) {
+        ytClientController.onRequestNextFromConductor = { _ -> advanceMasterQueue(+1) }
+        ytClientController.onRequestPreviousFromConductor = { advanceMasterQueue(-1) }
         ytClientController.onTrackActivated = { ytTrack ->
             val asTrack = ytTrack.toTrack()
             streamTracksById = streamTracksById + (asTrack.id to asTrack)
@@ -896,6 +934,32 @@ fun MusicGalleryApp(
             controller.pause()
             pauseWebSandboxNow()
             runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
+
+            // Build a Vibe-Locked Mixed Queue (YT + Local + Open) if this track isn't already in Master Queue
+            val currentMaster = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+            val alreadyInMaster = currentMaster.entries.any { it.track.id == asTrack.id }
+            if (!alreadyInMaster) {
+                val ytPool = ytClientController.tracks.map { it.toTrack() }
+                val openPool = streamTracksById.values.filter {
+                    HybridEndlessQueueEngine.isOnlineTrack(it) &&
+                        !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it)
+                }
+                val initialMixed = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                    seed = asTrack,
+                    localPool = tracks,
+                    openPool = openPool,
+                    ytPool = ytPool,
+                    favoriteIds = favorites,
+                    limit = 24
+                )
+                com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                    tracks = initialMixed,
+                    activeIndex = 0,
+                    route = com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER,
+                    seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
+                    upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+                )
+            }
         }
         ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
             if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
@@ -948,6 +1012,7 @@ fun MusicGalleryApp(
     } else {
         media3PositionMs
     }
+
     val durationMs = if (activeEngineIsYt) {
         (ytClientController.playbackState.durationSec * 1000.0).toLong()
             .coerceAtLeast(ytClientController.currentAsTrack?.durationMs ?: 0L)
@@ -1016,6 +1081,22 @@ fun MusicGalleryApp(
         else -> unifiedQueueState.tracks
     }
     val currentTrack = if (activeEngineIsYt) ytClientController.currentAsTrack else media3CurrentTrack
+
+    // Auto-handoff from Local/Open (Media3) -> next track in Master Queue (including YT) when a mixed slice finishes
+    LaunchedEffect(activeEngineIsYt, media3Playing, media3PositionMs, media3DurationMs, media3CurrentTrack?.id) {
+        if (!activeEngineIsYt &&
+            !media3Playing &&
+            media3DurationMs > 10_000L &&
+            media3PositionMs >= (media3DurationMs - 1_200L) &&
+            media3QueueTracks.size <= 1
+        ) {
+            val uState = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+            val nextEntry = uState.entries.getOrNull(uState.activeIndex + 1)
+            if (nextEntry != null) {
+                advanceMasterQueue(+1)
+            }
+        }
+    }
     LaunchedEffect(currentTrack?.id, activeAudioEngine) {
         currentTrack?.let { ct ->
             val route = when (activeAudioEngine) {
@@ -2006,6 +2087,7 @@ fun MusicGalleryApp(
                                                     when {
                                                         activeEngineIsYt -> ytClientController.playNext()
                                                         sandboxActive -> sandboxNext()
+                                                        media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                                         else -> controller.next()
                                                     }
                                                 },
@@ -2013,6 +2095,7 @@ fun MusicGalleryApp(
                                                     when {
                                                         activeEngineIsYt -> ytClientController.playPrevious()
                                                         sandboxActive -> sandboxPrevious()
+                                                        media3PositionMs <= 3_500L && media3QueueTracks.size <= 1 && advanceMasterQueue(-1) -> Unit
                                                         else -> controller.previous()
                                                     }
                                                 }
@@ -2056,6 +2139,7 @@ fun MusicGalleryApp(
                                                             when {
                                                                 activeEngineIsYt -> ytClientController.playNext()
                                                                 sandboxActive -> sandboxNext()
+                                                                media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                                                 else -> controller.next()
                                                             }
                                                         }
@@ -2684,6 +2768,7 @@ fun MusicGalleryApp(
                                         when {
                                             activeEngineIsYt -> ytClientController.playNext()
                                             sandboxActiveForPlayer -> sandboxNext()
+                                            media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                             else -> controller.next()
                                         }
                                     },
@@ -2691,6 +2776,7 @@ fun MusicGalleryApp(
                                         when {
                                             activeEngineIsYt -> ytClientController.playPrevious()
                                             sandboxActiveForPlayer -> sandboxPrevious()
+                                            media3PositionMs <= 3_500L && media3QueueTracks.size <= 1 && advanceMasterQueue(-1) -> Unit
                                             else -> controller.previous()
                                         }
                                     },
