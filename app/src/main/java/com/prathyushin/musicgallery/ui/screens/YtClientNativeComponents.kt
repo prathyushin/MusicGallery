@@ -98,6 +98,8 @@ class YtClientController {
     var catalogActive by mutableStateOf(false)
     var catalogSearchQuery by mutableStateOf("")
     var catalogQuickFilter by mutableStateOf("Trending")
+    var catalogRefreshNonce by mutableIntStateOf(0)
+    var sandboxSyncedTracks by mutableStateOf<List<YtClientTrack>>(emptyList())
 
     // System integration callbacks (wired from MainActivity)
     var onTrackActivated: ((YtClientTrack) -> Unit)? = null
@@ -121,13 +123,64 @@ class YtClientController {
     val queueAsTracks: List<Track>
         get() = tracks.map { it.toTrack() }
 
+    fun mergeTracks(incoming: List<YtClientTrack>, prioritizeIncoming: Boolean = false) {
+        if (incoming.isEmpty()) return
+        val existing = tracks
+        val byId = LinkedHashMap<String, YtClientTrack>()
+        fun putBetter(item: YtClientTrack) {
+            val prev = byId[item.videoId]
+            if (prev == null) {
+                byId[item.videoId] = item
+            } else {
+                val betterTitle = if (!YtClientDomBridge.isGenericPlaceholderTitle(item.title)) item.title else prev.title
+                val betterArtist = if (!YtClientDomBridge.isGenericPlaceholderTitle(item.artist)) item.artist else prev.artist
+                val betterArt = item.artworkUrl.ifBlank { prev.artworkUrl }
+                val betterDur = if (item.durationSec > 0) item.durationSec else prev.durationSec
+                val betterDurTxt = item.durationText.ifBlank { prev.durationText }
+                byId[item.videoId] = prev.copy(
+                    title = betterTitle,
+                    artist = betterArtist,
+                    artworkUrl = betterArt,
+                    durationSec = betterDur,
+                    durationText = betterDurTxt
+                )
+            }
+        }
+        if (prioritizeIncoming) {
+            incoming.forEach(::putBetter)
+            existing.forEach(::putBetter)
+        } else {
+            existing.forEach(::putBetter)
+            incoming.forEach(::putBetter)
+        }
+        tracks = byId.values.take(60)
+    }
+
+    fun syncFromSandbox(newTracks: List<YtClientTrack>, prioritizeFirst: Boolean = false) {
+        val valid = newTracks.filter { it.videoId.length >= 8 && !YtClientDomBridge.isGenericPlaceholderTitle(it.title) }
+        if (valid.isEmpty()) return
+        val mergedSandbox = LinkedHashMap<String, YtClientTrack>()
+        if (prioritizeFirst) {
+            valid.forEach { mergedSandbox[it.videoId] = it }
+            sandboxSyncedTracks.forEach { mergedSandbox.putIfAbsent(it.videoId, it) }
+        } else {
+            sandboxSyncedTracks.forEach { mergedSandbox[it.videoId] = it }
+            valid.forEach { mergedSandbox.putIfAbsent(it.videoId, it) }
+        }
+        sandboxSyncedTracks = mergedSandbox.values.take(40)
+        mergeTracks(valid, prioritizeIncoming = prioritizeFirst)
+    }
+
     fun loadCatalog(query: String, quickFilterLabel: String, force: Boolean = false) {
         catalogSearchQuery = query
         catalogQuickFilter = quickFilterLabel
         val url = YtClientDomBridge.buildSearchUrl(query, quickFilterLabel)
-        if (!force && url == lastCatalogUrl && tracks.isNotEmpty()) return
+        if (!force && url == lastCatalogUrl && tracks.size > sandboxSyncedTracks.size) return
         lastCatalogUrl = url
         loading = true
+        if (force) {
+            catalogRefreshNonce += 1
+        }
         catalogWebView?.loadUrl(url)
     }
 
@@ -329,24 +382,34 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Load catalog whenever YT Client tab is active or search/filter changes
-    LaunchedEffect(active, searchQuery, quickFilterLabel) {
-        if (active) {
-            controller.loadCatalog(searchQuery, quickFilterLabel)
+    // Load catalog whenever YT Client tab is active or search/filter/refresh changes
+    LaunchedEffect(active, searchQuery, quickFilterLabel, controller.catalogRefreshNonce) {
+        if (!active) return@LaunchedEffect
+        controller.loadCatalog(searchQuery, quickFilterLabel)
+        val fetched = YtClientDomBridge.fetchCatalogViaHttp(searchQuery, quickFilterLabel)
+        if (fetched.isNotEmpty()) {
+            val sandboxFirst = if (searchQuery.isBlank()) controller.sandboxSyncedTracks else emptyList()
+            val combined = LinkedHashMap<String, YtClientTrack>()
+            sandboxFirst.forEach { combined[it.videoId] = it }
+            fetched.forEach { combined.putIfAbsent(it.videoId, it) }
+            controller.tracks = combined.values.take(60)
+            controller.loading = false
+        } else if (controller.sandboxSyncedTracks.isNotEmpty()) {
+            controller.mergeTracks(controller.sandboxSyncedTracks, prioritizeIncoming = false)
         }
     }
 
-    // Periodic DOM extraction while catalog is loading (handles Polymer hydration)
+    // Periodic DOM extraction while catalog is loading (handles Polymer hydration as fallback/supplement)
     LaunchedEffect(active, controller.loading, controller.lastCatalogUrl) {
         if (!active) return@LaunchedEffect
-        val delays = listOf(700L, 1200L, 1800L, 2600L)
+        val delays = listOf(900L, 1600L, 2400L, 3200L)
         for (waitMs in delays) {
             delay(waitMs)
             val wv = controller.catalogWebView ?: continue
             wv.evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
                 val parsed = YtClientDomBridge.parseTracksJson(raw)
                 if (parsed.isNotEmpty()) {
-                    controller.tracks = parsed
+                    controller.mergeTracks(parsed, prioritizeIncoming = false)
                     controller.loading = false
                 }
             }
@@ -425,7 +488,7 @@ fun YtClientHiddenEngines(
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(1, 1)
+                        layoutParams = ViewGroup.LayoutParams(420, 800)
                         WebSandboxHardener.applySandboxSettings(this)
                         settings.mediaPlaybackRequiresUserGesture = true
                         webChromeClient = WebChromeClient()
@@ -439,7 +502,7 @@ fun YtClientHiddenEngines(
                                     evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
                                         val parsed = YtClientDomBridge.parseTracksJson(raw)
                                         if (parsed.isNotEmpty()) {
-                                            controller.tracks = parsed
+                                            controller.mergeTracks(parsed, prioritizeIncoming = false)
                                             controller.loading = false
                                         }
                                     }

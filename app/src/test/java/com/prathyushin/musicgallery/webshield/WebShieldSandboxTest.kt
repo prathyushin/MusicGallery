@@ -222,4 +222,65 @@ class WebShieldSandboxTest {
         assertTrue(js.contains("__mgMutedForAd"))
         assertTrue(js.contains("removeAttribute('inert')"))
     }
+
+    @Test
+    fun sandboxProbeControlsAndInnertubeParserWorkCleanly() {
+        assertTrue(YtClientDomBridge.isGenericPlaceholderTitle("YouTube Music"))
+        assertTrue(YtClientDomBridge.isGenericPlaceholderTitle("YouTube"))
+        assertTrue(YtClientDomBridge.isGenericPlaceholderTitle("  "))
+        assertFalse(YtClientDomBridge.isGenericPlaceholderTitle("FA FA FA (From \"O.M...\")"))
+
+        val probeJs = YtClientDomBridge.buildSandboxProbeJs()
+        assertTrue(probeJs.contains("getVideoData"))
+        assertTrue(probeJs.contains("ytmusic-player-bar"))
+
+        val toggleJs = YtClientDomBridge.buildSandboxTogglePlayPauseJs()
+        assertTrue(toggleJs.contains("playVideo"))
+        assertTrue(toggleJs.contains("pauseVideo"))
+        assertFalse(toggleJs.contains("aria-label*=\"Play\""))
+
+        val nextJs = YtClientDomBridge.buildSandboxNextJs()
+        assertTrue(nextJs.contains("nextVideo"))
+        assertTrue(nextJs.contains("fallback"))
+
+        val prevJs = YtClientDomBridge.buildSandboxPreviousJs()
+        assertTrue(prevJs.contains("previousVideo"))
+        assertTrue(prevJs.contains("fallback"))
+
+        val seekJs = YtClientDomBridge.buildSandboxSeekJs(19.5)
+        assertTrue(seekJs.contains("seekTo(19.5, true)"))
+        assertTrue(seekJs.contains("currentTime = 19.5"))
+
+        val innertubeJson = """
+            {
+              "contents": {
+                "items": [
+                  {
+                    "musicResponsiveListItemRenderer": {
+                      "playlistItemData": { "videoId": "faFaFa12345" },
+                      "flexColumns": [
+                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "FA FA FA" } ] } } },
+                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Song • Sai Abhyankkar • 2:57" } ] } } }
+                      ],
+                      "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/faFaFa12345/hqdefault.jpg" } ] } } }
+                    }
+                  },
+                  {
+                    "videoRenderer": {
+                      "videoId": "vid98765432",
+                      "title": { "runs": [ { "text": "Illuminati" } ] },
+                      "ownerText": { "runs": [ { "text": "Sushin Shyam - Topic" } ] },
+                      "lengthText": { "simpleText": "3:32" },
+                      "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/vid98765432/hqdefault.jpg" } ] }
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = YtClientDomBridge.parseInnertubeSearchJson(innertubeJson)
+        assertEquals(2, parsed.size)
+        assertTrue(parsed.any { it.videoId == "faFaFa12345" && it.title == "FA FA FA" && it.durationSec == 177 })
+        assertTrue(parsed.any { it.videoId == "vid98765432" && it.title == "Illuminati" && it.artist == "Sushin Shyam" })
+    }
 }

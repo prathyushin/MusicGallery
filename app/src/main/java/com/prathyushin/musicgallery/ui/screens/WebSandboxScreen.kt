@@ -69,6 +69,8 @@ import com.prathyushin.musicgallery.webshield.SandboxedSite
 import com.prathyushin.musicgallery.webshield.SandboxedSiteStore
 import com.prathyushin.musicgallery.webshield.ShieldSessionStats
 import com.prathyushin.musicgallery.webshield.WebSandboxHardener
+import com.prathyushin.musicgallery.webshield.YtClientDomBridge
+import com.prathyushin.musicgallery.webshield.YtClientTrack
 
 /**
  * Separate Liquid Glass section ("Web Portals") hosting the multi-layer ad-blocking
@@ -583,6 +585,7 @@ fun YtClientSandboxView(
     initialUrl: String? = null,
     likedVideoIds: Set<String> = emptySet(),
     onPlaybackTelemetry: ((videoId: String, title: String, artist: String, artworkUrl: String, isPlaying: Boolean, currentSec: Double, durationSec: Double) -> Unit)? = null,
+    onCatalogDiscovered: ((List<YtClientTrack>) -> Unit)? = null,
     onLikeCurrentTrack: ((videoId: String, title: String, artist: String, artworkUrl: String, durationMs: Long) -> Unit)? = null,
     onWebViewReady: ((WebView?) -> Unit)? = null,
     onExit: () -> Unit = {},
@@ -624,29 +627,15 @@ fun YtClientSandboxView(
         }
     }
 
-    // Read-only playback telemetry observer (standard MediaSession & media element state)
-    LaunchedEffect(webViewRef, onPlaybackTelemetry, onLikeCurrentTrack) {
-        val probeJs = """
-            (function() {
-              try {
-                var m = document.querySelector('video, audio');
-                var ms = (navigator.mediaSession && navigator.mediaSession.metadata) ? navigator.mediaSession.metadata : null;
-                var url = window.location.href || '';
-                var vidMatch = url.match(/[?&]v=([A-Za-z0-9_-]{6,20})/);
-                var vid = vidMatch ? vidMatch[1] : '';
-                var title = (ms && ms.title) ? ms.title : (document.title || '').replace(/\s*-\s*YouTube(\s*Music)?$/i, '').trim();
-                var artist = (ms && ms.artist) ? ms.artist : '';
-                var art = (ms && ms.artwork && ms.artwork.length > 0) ? (ms.artwork[ms.artwork.length - 1].src || '') : '';
-                var playing = !!(m && !m.paused && !m.ended && m.readyState > 2);
-                var cur = (m && isFinite(m.currentTime)) ? m.currentTime : 0;
-                var dur = (m && isFinite(m.duration)) ? m.duration : 0;
-                return JSON.stringify({videoId: vid, title: title, artist: artist, artwork: art, isPlaying: playing, currentSec: cur, durationSec: dur});
-              } catch (e) { return ''; }
-            })();
-        """.trimIndent()
+    // Read-only playback telemetry & catalog discovery observer
+    LaunchedEffect(webViewRef, onPlaybackTelemetry, onCatalogDiscovered, onLikeCurrentTrack) {
+        val probeJs = YtClientDomBridge.buildSandboxProbeJs()
+        val catalogJs = YtClientDomBridge.buildCatalogExtractorJs()
+        var tickCount = 0
         while (true) {
-            delay(2000L)
+            delay(1000L)
             val wv = webViewRef ?: continue
+            tickCount++
             wv.evaluateJavascript(probeJs) { raw ->
                 if (raw.isNullOrBlank() || raw == "null" || raw == "\"\"") return@evaluateJavascript
                 runCatching {
@@ -663,10 +652,22 @@ fun YtClientSandboxView(
                     val curSec = obj.optDouble("currentSec", 0.0)
                     val durSec = obj.optDouble("durationSec", 0.0)
                     if (vid.isNotBlank()) {
-                        activeVideoId = vid
-                        if (title.isNotBlank()) activeTitle = title
-                        if (artist.isNotBlank()) activeArtist = artist
-                        if (artwork.isNotBlank()) activeArtwork = artwork
+                        if (vid != activeVideoId) {
+                            activeVideoId = vid
+                            activeTitle = ""
+                            activeArtist = ""
+                            activeArtwork = ""
+                            activeDurationMs = 180_000L
+                        }
+                        if (!YtClientDomBridge.isGenericPlaceholderTitle(title)) {
+                            activeTitle = title
+                        }
+                        if (!YtClientDomBridge.isGenericPlaceholderTitle(artist)) {
+                            activeArtist = artist
+                        }
+                        if (artwork.isNotBlank()) {
+                            activeArtwork = artwork
+                        }
                         if (durSec > 10.0) activeDurationMs = (durSec * 1000.0).toLong()
                         onPlaybackTelemetry?.invoke(
                             vid,
@@ -677,6 +678,14 @@ fun YtClientSandboxView(
                             curSec,
                             durSec
                         )
+                    }
+                }
+            }
+            if (onCatalogDiscovered != null && (tickCount == 2 || tickCount % 5 == 0)) {
+                wv.evaluateJavascript(catalogJs) { raw ->
+                    val parsed = YtClientDomBridge.parseTracksJson(raw)
+                    if (parsed.isNotEmpty()) {
+                        onCatalogDiscovered.invoke(parsed)
                     }
                 }
             }

@@ -5,6 +5,10 @@ import com.prathyushin.musicgallery.model.TrackSource
 import org.json.JSONArray
 import kotlin.math.abs
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -132,8 +136,12 @@ object YtClientDomBridge {
               });
             }
 
-            // 1. Rendered ytmusic-responsive-list-item-renderer rows
-            var rows = document.querySelectorAll('ytmusic-responsive-list-item-renderer, ytmusic-two-row-item-renderer');
+            // 1. Rendered desktop & mobile YouTube Music / YouTube rows
+            var rows = document.querySelectorAll(
+              'ytmusic-responsive-list-item-renderer, ytmusic-two-row-item-renderer, ' +
+              'ytm-music-responsive-list-item-renderer, ytm-music-two-row-item-renderer, ' +
+              'ytm-compact-video-renderer, ytm-video-with-context-renderer, ytm-rich-item-renderer'
+            );
             for (var i = 0; i < rows.length && results.length < 30; i++) {
               var row = rows[i];
               var link = row.querySelector('a[href*="watch?v="]');
@@ -142,9 +150,9 @@ object YtClientDomBridge {
               var vm = href.match(/[?&]v=([A-Za-z0-9_-]{8,15})/);
               if (!vm) continue;
               var vid = vm[1];
-              var titleEl = row.querySelector('.title, yt-formatted-string.title, a.yt-simple-endpoint');
-              var title = (titleEl && titleEl.textContent) || link.getAttribute('title') || link.textContent || '';
-              var subEl = row.querySelector('.secondary-flex-columns, .subtitle');
+              var titleEl = row.querySelector('.title, yt-formatted-string.title, h3, h4, .media-item-headline, a.yt-simple-endpoint');
+              var title = (titleEl && titleEl.textContent) || link.getAttribute('title') || link.getAttribute('aria-label') || link.textContent || '';
+              var subEl = row.querySelector('.secondary-flex-columns, .subtitle, .ytm-badge-and-byline-renderer, .subhead');
               var subText = (subEl && subEl.textContent) || '';
               var durMatch = subText.match(/\b(\d+:\d{2}(?::\d{2})?)\b/);
               var durTxt = durMatch ? durMatch[1] : '';
@@ -157,6 +165,23 @@ object YtClientDomBridge {
               var img = row.querySelector('img');
               var thumb = (img && (img.getAttribute('src') || img.getAttribute('data-src'))) || '';
               addItem(vid, title, artist, thumb, durTxt);
+            }
+
+            // 1B. Generic watch?v= links fallback on mobile pages
+            if (results.length < 6) {
+              var links = document.querySelectorAll('a[href*="watch?v="]');
+              for (var li = 0; li < links.length && results.length < 30; li++) {
+                var a = links[li];
+                var lhref = a.getAttribute('href') || '';
+                var lvm = lhref.match(/[?&]v=([A-Za-z0-9_-]{8,15})/);
+                if (!lvm) continue;
+                var lvid = lvm[1];
+                var ltitle = (a.getAttribute('title') || a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!ltitle || ltitle.length < 2 || /^(play|watch|youtube)/i.test(ltitle)) continue;
+                var limg = a.querySelector('img') || (a.parentElement && a.parentElement.querySelector('img'));
+                var lthumb = (limg && (limg.getAttribute('src') || limg.getAttribute('data-src'))) || '';
+                addItem(lvid, ltitle, '', lthumb, '');
+              }
             }
 
             // 2. Fallback: walk window.ytInitialData for musicResponsiveListItemRenderer
@@ -295,6 +320,9 @@ object YtClientDomBridge {
         if (track.stableTrackKey.startsWith("yt:")) {
             return track.stableTrackKey.removePrefix("yt:").trim().takeIf { it.length >= 8 }
         }
+        if (track.stableTrackKey.startsWith("youtube_music:")) {
+            return track.stableTrackKey.removePrefix("youtube_music:").trim().takeIf { it.length >= 8 }
+        }
         val src = track.source
         if (src is TrackSource.OpenCatalog && src.providerId.equals("YT_CLIENT", ignoreCase = true)) {
             return src.remoteItemId.trim().takeIf { it.length >= 8 }
@@ -412,6 +440,448 @@ object YtClientDomBridge {
         val m = total / 60
         val s = total % 60
         return "%d:%02d".format(m, s)
+    }
+
+    fun isGenericPlaceholderTitle(title: String?): Boolean {
+        val clean = title?.trim().orEmpty()
+        if (clean.length < 2) return true
+        return clean.equals("YouTube Music", ignoreCase = true) ||
+            clean.equals("YouTube", ignoreCase = true) ||
+            clean.equals("YouTube Track", ignoreCase = true) ||
+            clean.equals("Home", ignoreCase = true) ||
+            clean.equals("Explore", ignoreCase = true) ||
+            clean.equals("Search", ignoreCase = true)
+    }
+
+    /**
+     * Rich read-only metadata + playback state probe for mobile & desktop `music.youtube.com`
+     * and `m.youtube.com`. Reads MediaSession, `#movie_player.getVideoData()`, player DOM, and
+     * `<video>` state so the dock shows real song title & artist instead of "YouTube Music".
+     */
+    fun buildSandboxProbeJs(): String = """
+        (function() {
+          try {
+            var m = document.querySelector('video, audio');
+            var p = document.getElementById('movie_player');
+            var ms = (navigator.mediaSession && navigator.mediaSession.metadata) ? navigator.mediaSession.metadata : null;
+            var url = window.location.href || '';
+            var vidMatch = url.match(/[?&]v=([A-Za-z0-9_-]{6,20})/);
+            var vid = vidMatch ? vidMatch[1] : '';
+            var vd = null;
+            if (p && typeof p.getVideoData === 'function') {
+              try { vd = p.getVideoData(); } catch (e) {}
+            }
+            if (!vid && vd && vd.video_id) vid = String(vd.video_id);
+
+            function isGeneric(s) {
+              var t = (s || '').replace(/\s+/g, ' ').trim();
+              return !t || /^(youtube(\s+music)?|youtube\s+track|home|explore|library|search)$/i.test(t);
+            }
+            function pickText(selectors) {
+              for (var i = 0; i < selectors.length; i++) {
+                var el = document.querySelector(selectors[i]);
+                if (el && el.textContent) {
+                  var txt = el.textContent.replace(/\s+/g, ' ').trim();
+                  if (!isGeneric(txt)) return txt;
+                }
+              }
+              return '';
+            }
+
+            var title = '';
+            if (ms && !isGeneric(ms.title)) title = ms.title.trim();
+            if (!title && vd && !isGeneric(vd.title)) title = String(vd.title).trim();
+            if (!title) {
+              title = pickText([
+                'ytmusic-player-bar .title',
+                'ytmusic-player-bar yt-formatted-string.title',
+                '.content-info-wrapper .title',
+                'ytm-music-player-page .title',
+                '.slim-video-information-title',
+                'h1.title',
+                'h2.slim-video-information-title',
+                '.ytp-title-link'
+              ]);
+            }
+            if (!title) {
+              var docTitle = (document.title || '').replace(/\s*[-–—|]\s*YouTube(\s*Music)?$/i, '').trim();
+              if (!isGeneric(docTitle)) title = docTitle;
+            }
+
+            var artist = '';
+            if (ms && !isGeneric(ms.artist)) artist = ms.artist.trim();
+            if (!artist && vd && !isGeneric(vd.author)) {
+              artist = String(vd.author).replace(/\s*-\s*Topic$/i, '').trim();
+            }
+            if (!artist) {
+              artist = pickText([
+                'ytmusic-player-bar .byline a',
+                'ytmusic-player-bar .byline',
+                '.content-info-wrapper .subtitle a',
+                '.content-info-wrapper .subtitle',
+                '.ytm-slim-owner-renderer .slim-owner-channel-name',
+                'ytm-slim-owner-renderer a'
+              ]).replace(/\s*[•·].*$/, '').trim();
+            }
+
+            var art = '';
+            if (ms && ms.artwork && ms.artwork.length > 0) {
+              art = ms.artwork[ms.artwork.length - 1].src || '';
+            }
+            if (!art) {
+              var imgEl = document.querySelector('ytmusic-player-bar img.image, #song-image img, .thumbnail-image-wrapper img');
+              if (imgEl) art = imgEl.getAttribute('src') || '';
+            }
+
+            var playing = !!(m && !m.paused && !m.ended && m.readyState >= 2);
+            var cur = (m && isFinite(m.currentTime)) ? m.currentTime : 0;
+            var dur = (m && isFinite(m.duration)) ? m.duration : 0;
+            if ((!dur || dur <= 0) && p && typeof p.getDuration === 'function') {
+              try { var pd = p.getDuration(); if (isFinite(pd) && pd > 0) dur = pd; } catch (e) {}
+            }
+            return JSON.stringify({
+              videoId: vid,
+              title: title,
+              artist: artist,
+              artwork: art,
+              isPlaying: playing,
+              currentSec: cur,
+              durationSec: dur
+            });
+          } catch (e) { return ''; }
+        })();
+    """.trimIndent()
+
+    /**
+     * Reliable play/pause toggle that directly controls the `<video>` element and `#movie_player`
+     * instead of clicking arbitrary buttons whose aria-label happens to contain "Play" (e.g. "Playlist").
+     */
+    fun buildSandboxTogglePlayPauseJs(): String = """
+        (function() {
+          try {
+            var m = document.querySelector('video, audio');
+            var p = document.getElementById('movie_player');
+            if (m) {
+              if (m.paused || m.ended) {
+                m.muted = false;
+                if (p && typeof p.playVideo === 'function') { try { p.playVideo(); } catch (e) {} }
+                var pr = m.play();
+                if (pr && pr.catch) pr.catch(function(){});
+                return 'playing';
+              } else {
+                if (p && typeof p.pauseVideo === 'function') { try { p.pauseVideo(); } catch (e) {} }
+                m.pause();
+                return 'paused';
+              }
+            }
+            var btn = document.querySelector('ytmusic-player-bar #play-pause-button, ytmusic-player-bar .play-pause-button, button[aria-label="Play"], button[aria-label="Pause"]');
+            if (btn) { btn.click(); return 'toggled'; }
+            return 'none';
+          } catch (e) { return 'none'; }
+        })();
+    """.trimIndent()
+
+    /**
+     * Reliable Next Track trigger for mobile & desktop YouTube Music sandbox.
+     * Returns "handled" if the page player advanced, or "fallback" so Kotlin can advance via queue.
+     */
+    fun buildSandboxNextJs(): String = """
+        (function() {
+          try {
+            var selectors = [
+              'ytmusic-player-bar .next-button',
+              'ytmusic-player-bar tp-yt-paper-icon-button.next-button',
+              'button[aria-label="Next song"]',
+              'button[aria-label="Next video"]',
+              'button[aria-label="Next"]',
+              '.ytp-next-button'
+            ];
+            for (var i = 0; i < selectors.length; i++) {
+              var btn = document.querySelector(selectors[i]);
+              if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+                btn.click();
+                return 'handled';
+              }
+            }
+            var p = document.getElementById('movie_player');
+            if (p && typeof p.nextVideo === 'function') {
+              p.nextVideo();
+              return 'handled';
+            }
+            return 'fallback';
+          } catch (e) { return 'fallback'; }
+        })();
+    """.trimIndent()
+
+    /**
+     * Reliable Previous Track trigger for mobile & desktop YouTube Music sandbox.
+     * Returns "handled" if the page player stepped back, or "fallback" so Kotlin can step back via history/queue.
+     */
+    fun buildSandboxPreviousJs(): String = """
+        (function() {
+          try {
+            var selectors = [
+              'ytmusic-player-bar .previous-button',
+              'ytmusic-player-bar tp-yt-paper-icon-button.previous-button',
+              'button[aria-label="Previous song"]',
+              'button[aria-label="Previous video"]',
+              'button[aria-label="Previous"]',
+              '.ytp-prev-button'
+            ];
+            for (var i = 0; i < selectors.length; i++) {
+              var btn = document.querySelector(selectors[i]);
+              if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+                btn.click();
+                return 'handled';
+              }
+            }
+            var p = document.getElementById('movie_player');
+            if (p && typeof p.previousVideo === 'function') {
+              p.previousVideo();
+              return 'handled';
+            }
+            return 'fallback';
+          } catch (e) { return 'fallback'; }
+        })();
+    """.trimIndent()
+
+    fun buildSandboxSeekJs(seconds: Double): String {
+        val safeSec = seconds.coerceAtLeast(0.0)
+        return """
+            (function() {
+              try {
+                var p = document.getElementById('movie_player');
+                if (p && typeof p.seekTo === 'function') {
+                  try { p.seekTo($safeSec, true); } catch (e) {}
+                }
+                var m = document.querySelector('video, audio');
+                if (m && isFinite($safeSec)) {
+                  m.currentTime = $safeSec;
+                }
+              } catch (e) {}
+            })();
+        """.trimIndent()
+    }
+
+    /**
+     * Fast direct HTTPS catalog loader for the native YT Client Explore feed so it loads
+     * immediately without getting stuck on a 1x1 hidden WebView's virtualized DOM.
+     */
+    suspend fun fetchCatalogViaHttp(query: String, quickFilterLabel: String): List<YtClientTrack> =
+        withContext(Dispatchers.IO) {
+            val clean = query.trim()
+            val effectiveQuery = if (clean.isNotEmpty()) {
+                clean
+            } else {
+                when (quickFilterLabel.trim().lowercase()) {
+                    "trending", "" -> "top trending hit songs"
+                    "malayalam" -> "Malayalam hit songs"
+                    "hindi" -> "Hindi Bollywood hit songs"
+                    "tamil" -> "Tamil hit songs"
+                    "telugu" -> "Telugu hit songs"
+                    "english" -> "English pop hit songs"
+                    else -> "${quickFilterLabel.trim()} songs"
+                }
+            }
+
+            // 1. Official YouTube Music public web search endpoint (WEB_REMIX)
+            val fromMusicApi = runCatching {
+                val url = URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Origin", "https://music.youtube.com")
+                    setRequestProperty("Referer", "https://music.youtube.com/")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                val payload = JSONObject().apply {
+                    put(
+                        "context",
+                        JSONObject().put(
+                            "client",
+                            JSONObject().apply {
+                                put("clientName", "WEB_REMIX")
+                                put("clientVersion", "1.20250101.01.00")
+                                put("hl", "en")
+                                put("gl", "IN")
+                            }
+                        )
+                    )
+                    put("query", effectiveQuery)
+                    put("params", "EgWKAQIIAWoMEAMQBBAJEAoQBRAV") // Songs filter
+                }.toString()
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val body = if (code in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else ""
+                conn.disconnect()
+                if (body.isNotBlank()) parseInnertubeSearchJson(body) else emptyList()
+            }.getOrDefault(emptyList())
+
+            if (fromMusicApi.isNotEmpty()) return@withContext fromMusicApi
+
+            // 2. Fallback: public m.youtube.com search results HTML (ytInitialData)
+            runCatching {
+                val enc = URLEncoder.encode("$effectiveQuery official audio song", "UTF-8")
+                val url = URL("https://www.youtube.com/results?search_query=$enc")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    )
+                    setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                }
+                val code = conn.responseCode
+                val html = if (code in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else ""
+                conn.disconnect()
+                if (html.isBlank()) return@runCatching emptyList()
+                val jsonStart = html.indexOf("var ytInitialData = ")
+                if (jsonStart < 0) return@runCatching emptyList()
+                val bodyStart = jsonStart + "var ytInitialData = ".length
+                val endIdx = html.indexOf(";</script>", bodyStart)
+                if (endIdx <= bodyStart) return@runCatching emptyList()
+                parseInnertubeSearchJson(html.substring(bodyStart, endIdx))
+            }.getOrDefault(emptyList())
+        }
+
+    internal fun parseInnertubeSearchJson(rawJson: String): List<YtClientTrack> {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+        val results = ArrayList<YtClientTrack>()
+        val seen = HashSet<String>()
+
+        fun parseDurSec(txt: String): Int {
+            val m = Regex("""(\d+):(\d{2})(?::(\d{2}))?""").find(txt) ?: return 0
+            val g3 = m.groupValues[3]
+            return if (g3.isNotEmpty()) {
+                m.groupValues[1].toInt() * 3600 + m.groupValues[2].toInt() * 60 + g3.toInt()
+            } else {
+                m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+            }
+        }
+
+        fun runsText(obj: JSONObject?): String {
+            if (obj == null) return ""
+            val simple = obj.optString("simpleText").trim()
+            if (simple.isNotEmpty()) return simple
+            val runs = obj.optJSONArray("runs") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until runs.length()) {
+                sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+            }
+            return sb.toString().trim()
+        }
+
+        fun addCandidate(vid: String, title: String, artist: String, thumb: String, durTxt: String) {
+            val cleanVid = vid.trim()
+            val cleanTitle = title.replace(Regex("""\s+"""), " ").trim()
+            if (cleanVid.length < 8 || !seen.add(cleanVid) || isGenericPlaceholderTitle(cleanTitle)) return
+            val sec = parseDurSec(durTxt)
+            if (sec in 1..59) return
+            val cleanArtist = artist
+                .replace(Regex("""\b\d+:\d{2}(?::\d{2})?\b"""), "")
+                .replace(Regex("""\b(Song|Video|Single|EP|Album)\b""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("[•·]+"), " · ")
+                .replace(Regex("""^\s*·\s*|\s*·\s*$"""), "")
+                .trim()
+                .ifBlank { "YouTube Music" }
+            val art = thumb.trim().ifBlank { "https://i.ytimg.com/vi/$cleanVid/hqdefault.jpg" }
+            results += YtClientTrack(
+                videoId = cleanVid,
+                title = cleanTitle,
+                artist = cleanArtist,
+                artworkUrl = art,
+                durationText = durTxt.trim(),
+                durationSec = sec
+            )
+        }
+
+        val stack = ArrayDeque<Any>()
+        stack.add(root)
+        var guard = 0
+        while (stack.isNotEmpty() && results.size < 30 && guard < 12_000) {
+            guard++
+            when (val node = stack.removeLast()) {
+                is JSONObject -> {
+                    val mItem = node.optJSONObject("musicResponsiveListItemRenderer")
+                    if (mItem != null) {
+                        var vid = mItem.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+                        if (vid.isBlank()) {
+                            vid = mItem.optJSONObject("overlay")
+                                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+                                ?.optJSONObject("content")
+                                ?.optJSONObject("musicPlayButtonRenderer")
+                                ?.optJSONObject("playNavigationEndpoint")
+                                ?.optJSONObject("watchEndpoint")
+                                ?.optString("videoId").orEmpty()
+                        }
+                        if (vid.isNotBlank()) {
+                            val cols = mItem.optJSONArray("flexColumns")
+                            val tStr = runsText(
+                                cols?.optJSONObject(0)
+                                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                    ?.optJSONObject("text")
+                            )
+                            val aStr = runsText(
+                                cols?.optJSONObject(1)
+                                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                                    ?.optJSONObject("text")
+                            )
+                            val durMatch = Regex("""\b(\d+:\d{2}(?::\d{2})?)\b""").find(aStr)
+                            val thumbs = mItem.optJSONObject("thumbnail")
+                                ?.optJSONObject("musicThumbnailRenderer")
+                                ?.optJSONObject("thumbnail")
+                                ?.optJSONArray("thumbnails")
+                            val thUrl = if (thumbs != null && thumbs.length() > 0) {
+                                thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+                            } else ""
+                            addCandidate(vid, tStr, aStr, thUrl, durMatch?.groupValues?.getOrNull(1).orEmpty())
+                        }
+                    }
+
+                    val vItem = node.optJSONObject("videoRenderer")
+                    if (vItem != null) {
+                        val vid = vItem.optString("videoId")
+                        if (vid.isNotBlank()) {
+                            val tStr = runsText(vItem.optJSONObject("title"))
+                            val aStr = runsText(vItem.optJSONObject("ownerText"))
+                                .ifBlank { runsText(vItem.optJSONObject("longBylineText")) }
+                                .removeSuffix(" - Topic")
+                            val dStr = runsText(vItem.optJSONObject("lengthText"))
+                            val thumbs = vItem.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                            val thUrl = if (thumbs != null && thumbs.length() > 0) {
+                                thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+                            } else ""
+                            addCandidate(vid, tStr, aStr, thUrl, dStr)
+                        }
+                    }
+
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val v = node.opt(keys.next())
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        val v = node.opt(i)
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+            }
+        }
+        return results
     }
 
     private fun unwrapJsString(raw: String): String {

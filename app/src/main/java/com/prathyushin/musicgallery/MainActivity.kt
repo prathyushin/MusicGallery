@@ -862,6 +862,10 @@ fun MusicGalleryApp(
             streamTracksById = streamTracksById + (asTrack.id to asTrack)
             activeEngineIsYt = true
             controller.pause()
+            if (sandboxIsPlaying) {
+                sandboxWebViewRef?.post { sandboxWebViewRef?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null) }
+                sandboxIsPlaying = false
+            }
             runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
         }
         ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
@@ -1299,42 +1303,86 @@ fun MusicGalleryApp(
         }
     }
 
-    fun sandboxEvalJs(js: String) {
+    fun sandboxEvalJs(js: String, onResult: ((String?) -> Unit)? = null) {
         val wv = sandboxWebViewRef ?: return
-        wv.post { wv.evaluateJavascript(js, null) }
+        wv.post { wv.evaluateJavascript(js) { res -> onResult?.invoke(res) } }
+    }
+    fun sandboxSeekTo(posMs: Long) {
+        val safeMs = posMs.coerceAtLeast(0L)
+        sandboxPosMs = safeMs
+        sandboxEvalJs(YtClientDomBridge.buildSandboxSeekJs(safeMs / 1000.0))
+    }
+    fun sandboxLoadVideoId(videoId: String, title: String? = null, artist: String? = null, artworkUrl: String? = null, durationMs: Long = 180_000L) {
+        val cleanVid = videoId.trim()
+        if (cleanVid.isBlank()) return
+        val watchUrl = YoutubeSandboxBridge.watchUrlForVideoId(cleanVid)
+        sandboxTargetUrl = watchUrl
+        sandboxEverOpened = true
+        if (!title.isNullOrBlank()) {
+            activeSandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
+                videoId = cleanVid,
+                title = title,
+                artist = artist.orEmpty(),
+                artworkUrl = artworkUrl.orEmpty(),
+                durationMs = durationMs
+            )
+        }
+        sandboxPosMs = 0L
+        sandboxIsPlaying = true
+        sandboxWebViewRef?.post { sandboxWebViewRef?.loadUrl(watchUrl) }
+    }
+    fun sandboxStepQueue(delta: Int) {
+        val curVid = activeSandboxTrack?.let { YoutubeSandboxBridge.extractVideoIdFromUri(it.contentUri) }
+        val pool = ytClientController.tracks
+        if (pool.isEmpty()) return
+        val idx = if (curVid != null) pool.indexOfFirst { it.videoId == curVid } else -1
+        val targetIdx = if (idx < 0) 0 else (idx + delta + pool.size) % pool.size
+        val target = pool[targetIdx]
+        sandboxLoadVideoId(
+            videoId = target.videoId,
+            title = target.title,
+            artist = target.artist,
+            artworkUrl = target.artworkUrl,
+            durationMs = if (target.durationSec > 0) target.durationSec * 1000L else 180_000L
+        )
     }
     fun sandboxTogglePlayPause() {
-        sandboxEvalJs(
-            """
-            (function(){
-              var btn = document.querySelector('.play-pause-button, #play-pause-button, button[aria-label*="Play"], button[aria-label*="Pause"]');
-              if (btn) { btn.click(); return; }
-              var m = document.querySelector('video, audio');
-              if (m) { if (m.paused) m.play(); else m.pause(); }
-            })();
-            """.trimIndent()
-        )
-        sandboxIsPlaying = !sandboxIsPlaying
+        if (!sandboxIsPlaying) {
+            if (activeEngineIsYt) {
+                activeEngineIsYt = false
+                ytClientController.pause()
+            }
+            if (media3Playing) controller.pause()
+        }
+        val expectedNext = !sandboxIsPlaying
+        sandboxIsPlaying = expectedNext
+        sandboxEvalJs(YtClientDomBridge.buildSandboxTogglePlayPauseJs()) { raw ->
+            val clean = raw?.trim('"').orEmpty()
+            when (clean) {
+                "playing" -> sandboxIsPlaying = true
+                "paused" -> sandboxIsPlaying = false
+            }
+        }
     }
     fun sandboxNext() {
-        sandboxEvalJs(
-            """
-            (function(){
-              var btn = document.querySelector('.next-button, button[aria-label*="Next"], .ytp-next-button');
-              if (btn) btn.click();
-            })();
-            """.trimIndent()
-        )
+        sandboxEvalJs(YtClientDomBridge.buildSandboxNextJs()) { raw ->
+            val clean = raw?.trim('"').orEmpty()
+            if (clean != "handled") {
+                sandboxStepQueue(+1)
+            }
+        }
     }
     fun sandboxPrevious() {
-        sandboxEvalJs(
-            """
-            (function(){
-              var btn = document.querySelector('.previous-button, button[aria-label*="Previous"], .ytp-prev-button');
-              if (btn) btn.click();
-            })();
-            """.trimIndent()
-        )
+        if (sandboxPosMs > 3_500L) {
+            sandboxSeekTo(0L)
+            return
+        }
+        sandboxEvalJs(YtClientDomBridge.buildSandboxPreviousJs()) { raw ->
+            val clean = raw?.trim('"').orEmpty()
+            if (clean != "handled") {
+                sandboxStepQueue(-1)
+            }
+        }
     }
     val sandboxNotifBridge = remember(context) {
         SandboxMediaNotificationBridge(
@@ -1704,16 +1752,7 @@ fun MusicGalleryApp(
                                                     isBottomChromeCollapsed = false
                                                     destination = next
                                                 },
-                                                onOpenPlayer = {
-                                                    if (sandboxActive && !activeEngineIsYt) {
-                                                        activeDetail = null
-                                                        destination = AppDestination.DISCOVER
-                                                        explorerSegment = 1
-                                                        youtubeSubMode = 0
-                                                    } else {
-                                                        showPlayer = true
-                                                    }
-                                                },
+                                                onOpenPlayer = { showPlayer = true },
                                                 onPlayPause = {
                                                     when {
                                                         activeEngineIsYt -> ytClientController.togglePlayPause()
@@ -1756,17 +1795,14 @@ fun MusicGalleryApp(
                                                         progress = displayProgress,
                                                         isFavorite = track.id in favorites,
                                                         accentColor = activePalette.accent,
-                                                        onOpen = {
+                                                        onOpen = { showPlayer = true },
+                                                        onToggleFavorite = {
                                                             if (sandboxActive && !activeEngineIsYt) {
-                                                                activeDetail = null
-                                                                destination = AppDestination.DISCOVER
-                                                                explorerSegment = 1
-                                                                youtubeSubMode = 0
+                                                                likeAndLinkSandboxTrack(track)
                                                             } else {
-                                                                showPlayer = true
+                                                                libraryViewModel.toggleFavorite(track.id)
                                                             }
                                                         },
-                                                        onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
                                                         onPlayPause = {
                                                             when {
                                                                 activeEngineIsYt -> ytClientController.togglePlayPause()
@@ -2395,7 +2431,7 @@ fun MusicGalleryApp(
                                     } else {
                                         Modifier
                                             .size(1.dp)
-                                            .alpha(0f)
+                                            .alpha(0.01f)
                                     }
                                 ) {
                                     DisposableEffect(Unit) {
@@ -2419,6 +2455,9 @@ fun MusicGalleryApp(
                                         initialUrl = sandboxTargetUrl,
                                         likedVideoIds = likedSandboxVideoIds,
                                         onWebViewReady = { wv -> sandboxWebViewRef = wv },
+                                        onCatalogDiscovered = { discovered ->
+                                            ytClientController.syncFromSandbox(discovered, prioritizeFirst = false)
+                                        },
                                         onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, curSec, durSec ->
                                             val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
                                             val curMs = (curSec * 1000.0).toLong().coerceAtLeast(0L)
@@ -2429,10 +2468,32 @@ fun MusicGalleryApp(
                                                 artworkUrl = artwork,
                                                 durationMs = durMs
                                             )
+                                            if (isPlaying) {
+                                                if (activeEngineIsYt) {
+                                                    activeEngineIsYt = false
+                                                    ytClientController.pause()
+                                                }
+                                                if (media3Playing) controller.pause()
+                                            }
                                             activeSandboxTrack = sandboxTrack
                                             sandboxIsPlaying = isPlaying
                                             sandboxPosMs = curMs
                                             sandboxDurMs = durMs
+                                            if (!YtClientDomBridge.isGenericPlaceholderTitle(title)) {
+                                                ytClientController.syncFromSandbox(
+                                                    listOf(
+                                                        com.prathyushin.musicgallery.webshield.YtClientTrack(
+                                                            videoId = vid,
+                                                            title = title,
+                                                            artist = artist.ifBlank { "YouTube Music" },
+                                                            artworkUrl = artwork.ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" },
+                                                            durationText = if (durSec > 10.0) YtClientDomBridge.formatSeconds(durSec) else "",
+                                                            durationSec = if (durSec > 10.0) durSec.toInt() else 0
+                                                        )
+                                                    ),
+                                                    prioritizeFirst = true
+                                                )
+                                            }
                                             if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
                                                 if (streamTracksById[sandboxTrack.id]?.title != sandboxTrack.title ||
                                                     streamTracksById[sandboxTrack.id]?.artist != sandboxTrack.artist
@@ -2502,8 +2563,19 @@ fun MusicGalleryApp(
                                 ) == 0f
                             }.getOrDefault(false)
                         }
+                        val sandboxActiveForPlayer = activeSandboxTrack != null && !playing && !activeEngineIsYt
+                        val playerTrack = if (sandboxActiveForPlayer) activeSandboxTrack else currentTrack
+                        val playerPlaying = if (sandboxActiveForPlayer) sandboxIsPlaying else playing
+                        val playerPosMs = if (sandboxActiveForPlayer) sandboxPosMs else positionMs
+                        val playerDurMs = if (sandboxActiveForPlayer) sandboxDurMs else durationMs
+                        val playerQueue = if (sandboxActiveForPlayer) {
+                            val synced = ytClientController.queueAsTracks
+                            if (synced.isNotEmpty()) synced else listOfNotNull(activeSandboxTrack)
+                        } else {
+                            queueTracks
+                        }
                         AnimatedVisibility(
-                            visible = showPlayer && currentTrack != null,
+                            visible = showPlayer && playerTrack != null,
                             enter = if (playerReducedMotion) {
                                 fadeIn(animationSpec = tween(160))
                             } else {
@@ -2541,16 +2613,18 @@ fun MusicGalleryApp(
                                 ) + fadeOut(animationSpec = tween(150))
                             }
                         ) {
-                            currentTrack?.let { track ->
-                                val effectiveQueue = if (queueTracks.isNotEmpty()) queueTracks else listOf(track)
-                                val effectiveIdx = effectiveQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            playerTrack?.let { track ->
+                                val effectiveQueue = if (playerQueue.isNotEmpty()) playerQueue else listOf(track)
+                                val effectiveIdx = effectiveQueue.indexOfFirst {
+                                    it.id == track.id || (it.stableTrackKey.isNotBlank() && it.stableTrackKey == track.stableTrackKey)
+                                }.coerceAtLeast(0)
                                 NowPlayingScreen(
                                     queueTracks = effectiveQueue,
                                     currentIndex = effectiveIdx,
                                     track = track,
-                                    playing = playing,
-                                    positionMs = positionMs,
-                                    durationMs = durationMs,
+                                    playing = playerPlaying,
+                                    positionMs = playerPosMs,
+                                    durationMs = playerDurMs,
                                     playbackSpeed = playbackSpeed,
                                     abLoop = abLoop,
                                     shuffleEnabled = shuffleEnabled,
@@ -2570,12 +2644,34 @@ fun MusicGalleryApp(
                                     onCrossfadeChange = controller::setCrossfadeSeconds,
                                     onClose = { showPlayer = false },
                                     onPlayPause = {
-                                        if (activeEngineIsYt) ytClientController.togglePlayPause()
-                                        else if (playing) controller.pause() else controller.resume()
+                                        when {
+                                            activeEngineIsYt -> ytClientController.togglePlayPause()
+                                            sandboxActiveForPlayer -> sandboxTogglePlayPause()
+                                            playing -> controller.pause()
+                                            else -> controller.resume()
+                                        }
                                     },
-                                    onNext = { if (activeEngineIsYt) ytClientController.playNext() else controller.next() },
-                                    onPrevious = { if (activeEngineIsYt) ytClientController.playPrevious() else controller.previous() },
-                                    onSeekTo = { pos -> if (activeEngineIsYt) ytClientController.seekTo(pos) else controller.seekTo(pos) },
+                                    onNext = {
+                                        when {
+                                            activeEngineIsYt -> ytClientController.playNext()
+                                            sandboxActiveForPlayer -> sandboxNext()
+                                            else -> controller.next()
+                                        }
+                                    },
+                                    onPrevious = {
+                                        when {
+                                            activeEngineIsYt -> ytClientController.playPrevious()
+                                            sandboxActiveForPlayer -> sandboxPrevious()
+                                            else -> controller.previous()
+                                        }
+                                    },
+                                    onSeekTo = { pos ->
+                                        when {
+                                            activeEngineIsYt -> ytClientController.seekTo(pos)
+                                            sandboxActiveForPlayer -> sandboxSeekTo(pos)
+                                            else -> controller.seekTo(pos)
+                                        }
+                                    },
                                     onToggleShuffle = {
                                         controller.cycleShuffleMode(
                                             onSmartShuffleEnabled = {
@@ -2588,7 +2684,10 @@ fun MusicGalleryApp(
                                         )
                                     },
                                     onCycleRepeat = controller::cycleRepeatMode,
-                                    onToggleFavorite = { libraryViewModel.toggleFavorite(track.id) },
+                                    onToggleFavorite = {
+                                        if (sandboxActiveForPlayer) likeAndLinkSandboxTrack(track)
+                                        else libraryViewModel.toggleFavorite(track.id)
+                                    },
                                     onChangeArtwork = { trackForArtworkDialog = it },
                                     localLibraryTracks = tracks,
                                     onPlayReplacementTrack = { replacement ->
@@ -2597,7 +2696,25 @@ fun MusicGalleryApp(
                                         }
                                         controller.playQueue(listOf(replacement), 0)
                                     },
-                                    onPageSelected = { idx -> if (activeEngineIsYt) ytClientController.playQueueAt(idx) else controller.skipToQueueIndex(idx) },
+                                    onPageSelected = { idx ->
+                                        when {
+                                            activeEngineIsYt -> ytClientController.playQueueAt(idx)
+                                            sandboxActiveForPlayer -> {
+                                                val chosen = effectiveQueue.getOrNull(idx)
+                                                val vid = chosen?.let { YtClientDomBridge.extractVideoId(it) }
+                                                if (vid != null) {
+                                                    sandboxLoadVideoId(
+                                                        videoId = vid,
+                                                        title = chosen.title,
+                                                        artist = chosen.artist,
+                                                        artworkUrl = chosen.artworkUri,
+                                                        durationMs = chosen.durationMs.coerceAtLeast(180_000L)
+                                                    )
+                                                }
+                                            }
+                                            else -> controller.skipToQueueIndex(idx)
+                                        }
+                                    },
                                     similarTracks = similarTracks,
                                     onStartRadio = ::startRadioFrom,
                                     onQueueSimilarTrack = { sim ->
