@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -1126,6 +1128,9 @@ fun OpenMusicScreen(
         )
     }
 
+    var unifiedChip by remember { mutableStateOf("All") }
+    var showMoreSources by remember { mutableStateOf(false) }
+
     Box(modifier = modifier.fillMaxSize()) {
 
     LazyColumn(
@@ -1137,47 +1142,28 @@ fun OpenMusicScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 165.dp)
     ) {
-        item {
+        item(key = "explorer_calm_header") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "HYBRID STREAMING · OPEN CATALOGS, SERVERS & PLUGINS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp
-                            ),
-                            color = accentColor
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Streaming World",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary
-                    )
-                    Text(
-                        text = "Search free open music catalogs, podcasts, and your personal music servers.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LiquidColors.TextSecondary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Explorer",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(accentColor.copy(alpha = 0.18f))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
                             .tactilePress(pressedScale = 0.94f) {
                                 val targetTab = when (selectedProvider) {
                                     OpenCatalogProvider.SELF_HOSTED -> 1
@@ -1187,43 +1173,61 @@ fun OpenMusicScreen(
                                 }
                                 onOpenStreamingHub(targetTab)
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Hub,
                             contentDescription = "Sources & Servers",
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
+                            tint = LiquidColors.TextSecondary,
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "Sources",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = accentColor
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = LiquidColors.TextSecondary
                         )
                     }
-                    IconButton(onClick = { loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = LiquidColors.TextPrimary)
+                    IconButton(
+                        onClick = {
+                            loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
+                            ytReloadTick++
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            tint = LiquidColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
         }
 
-        item {
+        item(key = "explorer_search_bar") {
             OutlinedTextField(
                 value = searchInput,
                 onValueChange = { searchInput = it },
                 singleLine = true,
                 placeholder = {
                     Text(
-                        searchPlaceholder,
+                        "Search songs, artists…",
                         color = LiquidColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = LiquidColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (searchInput.isNotBlank() || activeQuery.isNotBlank()) {
@@ -1245,7 +1249,7 @@ fun OpenMusicScreen(
                             Text(
                                 text = "Search",
                                 color = accentColor,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier
                                     .clickable { activeQuery = searchInput.trim() }
                                     .padding(end = 12.dp, top = 6.dp, bottom = 6.dp)
@@ -1255,10 +1259,12 @@ fun OpenMusicScreen(
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { activeQuery = searchInput.trim() }),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = Color(0x33FFFFFF),
+                    focusedContainerColor = Color.White.copy(alpha = 0.06f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.045f),
+                    focusedBorderColor = accentColor.copy(alpha = 0.70f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.11f),
                     focusedTextColor = LiquidColors.TextPrimary,
                     unfocusedTextColor = LiquidColors.TextPrimary
                 ),
@@ -1266,29 +1272,29 @@ fun OpenMusicScreen(
             )
         }
 
-        // Live Autocomplete Suggestions or Recent Searches
-        val chipSuggestions = if (searchInput.trim().length >= 2) ytSearchSuggestions else ytRecentSearches
-        if (showYtClientCatalog && chipSuggestions.isNotEmpty()) {
+        // Live Autocomplete Suggestions (shown quietly only while actively typing)
+        if (showYtClientCatalog && searchInput.trim().length >= 2 && ytSearchSuggestions.isNotEmpty()) {
             item(key = "yt_search_suggestions_row") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(chipSuggestions, key = { "sugg_$it" }) { suggestion ->
+                    items(ytSearchSuggestions, key = { "sugg_$it" }) { suggestion ->
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(accentColor.copy(alpha = 0.14f))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
                                 .clickable {
                                     searchInput = suggestion
                                     activeQuery = suggestion
                                     ytSearchSuggestions = emptyList()
                                 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = accentColor,
+                                tint = LiquidColors.TextSecondary,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
@@ -1304,70 +1310,134 @@ fun OpenMusicScreen(
             }
         }
 
-        // Dynamic Language & Genre Quick-Filter Chips (ordered by region + local library + RecoDao taste; long-press to pin)
-        item {
+        // Single calm horizontal row of unified filter chips: All, Trending, Malayalam, Hindi, YT, Open, + More
+        item(key = "unified_single_chip_row") {
+            val topRegionalFilters = remember(orderedFilters) {
+                orderedFilters
+                    .filterNot { it == OpenMusicQuickFilter.TRENDING }
+                    .take(2)
+                    .ifEmpty { listOf(OpenMusicQuickFilter.MALAYALAM, OpenMusicQuickFilter.HINDI) }
+            }
+            val primaryChips = remember(showYtClientCatalog, topRegionalFilters) {
+                buildList {
+                    add("All")
+                    add("Trending")
+                    topRegionalFilters.forEach { add(it.label) }
+                    if (showYtClientCatalog) add("YT")
+                    add("Open")
+                    add("More")
+                }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(orderedFilters, key = { it.name }) { filter ->
-                    val selected = filter == selectedQuickFilter && activeQuery.isBlank()
-                    val isPinned = filter in pinnedFilters
+                items(primaryChips, key = { "uchip_$it" }) { chip ->
+                    val isMoreChip = chip == "More"
+                    val selected = if (isMoreChip) showMoreSources else (unifiedChip == chip && activeQuery.isBlank())
                     val chipBg by animateColorAsState(
-                        targetValue = if (selected) accentColor else if (isPinned) accentColor.copy(alpha = 0.22f) else Color(0x22FFFFFF),
+                        targetValue = if (selected) accentColor else Color.White.copy(alpha = 0.045f),
                         animationSpec = MotionCraft.Springs.snappy(),
-                        label = "filterChipBg"
+                        label = "unifiedChipBg"
                     )
+                    val borderCol = if (selected) Color.Transparent else Color.White.copy(alpha = 0.12f)
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(chipBg)
-                            .combinedClickable(
-                                onClick = {
-                                    activeQuery = ""
-                                    searchInput = ""
-                                    selectedQuickFilter = filter
-                                },
-                                onLongClick = {
-                                    if (filter != OpenMusicQuickFilter.TRENDING) {
-                                        val updated = DynamicExploreEngine.togglePinnedFilter(context, filter)
-                                        pinnedFilters = updated
-                                        val verb = if (filter in updated) "Pinned" else "Unpinned"
-                                        Toast.makeText(context, "$verb ${filter.label}", Toast.LENGTH_SHORT).show()
+                            .border(0.75.dp, borderCol, RoundedCornerShape(12.dp))
+                            .tactilePress(pressedScale = 0.94f) {
+                                when (chip) {
+                                    "All" -> {
+                                        unifiedChip = "All"
+                                        activeQuery = ""
+                                        searchInput = ""
+                                        selectedProvider = OpenCatalogProvider.SONGS
+                                        selectedQuickFilter = OpenMusicQuickFilter.TRENDING
+                                    }
+                                    "Trending" -> {
+                                        unifiedChip = "Trending"
+                                        activeQuery = ""
+                                        searchInput = ""
+                                        selectedProvider = OpenCatalogProvider.SONGS
+                                        selectedQuickFilter = OpenMusicQuickFilter.TRENDING
+                                    }
+                                    "Malayalam" -> {
+                                        unifiedChip = "Malayalam"
+                                        activeQuery = ""
+                                        searchInput = ""
+                                        selectedProvider = OpenCatalogProvider.SONGS
+                                        selectedQuickFilter = OpenMusicQuickFilter.MALAYALAM
+                                    }
+                                    "Hindi" -> {
+                                        unifiedChip = "Hindi"
+                                        activeQuery = ""
+                                        searchInput = ""
+                                        selectedProvider = OpenCatalogProvider.SONGS
+                                        selectedQuickFilter = OpenMusicQuickFilter.HINDI
+                                    }
+                                    "YT" -> {
+                                        unifiedChip = "YT"
+                                        selectedProvider = OpenCatalogProvider.YT_CLIENT
+                                    }
+                                    "Open" -> {
+                                        unifiedChip = "Open"
+                                        selectedProvider = OpenCatalogProvider.SONGS
+                                    }
+                                    "More" -> {
+                                        showMoreSources = !showMoreSources
+                                    }
+                                    else -> {
+                                        val matchedFilter = OpenMusicQuickFilter.entries.firstOrNull { it.label == chip }
+                                        if (matchedFilter != null) {
+                                            unifiedChip = chip
+                                            activeQuery = ""
+                                            searchInput = ""
+                                            selectedProvider = OpenCatalogProvider.SONGS
+                                            selectedQuickFilter = matchedFilter
+                                        }
                                     }
                                 }
-                            )
+                            }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = if (isPinned) "★ ${filter.label}" else filter.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
+                            text = if (isMoreChip) (if (showMoreSources) "Less" else "More") else chip,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) LiquidColors.Background else LiquidColors.TextSecondary
                         )
                     }
                 }
             }
         }
 
-        // Source / Provider Tabs (Songs first!)
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(visibleProviders) { prov ->
-                    val selected = prov == selectedProvider
-                    val provBg by animateColorAsState(
-                        targetValue = if (selected) accentColor.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill,
-                        animationSpec = MotionCraft.Springs.snappy(),
-                        label = "providerChipBg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(provBg)
-                            .tactilePress(pressedScale = 0.94f) { selectedProvider = prov }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = prov.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (selected) accentColor else LiquidColors.TextSecondary
-                        )
+        // Optional expandable row for niche catalogs (My Server, SomaFM, Archive, Live Radio, etc.)
+        if (showMoreSources) {
+            item(key = "extra_sources_row") {
+                val extraProviders = remember(visibleProviders) {
+                    visibleProviders.filterNot {
+                        it == OpenCatalogProvider.SONGS || it == OpenCatalogProvider.YT_CLIENT
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(extraProviders, key = { "extra_${it.name}" }) { prov ->
+                        val selected = prov == selectedProvider
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+                                .tactilePress(pressedScale = 0.94f) {
+                                    unifiedChip = prov.label
+                                    selectedProvider = prov
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = prov.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) accentColor else LiquidColors.TextSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -1401,111 +1471,157 @@ fun OpenMusicScreen(
             }
         }
 
-        if (selectedProvider == OpenCatalogProvider.SONGS &&
-            activeQuery.isBlank() &&
-            selectedQuickFilter == OpenMusicQuickFilter.TRENDING
-        ) {
-            item(key = "public_top_charts_shelf") {
-                PublicChartsShelf(
-                    selectedRegion = chartRegion,
-                    orderedRegions = orderedChartRegions,
-                    enrichedEntries = enrichedChartEntries,
-                    forYourVibeEnabled = forYourVibeEnabled,
-                    onToggleForYourVibe = { forYourVibeEnabled = !forYourVibeEnabled },
-                    loading = chartsLoading,
-                    resolvingRank = resolvingChartRank,
-                    accentColor = accentColor,
-                    onSelectRegion = {
-                        userPickedChartRegion = true
-                        chartRegion = it
-                    },
-                    onTapEntry = { entry ->
-                        if (resolvingChartRank != null) return@PublicChartsShelf
-                        resolvingChartRank = entry.rank
-                        scope.launch {
-                            try {
-                                val chartFullTracks = enrichedChartEntries.mapNotNull { it.entry.fullTrack }
-                                when (val outcome = PublicMusicChartsClient.resolveToFullTrack(context, entry, localTracks)) {
-                                    is ChartResolutionOutcome.ResolvedFullTrack -> {
-                                        if (onPlayStreamQueue != null && chartFullTracks.size >= 2) {
-                                            val queue = buildList {
-                                                add(outcome.track)
-                                                chartFullTracks.forEach { t ->
-                                                    if (t.id != outcome.track.id) add(t)
-                                                }
-                                            }
-                                            onPlayStreamQueue(queue, 0)
-                                        } else {
-                                            onPlayStreamTrack(outcome.track)
-                                        }
-                                    }
-                                    is ChartResolutionOutcome.ResolvedPreviewTrack -> {
-                                        onPlayStreamTrack(outcome.track)
-                                        Toast.makeText(
-                                            context,
-                                            "Playing preview · Full song not in local or open catalogs",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    is ChartResolutionOutcome.FallbackSearchQuery -> {
-                                        searchInput = outcome.query
-                                        activeQuery = outcome.query
-                                        Toast.makeText(
-                                            context,
-                                            "Searching full open versions for ${entry.title}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                            } finally {
-                                resolvingChartRank = null
-                            }
-                        }
-                    }
-                )
-            }
-        }
+        // Unified 2-up Top Charts Hero Cards (calm solid hierarchy, subtle YT / Open origin pills)
+        val showUnifiedMixed = selectedProvider == OpenCatalogProvider.SONGS && unifiedChip != "Open"
+        val topYtHero = if (showUnifiedMixed && showYtClientCatalog) ytCatalogResult.tracks.firstOrNull() else null
+        val topOpenHero = if (selectedProvider == OpenCatalogProvider.SONGS) directTracks.firstOrNull() else null
+        val secondYtHero = if (showUnifiedMixed && showYtClientCatalog) ytCatalogResult.tracks.getOrNull(1) else null
 
-        if (selectedProvider == OpenCatalogProvider.SONGS && showYtClientCatalog && ytCatalogResult.tracks.isNotEmpty()) {
-            item(key = "unified_streaming_hits_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Streaming Hits",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LiquidColors.TextPrimary
-                        )
-                        Text(
-                            text = "Tap any song to play directly in Music Gallery",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LiquidColors.TextSecondary
-                        )
-                    }
+        if (selectedProvider == OpenCatalogProvider.SONGS && (topYtHero != null || topOpenHero != null)) {
+            item(key = "unified_top_charts_header") {
+                Column(modifier = Modifier.padding(top = 6.dp)) {
                     Text(
-                        text = "See all",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accentColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { selectedProvider = OpenCatalogProvider.YT_CLIENT }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                        text = "Top Charts",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (unifiedChip == "Open") "From open music catalogs" else "Mixed from your library & streaming",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
                     )
                 }
             }
-            item(key = "unified_streaming_hits_shelf") {
-                YtClientTopChartsShelf(
-                    tracks = ytCatalogResult.tracks,
-                    playingVideoId = ytClientController.playbackState.currentTrack?.videoId,
-                    isPlaying = ytClientController.playbackState.isPlaying,
-                    accentColor = accentColor,
-                    onPlayTrack = { ytTrack -> ytClientController.playTrack(ytTrack) }
-                )
+            item(key = "unified_top_charts_two_up") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val leftCardTitle = topYtHero?.title ?: topOpenHero?.title.orEmpty()
+                    val leftCardArtist = topYtHero?.artist ?: topOpenHero?.artist.orEmpty()
+                    val leftCardArt = topYtHero?.artworkUrl ?: topOpenHero?.artworkUrl.orEmpty()
+                    val leftBadge = if (topYtHero != null) "YT" else "Open"
+                    UnifiedTopChartCard(
+                        rank = 1,
+                        sourceBadge = leftBadge,
+                        title = leftCardTitle,
+                        artist = leftCardArtist,
+                        artworkUrl = leftCardArt,
+                        accentColor = accentColor,
+                        onClick = {
+                            if (topYtHero != null) {
+                                ytClientController.playTrack(topYtHero)
+                            } else if (topOpenHero != null) {
+                                onPlayStreamTrack(topOpenHero.toTrack())
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    val rightIsOpen = topOpenHero != null && (topYtHero != null || directTracks.size > 1)
+                    val rightOpenTrack = if (topYtHero != null) topOpenHero else directTracks.getOrNull(1)
+                    if (rightIsOpen && rightOpenTrack != null) {
+                        UnifiedTopChartCard(
+                            rank = 2,
+                            sourceBadge = "Open",
+                            title = rightOpenTrack.title,
+                            artist = rightOpenTrack.artist,
+                            artworkUrl = rightOpenTrack.artworkUrl.orEmpty(),
+                            accentColor = accentColor,
+                            onClick = { onPlayStreamTrack(rightOpenTrack.toTrack()) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (secondYtHero != null) {
+                        UnifiedTopChartCard(
+                            rank = 2,
+                            sourceBadge = "YT",
+                            title = secondYtHero.title,
+                            artist = secondYtHero.artist,
+                            artworkUrl = secondYtHero.artworkUrl,
+                            accentColor = accentColor,
+                            onClick = { ytClientController.playTrack(secondYtHero) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // Mixed Unified Tracks List (Local + YT + Open with quiet origin pills)
+        if (showUnifiedMixed) {
+            val queryLower = activeQuery.trim().lowercase()
+            val matchingLocal = (if (queryLower.isNotBlank()) {
+                localTracks.filter {
+                    it.title.lowercase().contains(queryLower) || it.artist.lowercase().contains(queryLower)
+                }
+            } else {
+                localTracks
+            }).take(3)
+            val mixedYt = ytCatalogResult.tracks.drop(if (topYtHero != null) 1 else 0).take(8)
+            val mixedOpen = directTracks.drop(if (topOpenHero != null) 1 else 0).take(8)
+            val hasMixedRows = matchingLocal.isNotEmpty() || mixedYt.isNotEmpty() || mixedOpen.isNotEmpty()
+
+            if (hasMixedRows) {
+                item(key = "unified_tracks_section_header") {
+                    Text(
+                        text = "Tracks",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+
+                // Interleave Local, YT, and Open cleanly so everything lives in one system
+                val maxLen = maxOf(matchingLocal.size, mixedYt.size, mixedOpen.size)
+                for (i in 0 until maxLen) {
+                    val localItem = matchingLocal.getOrNull(i)
+                    if (localItem != null) {
+                        item(key = "unified_local_${localItem.id}") {
+                            UnifiedMixedTrackRow(
+                                title = localItem.title,
+                                artist = localItem.artist,
+                                artworkModel = localItem.artworkUri,
+                                sourceBadge = "Local",
+                                isActive = currentTrackId == localItem.id,
+                                accentColor = accentColor,
+                                onClick = { onPlayStreamTrack(localItem) }
+                            )
+                        }
+                    }
+                    val ytItem = mixedYt.getOrNull(i)
+                    if (ytItem != null) {
+                        item(key = "unified_yt_${ytItem.videoId}") {
+                            val activeVid = ytClientController.playbackState.currentTrack?.videoId
+                            UnifiedMixedTrackRow(
+                                title = ytItem.title,
+                                artist = ytItem.artist,
+                                artworkModel = ytItem.artworkUrl,
+                                sourceBadge = "YT",
+                                isActive = activeVid == ytItem.videoId,
+                                accentColor = accentColor,
+                                onClick = { ytClientController.playTrack(ytItem) }
+                            )
+                        }
+                    }
+                    val openItem = mixedOpen.getOrNull(i)
+                    if (openItem != null) {
+                        item(key = "unified_open_${openItem.provider}_${openItem.id}") {
+                            val openTrackModel = remember(openItem.provider, openItem.id) { openItem.toTrack() }
+                            UnifiedMixedTrackRow(
+                                title = openItem.title,
+                                artist = openItem.artist,
+                                artworkModel = openItem.artworkUrl,
+                                sourceBadge = "Open",
+                                isActive = currentTrackId == openTrackModel.id,
+                                accentColor = accentColor,
+                                onClick = { onPlayStreamTrack(openTrackModel) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1844,7 +1960,7 @@ fun OpenMusicScreen(
                     }
                 }
             }
-        } else if (selectedProvider != OpenCatalogProvider.ARCHIVE) {
+        } else if (selectedProvider != OpenCatalogProvider.ARCHIVE && !(selectedProvider == OpenCatalogProvider.SONGS && unifiedChip != "Open")) {
             val activeDownloads = downloadTasks.filter { it.status != OfflineDownloadStatus.COMPLETED }
             if (activeDownloads.isNotEmpty()) {
                 item(key = "open_active_downloads_banner") {
@@ -2762,6 +2878,174 @@ private fun PublicChartsShelf(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun UnifiedTopChartCard(
+    rank: Int,
+    sourceBadge: String,
+    title: String,
+    artist: String,
+    artworkUrl: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .tactilePress(pressedScale = 0.96f, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+        ) {
+            AsyncImage(
+                model = artworkUrl.ifBlank { null },
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Subtle rank + origin pills in top-left
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xC40A100D))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x9E0A100D))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = sourceBadge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White.copy(alpha = 0.92f)
+                    )
+                }
+            }
+            // Soft translucent play button in bottom-right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB818221D))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play $title",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = LiquidColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = artist.ifBlank { "Music Gallery" },
+            style = MaterialTheme.typography.bodySmall,
+            color = LiquidColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun UnifiedMixedTrackRow(
+    title: String,
+    artist: String,
+    artworkModel: Any?,
+    sourceBadge: String,
+    isActive: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isActive) accentColor.copy(alpha = 0.10f) else Color.Transparent)
+            .tactilePress(pressedScale = 0.985f, onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.07f)),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = artworkModel,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (isActive) accentColor else LiquidColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = artist.ifBlank { "Music Gallery" },
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = sourceBadge,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = LiquidColors.TextSecondary
+            )
         }
     }
 }
