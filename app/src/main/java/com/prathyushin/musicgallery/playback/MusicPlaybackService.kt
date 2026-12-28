@@ -818,18 +818,36 @@ class MusicPlaybackService : MediaLibraryService() {
                     val trackById = deviceTracks.associateBy { it.id } +
                         unifiedRestored?.tracks.orEmpty().associateBy { it.id }
 
+                    val savedTrackId = restored?.currentTrackId
                     val orderedTracks = when {
-                        unifiedRestored != null && unifiedRestored.tracks.isNotEmpty() -> unifiedRestored.tracks
-                        restored != null && restored.queueIds.isNotEmpty() -> {
-                            restored.queueIds.mapNotNull { trackById[it] }.ifEmpty { deviceTracks.take(50) }
+                        savedTrackId == null -> emptyList()
+                        unifiedRestored != null && unifiedRestored.tracks.any { it.id == savedTrackId } -> {
+                            unifiedRestored.tracks
                         }
-                        else -> deviceTracks.take(50)
+                        restored.queueIds.isNotEmpty() -> {
+                            restored.queueIds.mapNotNull { trackById[it] }
+                                .takeIf { list -> list.any { it.id == savedTrackId } }
+                                .orEmpty()
+                        }
+                        else -> emptyList()
+                    }
+                    if (orderedTracks.isEmpty() || savedTrackId == null) {
+                        return@submit MediaSession.MediaItemsWithStartPosition(
+                            emptyList(),
+                            androidx.media3.common.C.INDEX_UNSET,
+                            androidx.media3.common.C.TIME_UNSET
+                        )
                     }
 
-                    val startIndex = if (restored?.currentTrackId != null) {
-                        orderedTracks.indexOfFirst { it.id == restored.currentTrackId }.coerceAtLeast(0)
-                    } else 0
-                    val startPositionMs = restored?.positionMs?.coerceAtLeast(0L) ?: 0L
+                    val startIndex = orderedTracks.indexOfFirst { it.id == savedTrackId }
+                    if (startIndex < 0) {
+                        return@submit MediaSession.MediaItemsWithStartPosition(
+                            emptyList(),
+                            androidx.media3.common.C.INDEX_UNSET,
+                            androidx.media3.common.C.TIME_UNSET
+                        )
+                    }
+                    val startPositionMs = restored.positionMs.coerceAtLeast(0L)
 
                     val mediaItems = orderedTracks.mapIndexed { idx, track ->
                         val isCurrent = idx == startIndex

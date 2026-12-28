@@ -1215,40 +1215,46 @@ fun MusicGalleryApp(
         if (!sessionRestored && tracks.isNotEmpty()) {
             sessionRestored = true
             val saved = sessionStore.loadMusicSession()
-            val unifiedSaved = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
-                .restorePersistedQueue(activity.applicationContext)
-            if (unifiedSaved != null && unifiedSaved.tracks.isNotEmpty()) {
-                val onlineRestored = unifiedSaved.tracks
-                    .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
-                    .associateBy { it.id }
-                if (onlineRestored.isNotEmpty()) {
-                    streamTracksById = streamTracksById + onlineRestored
-                }
-                if (unifiedSaved.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE) {
+            val savedId = saved?.currentTrackId
+            // Only restore into the dock if the user actually played this exact track previously (never pick a random index-0 song)
+            if (saved != null && savedId != null && saved.positionMs > 0L) {
+                val unifiedSaved = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
+                    .restorePersistedQueue(activity.applicationContext)
+                val unifiedIdx = unifiedSaved?.tracks?.indexOfFirst { it.id == savedId } ?: -1
+                if (unifiedSaved != null &&
+                    unifiedIdx >= 0 &&
+                    unifiedSaved.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
+                ) {
+                    val onlineRestored = unifiedSaved.tracks
+                        .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                        .associateBy { it.id }
+                    if (onlineRestored.isNotEmpty()) {
+                        streamTracksById = streamTracksById + onlineRestored
+                    }
                     controller.restoreQueuePaused(
                         tracks = unifiedSaved.tracks,
-                        index = unifiedSaved.activeIndex.coerceIn(0, unifiedSaved.tracks.lastIndex),
-                        positionMs = saved?.positionMs ?: 0L,
-                        shuffleEnabled = saved?.shuffleEnabled ?: false,
-                        repeatMode = saved?.repeatMode ?: androidx.media3.common.Player.REPEAT_MODE_OFF
-                    )
-                }
-            } else if (saved != null) {
-                val restoredQueue = saved.queueIds.mapNotNull { tracksById[it] }
-                if (restoredQueue.isNotEmpty()) {
-                    val idx = restoredQueue.indexOfFirst { it.id == saved.currentTrackId }.coerceAtLeast(0)
-                    com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
-                        tracks = restoredQueue,
-                        activeIndex = idx,
-                        route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
-                    )
-                    controller.restoreQueuePaused(
-                        tracks = restoredQueue,
-                        index = idx,
+                        index = unifiedIdx,
                         positionMs = saved.positionMs,
                         shuffleEnabled = saved.shuffleEnabled,
                         repeatMode = saved.repeatMode
                     )
+                } else {
+                    val restoredQueue = saved.queueIds.mapNotNull { tracksById[it] }
+                    val exactIdx = restoredQueue.indexOfFirst { it.id == savedId }
+                    if (exactIdx >= 0) {
+                        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                            tracks = restoredQueue,
+                            activeIndex = exactIdx,
+                            route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
+                        )
+                        controller.restoreQueuePaused(
+                            tracks = restoredQueue,
+                            index = exactIdx,
+                            positionMs = saved.positionMs,
+                            shuffleEnabled = saved.shuffleEnabled,
+                            repeatMode = saved.repeatMode
+                        )
+                    }
                 }
             }
         }
@@ -1261,8 +1267,8 @@ fun MusicGalleryApp(
         }
     }
 
-    LaunchedEffect(currentTrack?.id, positionMs / 2000L, shuffleEnabled, repeatMode, queueTracks.size) {
-        if (queueTracks.isNotEmpty() && currentTrack != null) {
+    LaunchedEffect(currentTrack?.id, playing, positionMs / 2000L, shuffleEnabled, repeatMode, queueTracks.size) {
+        if (queueTracks.isNotEmpty() && currentTrack != null && (playing || positionMs > 0L)) {
             sessionStore.saveMusicSession(
                 queueIds = queueTracks.map { it.id },
                 currentTrackId = currentTrack.id,
