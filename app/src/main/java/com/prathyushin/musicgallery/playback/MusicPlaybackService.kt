@@ -814,13 +814,17 @@ class MusicPlaybackService : MediaLibraryService() {
                     ?: return Futures.immediateFailedFuture(IllegalStateException("Executor unavailable"))
                 return exec.submit<MediaSession.MediaItemsWithStartPosition> {
                     val restored = sessionStore.loadMusicSession()
+                    val unifiedRestored = UnifiedQueueRepository.restorePersistedQueue(applicationContext)
                     val deviceTracks = AndroidAutoLibraryBrowser.queryDeviceTracks(applicationContext)
-                    val trackById = deviceTracks.associateBy { it.id }
+                    val trackById = deviceTracks.associateBy { it.id } +
+                        unifiedRestored?.tracks.orEmpty().associateBy { it.id }
 
-                    val orderedTracks = if (restored != null && restored.queueIds.isNotEmpty()) {
-                        restored.queueIds.mapNotNull { trackById[it] }.ifEmpty { deviceTracks.take(50) }
-                    } else {
-                        deviceTracks.take(50)
+                    val orderedTracks = when {
+                        unifiedRestored != null && unifiedRestored.tracks.isNotEmpty() -> unifiedRestored.tracks
+                        restored != null && restored.queueIds.isNotEmpty() -> {
+                            restored.queueIds.mapNotNull { trackById[it] }.ifEmpty { deviceTracks.take(50) }
+                        }
+                        else -> deviceTracks.take(50)
                     }
 
                     val startIndex = if (restored?.currentTrackId != null) {

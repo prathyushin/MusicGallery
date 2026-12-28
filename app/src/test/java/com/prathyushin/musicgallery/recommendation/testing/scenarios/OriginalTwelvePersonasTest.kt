@@ -25,6 +25,49 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class OriginalTwelvePersonasTest {
 
+    private fun <T> withPersonaLab(
+        persona: com.prathyushin.musicgallery.recommendation.testing.personas.PersonaDefinition,
+        ctxOverride: Context? = null,
+        size: Int = 20,
+        verify: (
+            com.prathyushin.musicgallery.recommendation.ondevice.RecoDao,
+            com.prathyushin.musicgallery.recommendation.ondevice.RecommendationEngine,
+            List<Pair<com.prathyushin.musicgallery.recommendation.ondevice.Candidate, com.prathyushin.musicgallery.recommendation.ondevice.RecommendationExplanation>>
+        ) -> T
+    ): T = ListeningSimulator.withIsolatedLab { dao, engine ->
+        val catalog = CatalogGenerator.generate(
+            size = persona.catalogSize,
+            seed = persona.seed,
+            cachedRemoteCount = persona.connectivity.cachedRemoteCount,
+            unavailableCatalogs = persona.connectivity.unavailableCatalogs,
+            metadataPoor = persona.metadataPoor
+        )
+        val history = ListeningSimulator.generateHistory(persona, catalog)
+        ListeningSimulator.replayIntoDao(dao, persona, history)
+        val eligible = catalog.filter { it.isAvailable }.map { it.toCandidate() }
+        val ctx = ctxOverride ?: Context(
+            hour = persona.context.activeHours.first,
+            weather = persona.context.weather,
+            mood = persona.context.preferredMood,
+            lastTrackId = history.lastOrNull { !it.event.earlySkip }?.track?.id,
+            dayEpoch = 61L
+        )
+        val ranked = engine.rankWithExplanations(
+            cands = eligible,
+            ctx = ctx,
+            size = size,
+            onlineMix = persona.connectivity.onlineMix,
+            offlineOnly = persona.connectivity.offlineOnly
+        )
+        val ids = ranked.map { it.first.id }
+        assertEquals("No duplicate track IDs allowed", ids.size, ids.toSet().size)
+        assertTrue("All scores must be finite", ranked.all { it.second.totalScore.isFinite() })
+        if (eligible.isNotEmpty()) {
+            assertTrue("Queue must not be empty when eligible candidates exist", ranked.isNotEmpty())
+        }
+        verify(dao, engine, ranked)
+    }
+
     private fun runPersona(
         persona: com.prathyushin.musicgallery.recommendation.testing.personas.PersonaDefinition,
         ctxOverride: Context? = null,
@@ -66,14 +109,15 @@ class OriginalTwelvePersonasTest {
 
     @Test
     fun persona01_coldStartNewcomer_blendsLocalListenBrainzAndCcNearTarget() {
-        val (dao, _, ranked) = runPersona(PersonaRegistry.coldStartNewcomer, size = 20)
-        assertEquals(0, dao.totalEvents())
-        val cands = ranked.map { it.first }
-        val remoteCount = cands.count { it.source != Source.LOCAL }
-        assertTrue("Cold-start remote share should be >= 30% (got $remoteCount/20)", remoteCount >= 6)
-        assertTrue(cands.any { it.source == Source.LOCAL })
-        assertTrue(cands.any { it.source == Source.LISTENBRAINZ })
-        assertTrue(cands.any { it.source == Source.CC })
+        withPersonaLab(PersonaRegistry.coldStartNewcomer, size = 20) { dao, _, ranked ->
+            assertEquals(0, dao.totalEvents())
+            val cands = ranked.map { it.first }
+            val remoteCount = cands.count { it.source != Source.LOCAL }
+            assertTrue("Cold-start remote share should be >= 30% (got $remoteCount/20)", remoteCount >= 6)
+            assertTrue(cands.any { it.source == Source.LOCAL })
+            assertTrue(cands.any { it.source == Source.LISTENBRAINZ })
+            assertTrue(cands.any { it.source == Source.CC })
+        }
     }
 
     @Test
@@ -121,19 +165,20 @@ class OriginalTwelvePersonasTest {
 
     @Test
     fun persona06_skipper_skipPenaltiesInfluenceRankingWithoutEmptyingQueue() {
-        val (_, engine, ranked) = runPersona(PersonaRegistry.skipper, size = 15)
-        assertEquals(15, ranked.size)
-        val cands = ranked.map { it.first }
-        val skippedArtist = cands.first().artist
-        val session = SessionState(
-            skipStreak = 2,
-            skipped = listOf(cands.first(), cands.first())
-        )
-        val reranked = engine.rerankTail(cands, Context(hour = 18), session, keep = 0)
-        assertFalse(
-            "After two skips of $skippedArtist, it should drop out of the immediate next positions",
-            reranked.take(3).any { it.artist.equals(skippedArtist, ignoreCase = true) }
-        )
+        withPersonaLab(PersonaRegistry.skipper, size = 15) { _, engine, ranked ->
+            assertEquals(15, ranked.size)
+            val cands = ranked.map { it.first }
+            val skippedArtist = cands.first().artist
+            val session = SessionState(
+                skipStreak = 2,
+                skipped = listOf(cands.first(), cands.first())
+            )
+            val reranked = engine.rerankTail(cands, Context(hour = 18), session, keep = 0)
+            assertFalse(
+                "After two skips of $skippedArtist, it should drop out of the immediate next positions",
+                reranked.take(3).any { it.artist.equals(skippedArtist, ignoreCase = true) }
+            )
+        }
     }
 
     @Test
@@ -163,12 +208,13 @@ class OriginalTwelvePersonasTest {
 
     @Test
     fun persona10_importedPlaylistUser_seedTasteDoesNotBypassColdStart() {
-        val (dao, _, ranked) = runPersona(PersonaRegistry.importedPlaylistUser, size = 20)
-        assertEquals("seedTaste must not fabricate play_events rows", 0, dao.totalEvents())
-        val firstAlpha = ranked.first().second.alpha
-        assertEquals("Cold-start alpha must remain 0.0 after seedTaste-only", 0.0, firstAlpha, 0.001)
-        val remoteCount = ranked.count { it.first.source != Source.LOCAL }
-        assertTrue("Cold-start remote blend must stay active (got $remoteCount/20)", remoteCount >= 6)
+        withPersonaLab(PersonaRegistry.importedPlaylistUser, size = 20) { dao, _, ranked ->
+            assertEquals("seedTaste must not fabricate play_events rows", 0, dao.totalEvents())
+            val firstAlpha = ranked.first().second.alpha
+            assertEquals("Cold-start alpha must remain 0.0 after seedTaste-only", 0.0, firstAlpha, 0.001)
+            val remoteCount = ranked.count { it.first.source != Source.LOCAL }
+            assertTrue("Cold-start remote blend must stay active (got $remoteCount/20)", remoteCount >= 6)
+        }
     }
 
     @Test
@@ -183,19 +229,20 @@ class OriginalTwelvePersonasTest {
 
     @Test
     fun persona12_moodSwitcher_rerankTailPreservesCurrentTrackAndAdaptsToWorkout() {
-        val (_, engine, ranked) = runPersona(PersonaRegistry.moodSwitcher, size = 15)
-        val catalog = CatalogGenerator.generate(size = 200, seed = PersonaRegistry.moodSwitcher.seed)
-        val currentPlaying = ranked.first().first
-        val upcoming = listOf(currentPlaying) + catalog.map { it.toCandidate() }.filter { it.id != currentPlaying.id }.take(24)
+        withPersonaLab(PersonaRegistry.moodSwitcher, size = 15) { _, engine, ranked ->
+            val catalog = CatalogGenerator.generate(size = 200, seed = PersonaRegistry.moodSwitcher.seed)
+            val currentPlaying = ranked.first().first
+            val upcoming = listOf(currentPlaying) + catalog.map { it.toCandidate() }.filter { it.id != currentPlaying.id }.take(24)
 
-        val reranked = engine.rerankTail(
-            upcoming = upcoming,
-            ctx = Context(hour = 19, mood = Mood.WORKOUT, dayEpoch = 61L),
-            session = SessionState(recent = listOf(currentPlaying)),
-            keep = 1
-        )
-        assertEquals("Currently playing head track must stay intact", currentPlaying.id, reranked.first().id)
-        val tailEnergy = reranked.drop(1).take(6).map { it.energy }.average()
-        assertTrue("Reranked tail after switching to WORKOUT should shift to higher energy ($tailEnergy)", tailEnergy >= 0.55)
+            val reranked = engine.rerankTail(
+                upcoming = upcoming,
+                ctx = Context(hour = 19, mood = Mood.WORKOUT, dayEpoch = 61L),
+                session = SessionState(recent = listOf(currentPlaying)),
+                keep = 1
+            )
+            assertEquals("Currently playing head track must stay intact", currentPlaying.id, reranked.first().id)
+            val tailEnergy = reranked.drop(1).take(6).map { it.energy }.average()
+            assertTrue("Reranked tail after switching to WORKOUT should shift to higher energy ($tailEnergy)", tailEnergy >= 0.55)
+        }
     }
 }

@@ -369,6 +369,44 @@ class RecommendationEngine(
     fun shouldRerank(session: SessionState, modeChanged: Boolean): Boolean =
         modeChanged || session.skipStreak >= 2
 
+    /**
+     * Production track-level ranking bridge: maps MusicGallery [Track] items into [Candidate]s,
+     * scores and sequences them via [rank] using live [RecoDao] taste/co-occurrence/signal state,
+     * and returns the ordered [Track] list without dropping unmapped items.
+     */
+    fun rankTracksForQueue(
+        tracks: List<Track>,
+        ctx: Context,
+        session: SessionState = SessionState(),
+        size: Int = tracks.size,
+        onlineMix: Double = 0.65,
+        offlineOnly: Boolean = false,
+        languageDetector: (Track) -> String? = { null },
+        energyEstimator: (Track) -> Float = { 0.5f }
+    ): List<Track> {
+        if (tracks.isEmpty() || size <= 0) return emptyList()
+        val byKey = LinkedHashMap<String, Track>(tracks.size)
+        val candidates = ArrayList<Candidate>(tracks.size)
+        for (t in tracks) {
+            val key = t.resolvedStableKey()
+            if (byKey.putIfAbsent(key, t) == null) {
+                candidates += t.toRecoCandidate(
+                    language = languageDetector(t),
+                    energy = energyEstimator(t)
+                ).copy(id = key)
+            }
+        }
+        val ranked = rank(
+            cands = candidates,
+            ctx = ctx,
+            session = session,
+            size = size.coerceAtMost(candidates.size),
+            onlineMix = onlineMix,
+            offlineOnly = offlineOnly
+        )
+        return ranked.mapNotNull { byKey[it.id] }
+    }
+
     private fun selectWithQuota(
         base: Map<Candidate, Double>,
         session: SessionState,
@@ -384,12 +422,22 @@ class RecommendationEngine(
         } else {
             max(coldStartRemote, onlineMix.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
         }
-        val share = mapOf(
-            Source.LOCAL to (1.0 - remoteShare),
-            Source.LISTENBRAINZ to (remoteShare * 0.6),
-            Source.CC to (remoteShare * 0.4)
-        )
         val pools = base.keys.groupBy { it.source }.mapValues { it.value.toMutableList() }.toMutableMap()
+        val hasYt = pools[Source.YOUTUBE_CLIENT]?.isNotEmpty() == true
+        val share = if (hasYt) {
+            mapOf(
+                Source.LOCAL to (1.0 - remoteShare),
+                Source.LISTENBRAINZ to (remoteShare * 0.35),
+                Source.CC to (remoteShare * 0.30),
+                Source.YOUTUBE_CLIENT to (remoteShare * 0.35)
+            )
+        } else {
+            mapOf(
+                Source.LOCAL to (1.0 - remoteShare),
+                Source.LISTENBRAINZ to (remoteShare * 0.6),
+                Source.CC to (remoteShare * 0.4)
+            )
+        }
         val taken = Source.entries.associateWith { 0 }.toMutableMap()
         val takenByCatalog = HashMap<String, Int>()
         val targetRemoteSlots = max(1, ceil(size * remoteShare).toInt())

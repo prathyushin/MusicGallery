@@ -404,6 +404,12 @@ fun MusicGalleryApp(
     var streamTracksById by remember { mutableStateOf(sessionStore.loadSavedStreamTracks()) }
     var endlessOnlinePage by remember { mutableStateOf(0) }
     var isRefillingOnlineQueue by remember { mutableStateOf(false) }
+    var onlineRefillJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var lastMedia3CompletedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activity) {
+        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.attachContext(activity.applicationContext)
+    }
+    val unifiedQueueState by com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.collectAsState()
     val tracksById = remember(tracks, streamTracksById) { tracks.associateBy { it.id } + streamTracksById }
     LaunchedEffect(favorites, playlists, streamTracksById) {
         val referencedIds = favorites + playlists.flatMap { it.trackIds }
@@ -812,9 +818,18 @@ fun MusicGalleryApp(
                         durMs > 0L && playedMs >= (durMs * 0.80).toLong() -> libraryViewModel.recordRadioEvent(prevId, RadioEventType.COMPLETE, playedMs)
                     }
                     if (prevTrack != null) {
-                        when {
-                            playedMs in 1L..20_000L -> HybridEndlessQueueEngine.recordEarlySkip(prevTrack)
-                            durMs > 0L && playedMs >= (durMs * 0.75).toLong() -> HybridEndlessQueueEngine.recordCompletedTrack(prevTrack)
+                        val isEarlySkip = playedMs in 1L..20_000L
+                        val isCompleted = durMs > 0L && playedMs >= (durMs * 0.75).toLong()
+                        libraryViewModel.recordUnifiedListeningEvent(
+                            track = prevTrack,
+                            playedMs = playedMs,
+                            durationMs = durMs,
+                            isCompleted = isCompleted,
+                            isEarlySkip = isEarlySkip,
+                            prevTrackKey = lastMedia3CompletedKey
+                        )
+                        if (isCompleted) {
+                            lastMedia3CompletedKey = prevTrack.resolvedStableKey()
                         }
                         ScrobbleQueueEngine.enqueueIfQualified(prevTrack, playedMs)
                     }
@@ -989,8 +1004,27 @@ fun MusicGalleryApp(
         currentMediaId?.toLongOrNull()?.let { tracksById[it] }
             ?: media3QueueTracks.getOrNull(currentQueueIndex)
     }
-    val queueTracks = if (activeEngineIsYt) ytClientController.queueAsTracks else media3QueueTracks
+    val queueTracks = when {
+        activeEngineIsYt -> unifiedQueueState.tracks.takeIf {
+            unifiedQueueState.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER && it.isNotEmpty()
+        } ?: ytClientController.queueAsTracks
+        media3QueueTracks.isNotEmpty() -> media3QueueTracks
+        else -> unifiedQueueState.tracks
+    }
     val currentTrack = if (activeEngineIsYt) ytClientController.currentAsTrack else media3CurrentTrack
+    LaunchedEffect(currentTrack?.id, activeAudioEngine) {
+        currentTrack?.let { ct ->
+            val route = when (activeAudioEngine) {
+                1, 2 -> com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER
+                else -> com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
+            }
+            com.prathyushin.musicgallery.playback.UnifiedQueueRepository.syncActiveTrackFromEngine(
+                trackId = ct.id,
+                stableKey = ct.resolvedStableKey(),
+                route = route
+            )
+        }
+    }
 
     var pendingNotifAction by remember {
         mutableStateOf(
@@ -1112,7 +1146,9 @@ fun MusicGalleryApp(
 
         if (isHybridOnlineQueue && !HybridEndlessQueueEngine.isLiveRadioTrack(active)) {
             if (isRefillingOnlineQueue) return@LaunchedEffect
-            appScope.launch {
+            val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
+            onlineRefillJob?.cancel()
+            onlineRefillJob = appScope.launch {
             if (isRefillingOnlineQueue) return@launch
             isRefillingOnlineQueue = true
             try {
@@ -1129,7 +1165,8 @@ fun MusicGalleryApp(
                         favoriteIds = favorites,
                         config = algorithmConfig,
                         pageIndex = nextPage,
-                        batchSize = 12
+                        batchSize = 12,
+                        recommendationEngine = libraryViewModel.recommendationEngine
                     )
                     if (candidateBatch.isNotEmpty()) {
                         addedBatch = candidateBatch
@@ -1137,13 +1174,17 @@ fun MusicGalleryApp(
                     }
                 }
                 if (addedBatch.isNotEmpty()) {
-                    val onlineEntries = addedBatch
-                        .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
-                        .associateBy { it.id }
-                    if (onlineEntries.isNotEmpty()) {
-                        streamTracksById = streamTracksById + onlineEntries
+                    val committed = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
+                        .appendRecommended(addedBatch, expectedGeneration = expectedGen)
+                    if (committed.isNotEmpty()) {
+                        val onlineEntries = committed
+                            .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                            .associateBy { it.id }
+                        if (onlineEntries.isNotEmpty()) {
+                            streamTracksById = streamTracksById + onlineEntries
+                        }
+                        controller.addAllToQueue(committed)
                     }
-                    controller.addAllToQueue(addedBatch)
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -1170,10 +1211,33 @@ fun MusicGalleryApp(
         if (!sessionRestored && tracks.isNotEmpty()) {
             sessionRestored = true
             val saved = sessionStore.loadMusicSession()
-            if (saved != null) {
+            val unifiedSaved = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
+                .restorePersistedQueue(activity.applicationContext)
+            if (unifiedSaved != null && unifiedSaved.tracks.isNotEmpty()) {
+                val onlineRestored = unifiedSaved.tracks
+                    .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                    .associateBy { it.id }
+                if (onlineRestored.isNotEmpty()) {
+                    streamTracksById = streamTracksById + onlineRestored
+                }
+                if (unifiedSaved.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE) {
+                    controller.restoreQueuePaused(
+                        tracks = unifiedSaved.tracks,
+                        index = unifiedSaved.activeIndex.coerceIn(0, unifiedSaved.tracks.lastIndex),
+                        positionMs = saved?.positionMs ?: 0L,
+                        shuffleEnabled = saved?.shuffleEnabled ?: false,
+                        repeatMode = saved?.repeatMode ?: androidx.media3.common.Player.REPEAT_MODE_OFF
+                    )
+                }
+            } else if (saved != null) {
                 val restoredQueue = saved.queueIds.mapNotNull { tracksById[it] }
                 if (restoredQueue.isNotEmpty()) {
                     val idx = restoredQueue.indexOfFirst { it.id == saved.currentTrackId }.coerceAtLeast(0)
+                    com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                        tracks = restoredQueue,
+                        activeIndex = idx,
+                        route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
+                    )
                     controller.restoreQueuePaused(
                         tracks = restoredQueue,
                         index = idx,
@@ -1349,6 +1413,22 @@ fun MusicGalleryApp(
         sandboxWebViewRef?.post { sandboxWebViewRef?.loadUrl(watchUrl) }
     }
     fun sandboxStepQueue(delta: Int) {
+        val stepped = if (delta >= 0) {
+            com.prathyushin.musicgallery.playback.UnifiedQueueRepository.stepNext(wrapAround = true)
+        } else {
+            com.prathyushin.musicgallery.playback.UnifiedQueueRepository.stepPrevious(wrapAround = true)
+        }
+        val steppedVid = stepped?.track?.let { YtClientDomBridge.extractVideoId(it) }
+        if (stepped != null && steppedVid != null) {
+            sandboxLoadVideoId(
+                videoId = steppedVid,
+                title = stepped.track.title,
+                artist = stepped.track.artist,
+                artworkUrl = stepped.track.artworkUri,
+                durationMs = stepped.track.durationMs.coerceAtLeast(180_000L)
+            )
+            return
+        }
         val curVid = activeSandboxTrack?.let { YoutubeSandboxBridge.extractVideoIdFromUri(it.contentUri) }
         val pool = ytClientController.tracks
         if (pool.isEmpty()) return
@@ -1429,7 +1509,35 @@ fun MusicGalleryApp(
 
     fun openSandboxTrack(track: Track) {
         val vid = YoutubeSandboxBridge.extractVideoIdFromUri(track.contentUri) ?: return
-        streamTracksById = streamTracksById + (track.id to track)
+        val contextCandidates = ytClientController.queueAsTracks
+            .filter { it.id != track.id && it.resolvedStableKey() != track.resolvedStableKey() }
+        val rankedUpcoming = if (contextCandidates.isNotEmpty()) {
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            runCatching {
+                libraryViewModel.recommendationEngine.rankTracksForQueue(
+                    tracks = contextCandidates,
+                    ctx = com.prathyushin.musicgallery.recommendation.ondevice.Context(
+                        hour = hour,
+                        lastTrackId = track.resolvedStableKey(),
+                        dayEpoch = System.currentTimeMillis() / 86_400_000L
+                    ),
+                    size = contextCandidates.size.coerceAtMost(25),
+                    onlineMix = 1.0,
+                    languageDetector = HybridEndlessQueueEngine::detectLanguageFamily
+                )
+            }.getOrDefault(contextCandidates)
+        } else {
+            emptyList()
+        }
+        val sandboxQueue = listOf(track) + rankedUpcoming
+        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+            tracks = sandboxQueue,
+            activeIndex = 0,
+            route = com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER,
+            seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
+            upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+        )
+        streamTracksById = streamTracksById + sandboxQueue.associateBy { it.id }
         controller.pause()
         activeAudioEngine = 1
         val ytTrack = com.prathyushin.musicgallery.webshield.YtClientTrack(
@@ -1521,6 +1629,11 @@ fun MusicGalleryApp(
         if (upgradedCount > 0 && rawIndex in filtered.indices && preferredQueue[targetIndex].id != filtered[rawIndex].id) {
             Toast.makeText(context, "Playing instant local copy", Toast.LENGTH_SHORT).show()
         }
+        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+            tracks = preferredQueue,
+            activeIndex = targetIndex,
+            route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE
+        )
         controller.playQueue(preferredQueue, targetIndex)
     }
 
@@ -1541,7 +1654,8 @@ fun MusicGalleryApp(
                 topArtistNames = topArtists,
                 favoriteIds = favorites,
                 config = algorithmConfig,
-                maxUpcoming = 10
+                maxUpcoming = 10,
+                recommendationEngine = libraryViewModel.recommendationEngine
             )
         } else {
             listOf(streamTrack)
@@ -1555,9 +1669,10 @@ fun MusicGalleryApp(
         lastAutoQueuedSeedId = null
         playList(initialQueue, 0)
 
+        val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
         if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
-            appScope.launch {
-                if (isRefillingOnlineQueue) return@launch
+            onlineRefillJob?.cancel()
+            onlineRefillJob = appScope.launch {
                 isRefillingOnlineQueue = true
                 try {
                     val alreadyQueuedIds = initialQueue.map { it.id }.toSet()
@@ -1569,17 +1684,22 @@ fun MusicGalleryApp(
                         favoriteIds = favorites,
                         config = algorithmConfig,
                         pageIndex = startPage,
-                        batchSize = 10
+                        batchSize = 10,
+                        recommendationEngine = libraryViewModel.recommendationEngine
                     ).filter { it.id !in alreadyQueuedIds }
                     endlessOnlinePage = startPage + 1
                     if (batch.isNotEmpty()) {
-                        val onlineEntries = batch
-                            .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
-                            .associateBy { it.id }
-                        if (onlineEntries.isNotEmpty()) {
-                            streamTracksById = streamTracksById + onlineEntries
+                        val committed = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
+                            .appendRecommended(batch, expectedGeneration = expectedGen)
+                        if (committed.isNotEmpty()) {
+                            val onlineEntries = committed
+                                .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                                .associateBy { it.id }
+                            if (onlineEntries.isNotEmpty()) {
+                                streamTracksById = streamTracksById + onlineEntries
+                            }
+                            controller.addAllToQueue(committed)
                         }
-                        controller.addAllToQueue(batch)
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
@@ -2401,6 +2521,29 @@ fun MusicGalleryApp(
                                         onWebViewReady = { wv -> sandboxWebViewRef = wv },
                                         onCatalogDiscovered = { discovered ->
                                             ytClientController.syncFromSandbox(discovered, prioritizeFirst = false)
+                                            if (activeAudioEngine == 2 && discovered.isNotEmpty()) {
+                                                val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
+                                                val asTracks = discovered.map { it.toTrack() }
+                                                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                                                val ranked = runCatching {
+                                                    libraryViewModel.recommendationEngine.rankTracksForQueue(
+                                                        tracks = asTracks,
+                                                        ctx = com.prathyushin.musicgallery.recommendation.ondevice.Context(
+                                                            hour = hour,
+                                                            lastTrackId = activeSandboxTrack?.resolvedStableKey(),
+                                                            dayEpoch = System.currentTimeMillis() / 86_400_000L
+                                                        ),
+                                                        size = asTracks.size.coerceAtMost(20),
+                                                        onlineMix = 1.0,
+                                                        languageDetector = HybridEndlessQueueEngine::detectLanguageFamily
+                                                    )
+                                                }.getOrDefault(asTracks)
+                                                val added = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
+                                                    .appendRecommended(ranked, expectedGeneration = expectedGen)
+                                                if (added.isNotEmpty()) {
+                                                    streamTracksById = streamTracksById + added.associateBy { it.id }
+                                                }
+                                            }
                                         },
                                         onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, curSec, durSec ->
                                             val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
@@ -2459,8 +2602,16 @@ fun MusicGalleryApp(
                                                 if (emitted != null) {
                                                     streamTracksById[emitted.trackId]?.let { prev ->
                                                         libraryViewModel.recordListeningTime(prev, emitted.listenedMs)
+                                                        libraryViewModel.recordUnifiedListeningEvent(
+                                                            track = prev,
+                                                            playedMs = emitted.listenedMs,
+                                                            durationMs = prev.durationMs,
+                                                            isCompleted = emitted.countsAsPlay,
+                                                            isEarlySkip = !emitted.countsAsPlay && emitted.listenedMs in 3_000L..19_999L,
+                                                            prevTrackKey = lastYtCompletedKey
+                                                        )
                                                         if (emitted.countsAsPlay) {
-                                                            HybridEndlessQueueEngine.recordCompletedTrack(prev)
+                                                            lastYtCompletedKey = prev.resolvedStableKey()
                                                         }
                                                     }
                                                 } else if (isPlaying) {
@@ -2469,9 +2620,14 @@ fun MusicGalleryApp(
                                                         val periodicFlush = sandboxListeningTracker.flush(nowRt)
                                                         if (periodicFlush != null) {
                                                             libraryViewModel.recordListeningTime(sandboxTrack, periodicFlush.listenedMs)
-                                                            if (periodicFlush.countsAsPlay) {
-                                                                HybridEndlessQueueEngine.recordCompletedTrack(sandboxTrack)
-                                                            }
+                                                            libraryViewModel.recordUnifiedListeningEvent(
+                                                                track = sandboxTrack,
+                                                                playedMs = periodicFlush.listenedMs,
+                                                                durationMs = durMs,
+                                                                isCompleted = periodicFlush.countsAsPlay,
+                                                                isEarlySkip = false,
+                                                                prevTrackKey = lastYtCompletedKey
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -2507,14 +2663,15 @@ fun MusicGalleryApp(
                                 ) == 0f
                             }.getOrDefault(false)
                         }
-                        val sandboxActiveForPlayer = activeSandboxTrack != null && !playing && !activeEngineIsYt
+                        val sandboxActiveForPlayer = activeAudioEngine == 2 && activeSandboxTrack != null
                         val playerTrack = if (sandboxActiveForPlayer) activeSandboxTrack else currentTrack
                         val playerPlaying = if (sandboxActiveForPlayer) sandboxIsPlaying else playing
                         val playerPosMs = if (sandboxActiveForPlayer) sandboxPosMs else positionMs
                         val playerDurMs = if (sandboxActiveForPlayer) sandboxDurMs else durationMs
                         val playerQueue = if (sandboxActiveForPlayer) {
-                            val synced = ytClientController.queueAsTracks
-                            if (synced.isNotEmpty()) synced else listOfNotNull(activeSandboxTrack)
+                            unifiedQueueState.tracks.takeIf { it.isNotEmpty() }
+                                ?: ytClientController.queueAsTracks.takeIf { it.isNotEmpty() }
+                                ?: listOfNotNull(activeSandboxTrack)
                         } else {
                             queueTracks
                         }
@@ -2662,11 +2819,20 @@ fun MusicGalleryApp(
                                     similarTracks = similarTracks,
                                     onStartRadio = ::startRadioFrom,
                                     onQueueSimilarTrack = { sim ->
-                                        controller.addToQueue(sim)
+                                        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.addToQueue(sim)
+                                        if (activeAudioEngine == 0) {
+                                            controller.addToQueue(sim)
+                                        }
                                         libraryViewModel.recordRadioEvent(sim.id, RadioEventType.QUEUE_ADD, 0L)
                                     },
-                                    onMoveQueueItem = controller::moveQueueItem,
-                                    onRemoveQueueItem = controller::removeQueueItem,
+                                    onMoveQueueItem = { from, to ->
+                                        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.moveItem(from, to)
+                                        if (activeAudioEngine == 0) controller.moveQueueItem(from, to)
+                                    },
+                                    onRemoveQueueItem = { idx ->
+                                        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.removeItem(idx)
+                                        if (activeAudioEngine == 0) controller.removeQueueItem(idx)
+                                    },
                                     onChangeSpeedPitch = controller::setPlaybackSpeedAndPitch,
                                     onToggleAbLoop = controller::toggleAbLoopPoint,
                                     onClearAbLoop = controller::clearAbLoop,
@@ -2678,7 +2844,8 @@ fun MusicGalleryApp(
                                         Toast.makeText(context, "Saved '$plName' (${ids.size} tracks)", Toast.LENGTH_SHORT).show()
                                     },
                                     onClearUpcomingQueue = {
-                                        controller.clearUpcomingQueue()
+                                        com.prathyushin.musicgallery.playback.UnifiedQueueRepository.clearUpcoming()
+                                        if (activeAudioEngine == 0) controller.clearUpcomingQueue()
                                         Toast.makeText(context, "Cleared upcoming queue", Toast.LENGTH_SHORT).show()
                                     },
                                     onOpenArtist = { artistName ->

@@ -7,6 +7,9 @@ import com.prathyushin.musicgallery.data.InputSanitizer
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.recommendation.ondevice.Context as RecoContext
+import com.prathyushin.musicgallery.recommendation.ondevice.RecommendationEngine
+import com.prathyushin.musicgallery.recommendation.ondevice.SessionState as RecoSessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -665,7 +668,8 @@ object HybridEndlessQueueEngine {
         favoriteIds: Set<Long> = emptySet(),
         skippedArtists: Set<String> = emptySet(),
         config: AlgorithmConfig = AlgorithmConfig(),
-        batchSize: Int = 10
+        batchSize: Int = 10,
+        recommendationEngine: RecommendationEngine? = null
     ): List<Track> {
         val topArtistSet = topArtistNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
         val skippedSet = skippedArtists.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
@@ -803,6 +807,40 @@ object HybridEndlessQueueEngine {
             result += next
         }
 
+        if (recommendationEngine != null && result.size > 1) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val dayEpoch = System.currentTimeMillis() / 86_400_000L
+            val recoCtx = RecoContext(
+                hour = hour,
+                lastTrackId = seed.resolvedStableKey(),
+                dayEpoch = dayEpoch
+            )
+            val hasOnline = result.any { isOnlineTrack(it) }
+            val recoRanked = runCatching {
+                recommendationEngine.rankTracksForQueue(
+                    tracks = result,
+                    ctx = recoCtx,
+                    session = RecoSessionState(),
+                    size = batchSize.coerceAtMost(result.size),
+                    onlineMix = if (hasOnline) 0.70 else 0.0,
+                    offlineOnly = !hasOnline,
+                    languageDetector = ::detectLanguageFamily,
+                    energyEstimator = { t ->
+                        when (classifyTrackVibe(t).cluster) {
+                            MoodCluster.HIGH_ENERGY_HYPE -> 0.88f
+                            MoodCluster.UPBEAT_GROOVE -> 0.72f
+                            MoodCluster.CHILL_MELODIC -> 0.45f
+                            MoodCluster.SAD_EMOTIONAL -> 0.28f
+                            MoodCluster.AMBIENT_SLEEP -> 0.16f
+                        }
+                    }
+                )
+            }.getOrNull()
+            if (!recoRanked.isNullOrEmpty()) {
+                return recoRanked
+            }
+        }
+
         return result
     }
 
@@ -822,7 +860,8 @@ object HybridEndlessQueueEngine {
         topArtistNames: List<String> = emptyList(),
         favoriteIds: Set<Long> = emptySet(),
         config: AlgorithmConfig = AlgorithmConfig(),
-        maxUpcoming: Int = 10
+        maxUpcoming: Int = 10,
+        recommendationEngine: RecommendationEngine? = null
     ): List<Track> {
         if (isLiveRadioTrack(seed)) return listOf(seed)
         val cleanSiblings = siblingTracks
@@ -836,7 +875,8 @@ object HybridEndlessQueueEngine {
             topArtistNames = topArtistNames,
             favoriteIds = favoriteIds,
             config = config,
-            batchSize = maxUpcoming
+            batchSize = maxUpcoming,
+            recommendationEngine = recommendationEngine
         )
         val upcoming = if (blended.isNotEmpty()) {
             blended
@@ -857,7 +897,8 @@ object HybridEndlessQueueEngine {
         skippedArtists: Set<String> = emptySet(),
         config: AlgorithmConfig = AlgorithmConfig(),
         pageIndex: Int = 0,
-        batchSize: Int = 10
+        batchSize: Int = 10,
+        recommendationEngine: RecommendationEngine? = null
     ): List<Track> = withContext(Dispatchers.IO) {
         if (isLiveRadioTrack(seed)) return@withContext emptyList()
 
@@ -960,7 +1001,8 @@ object HybridEndlessQueueEngine {
             favoriteIds = favoriteIds,
             skippedArtists = skippedArtists,
             config = config,
-            batchSize = batchSize
+            batchSize = batchSize,
+            recommendationEngine = recommendationEngine
         )
 
         if (blended.isNotEmpty()) {

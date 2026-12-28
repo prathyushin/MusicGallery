@@ -51,6 +51,12 @@ import java.io.File
 class RealLibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MusicGalleryDatabase(application.applicationContext)
     private val smartQueueDb = SmartQueueDatabase.getInstance(application.applicationContext)
+    val recoDao: com.prathyushin.musicgallery.recommendation.ondevice.RecoDao by lazy {
+        com.prathyushin.musicgallery.recommendation.ondevice.RecoDao(db.writableDatabase).also { it.ensureSchema() }
+    }
+    val recommendationEngine: com.prathyushin.musicgallery.recommendation.ondevice.RecommendationEngine by lazy {
+        com.prathyushin.musicgallery.recommendation.ondevice.RecommendationEngine(recoDao)
+    }
     private val indicSearchDb = IndicSearchDatabase(application.applicationContext)
     private val trackResolverStore = TrackResolverStore(application.applicationContext)
     private val sessionPenalties = mutableMapOf<Long, Float>()
@@ -350,6 +356,35 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
      * and `HybridEndlessQueueEngine`) using qualified listening signals from the Brave-Shielded
      * YT Client sandbox so Daylist, Moods, Radio, and Taste Vectors learn from YT Client plays.
      */
+    fun recordUnifiedListeningEvent(
+        track: Track,
+        playedMs: Long,
+        durationMs: Long,
+        isCompleted: Boolean,
+        isEarlySkip: Boolean,
+        prevTrackKey: String? = null,
+        isReplay: Boolean = false,
+        sessionId: String? = null
+    ) {
+        if (playedMs < 3_000L && !isEarlySkip) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.prathyushin.musicgallery.recommendation.ondevice.ListeningEventCollector.record(
+                    track = track,
+                    playedMs = playedMs,
+                    durationMs = durationMs,
+                    isCompleted = isCompleted,
+                    isEarlySkip = isEarlySkip,
+                    recoDao = recoDao,
+                    smartQueueDb = smartQueueDb,
+                    prevTrackKey = prevTrackKey,
+                    isReplay = isReplay,
+                    sessionId = sessionId
+                )
+            }
+        }
+    }
+
     fun recordYtClientAlgorithmSignal(
         track: Track,
         playedMs: Long,
@@ -360,79 +395,34 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         isReplay: Boolean = false,
         sessionId: String? = null
     ) {
-        if (playedMs < 3_000L) return
-        if (!sessionId.isNullOrBlank() &&
-            !com.prathyushin.musicgallery.playback.UnifiedPlaybackCoordinator.tryFinalizeSessionOnce(sessionId)
-        ) {
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val knownDurationMs = when {
-                    durationMs > 0L -> durationMs
-                    track.durationMs > 0L -> track.durationMs
-                    else -> 0L
-                }
-                // Never fabricate a completion ratio when duration is unknown
-                val completion = when {
-                    knownDurationMs > 0L -> (playedMs.toFloat() / knownDurationMs.toFloat()).coerceIn(0f, 1f)
-                    isCompleted -> 1f
-                    else -> 0f
-                }
-                val rowId = smartQueueDb.upsertTrackIdentity(
-                    contentKey = track.resolvedStableKey(),
-                    mediaStoreId = track.id,
-                    durationMs = knownDurationMs,
-                    artist = track.artist,
-                    album = track.album
-                )
-                val eventType = when {
-                    isReplay -> RadioEventType.REPEAT
-                    isEarlySkip -> RadioEventType.EARLY_SKIP
-                    isCompleted || (knownDurationMs > 0L && completion >= 0.75f) || playedMs >= 60_000L -> RadioEventType.COMPLETE
-                    playedMs >= com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_PLAY_COUNT_MS -> RadioEventType.PARTIAL
-                    else -> null
-                }
-                if (eventType != null) {
-                    smartQueueDb.recordPlaybackEvent(rowId, eventType, playedMs)
-                }
-
-                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-                val slot = when (hour) {
-                    in 5..11 -> "morning"
-                    in 12..16 -> "afternoon"
-                    in 17..21 -> "evening"
-                    else -> "night"
-                }
-                val features = com.prathyushin.musicgallery.webshield.YtClientDomBridge
-                    .computeAlgorithmFeatures(track, hour)
-                val replayBonus = if (isReplay) 0.25 else 0.0
-                val completionCredit = if (knownDurationMs > 0L || isCompleted) (0.6 * completion) else (if (playedMs >= 60_000L) 0.45 else 0.15)
-                val reward = completionCredit + replayBonus - (if (isEarlySkip) 0.8 else 0.0)
-                val recoDao = com.prathyushin.musicgallery.recommendation.ondevice.RecoDao(db.writableDatabase)
-                recoDao.ensureSchema()
-                recoDao.record(
-                    e = com.prathyushin.musicgallery.recommendation.ondevice.PlayEvent(
-                        trackId = track.resolvedStableKey(),
-                        ts = System.currentTimeMillis(),
-                        completion = completion,
-                        earlySkip = isEarlySkip,
-                        replay = isReplay,
-                        slot = slot,
-                        features = features,
-                        prevTrackId = prevTrackKey,
-                        isRemote = true,
-                        listenedMs = playedMs
-                    ),
-                    reward = reward
-                )
-            }
-        }
+        recordUnifiedListeningEvent(
+            track = track,
+            playedMs = playedMs,
+            durationMs = durationMs,
+            isCompleted = isCompleted,
+            isEarlySkip = isEarlySkip,
+            prevTrackKey = prevTrackKey,
+            isReplay = isReplay,
+            sessionId = sessionId
+        )
     }
 
     fun recordRadioEvent(mediaStoreTrackId: Long, eventType: RadioEventType, msPlayed: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            val indexed = smartQueueDb.getTrackByMediaStoreId(mediaStoreTrackId) ?: return@launch
+            val indexed = smartQueueDb.getTrackByMediaStoreId(mediaStoreTrackId) ?: run {
+                val fallbackTrack = _tracks.value.firstOrNull { it.id == mediaStoreTrackId }
+                    ?: com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value.tracks
+                        .firstOrNull { it.id == mediaStoreTrackId }
+                    ?: return@launch
+                val rowId = smartQueueDb.upsertTrackIdentity(
+                    contentKey = fallbackTrack.resolvedStableKey(),
+                    mediaStoreId = fallbackTrack.id,
+                    durationMs = fallbackTrack.durationMs,
+                    artist = fallbackTrack.artist,
+                    album = fallbackTrack.album
+                )
+                smartQueueDb.getAllTracks().firstOrNull { it.id == rowId } ?: return@launch
+            }
             smartQueueDb.recordPlaybackEvent(indexed.id, eventType, msPlayed)
             if (eventType == RadioEventType.EARLY_SKIP) {
                 val allIndexed = smartQueueDb.getAllTracks()
