@@ -158,19 +158,6 @@ fun LibraryScreen(
                     color = LiquidColors.TextSecondary
                 )
             }
-            if (selectedTab == LibraryTab.PLAYLISTS) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.16f))
-                        .border(0.75.dp, accentColor.copy(alpha = 0.42f), CircleShape)
-                        .clickable { showCreateDialog = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, "Create playlist", tint = accentColor, modifier = Modifier.size(20.dp))
-                }
-            }
         }
 
         Spacer(Modifier.height(14.dp))
