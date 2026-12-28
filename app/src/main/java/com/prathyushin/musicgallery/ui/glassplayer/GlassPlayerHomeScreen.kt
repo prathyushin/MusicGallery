@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.model.AlbumGroup
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.radio.FestivalEvent
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
@@ -81,6 +82,8 @@ fun GlassPlayerHomeScreen(
     headline: String = "Home",
     greeting: String = "",
     weatherSubtext: String = "",
+    activeFestival: FestivalEvent? = null,
+    festivalTracks: List<Track> = emptyList(),
     onPlayTracks: (List<Track>, Int) -> Unit,
     onShuffleAll: () -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
@@ -195,6 +198,83 @@ fun GlassPlayerHomeScreen(
                             color = primaryText
                         )
                     }
+                }
+            }
+        }
+
+        // 1b. Festival Spotlight Mix (appears automatically on Indian & International festival days)
+        if (activeFestival != null && festivalTracks.isNotEmpty()) {
+            item(key = "festival_spotlight_${activeFestival.id}") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = GlassPlayerTokens.PageGutter)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(GlassPlayerTokens.surfaceVariantColor())
+                        .border(0.75.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+                        .clickable { onPlayTracks(festivalTracks, 0) }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeFestival.title.uppercase(),
+                                style = typeTokens.navLabel.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = accentColor
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = activeFestival.mixTitle,
+                                style = typeTokens.displayHero.copy(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = activeFestival.mixSubtitle,
+                                style = typeTokens.artistSubtitle.copy(fontSize = 12.sp),
+                                color = secondaryText,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .tactilePress(pressedScale = 0.92f) { onPlayTracks(festivalTracks, 0) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play ${activeFestival.mixTitle}",
+                                tint = com.prathyushin.musicgallery.ui.LiquidColors.contentOnAccent(accentColor),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = festivalTracks.take(3).joinToString(" · ") { it.title },
+                        style = typeTokens.artistSubtitle.copy(fontSize = 11.5.sp),
+                        color = primaryText.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

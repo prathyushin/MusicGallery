@@ -84,6 +84,7 @@ import com.prathyushin.musicgallery.ui.components.SectionHeader
 import com.prathyushin.musicgallery.ui.components.PlaylistCoverArt
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackRow
+import com.prathyushin.musicgallery.radio.FestivalCalendarEngine
 import com.prathyushin.musicgallery.ui.components.rememberHomeGreetingState
 import com.prathyushin.musicgallery.ui.components.rememberCurrentHourOfDay
 
@@ -147,12 +148,32 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val currentHour = rememberCurrentHourOfDay()
+    val activeFestival = remember(currentHour) {
+        FestivalCalendarEngine.resolveActiveFestival()
+    }
     val homeGreeting = rememberHomeGreetingState(
         hourOfDay = currentHour,
         weatherCode = liveWeatherCode,
         userName = userName,
-        activeSeason = activeSeason
+        activeSeason = activeSeason,
+        activeFestival = activeFestival
     )
+    var festivalOnlineTracks by remember(activeFestival?.id) { mutableStateOf<List<Track>>(emptyList()) }
+    LaunchedEffect(activeFestival?.id) {
+        val festival = activeFestival ?: return@LaunchedEffect
+        val primaryQuery = festival.discoveryQueries.firstOrNull() ?: return@LaunchedEffect
+        val fetched = FreeMusicMegaAggregator.fetchUnifiedPage(
+            query = primaryQuery,
+            pageIndex = 1,
+            limitPerSource = 8
+        ).getOrNull().orEmpty().map { it.toTrack() }
+        festivalOnlineTracks = fetched
+    }
+    val festivalTracks = remember(activeFestival?.id, tracks, festivalOnlineTracks) {
+        val festival = activeFestival ?: return@remember emptyList()
+        val localMatches = FestivalCalendarEngine.matchLocalFestivalTracks(tracks, festival, limit = 8)
+        (localMatches + festivalOnlineTracks).distinctBy { it.title.lowercase() to it.artist.lowercase() }.take(16)
+    }
     val onAccentColor = LiquidColors.contentOnAccent(accentColor)
     val labelAccent = LiquidColors.readableAccent(accentColor)
     var selectedFilter by rememberSaveable { mutableStateOf(HomeFilterChip.ALL) }
@@ -200,6 +221,8 @@ fun HomeScreen(
             headline = homeGreeting.headline,
             greeting = homeGreeting.firstOpenSubtext.orEmpty(),
             weatherSubtext = "",
+            activeFestival = activeFestival,
+            festivalTracks = festivalTracks,
             onPlayTracks = onPlayTracks,
             onShuffleAll = { if (tracks.isNotEmpty()) onPlayTracks(tracks.shuffled(), 0) },
             onOpenAlbum = onOpenAlbum,

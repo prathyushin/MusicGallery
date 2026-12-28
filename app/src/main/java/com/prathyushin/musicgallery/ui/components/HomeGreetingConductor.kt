@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.prathyushin.musicgallery.radio.FestivalCalendarEngine
+import com.prathyushin.musicgallery.radio.FestivalEvent
 import java.util.Calendar
 import java.util.Locale
 
@@ -116,18 +118,24 @@ object HomeGreetingConductor {
         weatherCode: Int?,
         userName: String,
         activeSeason: ActiveSeason,
-        isFirstOpenToday: Boolean
+        isFirstOpenToday: Boolean,
+        activeFestival: FestivalEvent? = null
     ): HomeGreetingState {
-        val headline = resolvePoeticVibeHeadline(
+        val headline = activeFestival?.poeticHeadline ?: resolvePoeticVibeHeadline(
             hourOfDay = hourOfDay,
             weatherCode = weatherCode
         )
         val subtext = if (isFirstOpenToday) {
-            resolveFirstOpenSubtext(
-                hourOfDay = hourOfDay,
-                userName = userName,
-                activeSeason = activeSeason
-            )
+            if (activeFestival != null) {
+                val cleanName = userName.trim()
+                if (cleanName.isNotEmpty()) "${activeFestival.greeting}, $cleanName" else activeFestival.greeting
+            } else {
+                resolveFirstOpenSubtext(
+                    hourOfDay = hourOfDay,
+                    userName = userName,
+                    activeSeason = activeSeason
+                )
+            }
         } else {
             null
         }
@@ -175,20 +183,25 @@ fun rememberHomeGreetingState(
     hourOfDay: Int,
     weatherCode: Int?,
     userName: String,
-    activeSeason: ActiveSeason
+    activeSeason: ActiveSeason,
+    activeFestival: FestivalEvent? = null
 ): HomeGreetingState {
     val context = LocalContext.current
     val todayKey = remember(hourOfDay) { HomeGreetingConductor.formatLocalDayKey() }
+    val resolvedFestival = remember(todayKey, activeFestival) {
+        activeFestival ?: FestivalCalendarEngine.resolveActiveFestival()
+    }
     val isFirstOpenToday = remember(context, todayKey) {
         HomeGreetingConductor.checkAndMarkFirstOpenToday(context, todayKey)
     }
-    return remember(hourOfDay, weatherCode, userName, activeSeason, isFirstOpenToday) {
+    return remember(hourOfDay, weatherCode, userName, activeSeason, isFirstOpenToday, resolvedFestival) {
         HomeGreetingConductor.resolveState(
             hourOfDay = hourOfDay,
             weatherCode = weatherCode,
             userName = userName,
             activeSeason = activeSeason,
-            isFirstOpenToday = isFirstOpenToday
+            isFirstOpenToday = isFirstOpenToday,
+            activeFestival = resolvedFestival
         )
     }
 }
