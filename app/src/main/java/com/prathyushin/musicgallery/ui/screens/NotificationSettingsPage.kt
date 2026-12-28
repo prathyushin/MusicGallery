@@ -79,6 +79,8 @@ internal fun NotificationSettingsPage(
         hasPermission = granted
         if (granted && prefs.smartSuggestionsEnabled) {
             ListeningNotificationScheduler.scheduleNext(context)
+        } else if (!granted) {
+            ListeningNotificationScheduler.cancel(context)
         }
     }
 
@@ -121,25 +123,39 @@ internal fun NotificationSettingsPage(
                     label = "Enable smart suggestions",
                     checked = prefs.smartSuggestionsEnabled,
                     onCheckedChange = { enabled ->
-                        store.setSmartRemindersEnabled(enabled)
-                        val updated = prefs.copy(smartSuggestionsEnabled = enabled)
+                        val updated = prefs.copy(
+                            smartSuggestionsEnabled = enabled,
+                            pausedUntilMs = if (enabled) 0L else prefs.pausedUntilMs
+                        )
                         persistPrefs(updated)
                         if (enabled) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                 !MusicGalleryNotificationCenter.hasNotificationPermission(context)
                             ) {
                                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                ListeningNotificationScheduler.scheduleNext(context)
                             }
-                            ListeningNotificationScheduler.scheduleNext(context)
                         } else {
                             ListeningNotificationScheduler.cancel(context)
+                            MusicGalleryNotificationCenter.cancelActiveSmartSuggestions(context)
                         }
                     }
+                )
+                Text(
+                    text = if (prefs.smartSuggestionsEnabled) {
+                        if (isPaused) "Paused for 7 days · No background alarms scheduled"
+                        else "On · Up to ${prefs.weeklyProactiveBudget}/week during active hours"
+                    } else {
+                        "Off · No background suggestion alarms scheduled"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (prefs.smartSuggestionsEnabled) accentColor else LiquidColors.TextSecondary
                 )
                 if (prefs.smartSuggestionsEnabled && !hasPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Android notification permission is currently off. Tap System Notification Settings below if you want to allow them.",
+                        text = "Android notification permission is currently off. Tap Open Android notification channels below if you want to allow them.",
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor
                     )
@@ -147,7 +163,8 @@ internal fun NotificationSettingsPage(
             }
         }
 
-        // Section 2: Categories & Frequency (active when opted in)
+        // Section 2 & 3: Categories, Frequency & Quiet Hours (only shown when master toggle is ON)
+        if (prefs.smartSuggestionsEnabled) {
         item {
             SettingsGroupCard("Suggestion Categories & Frequency", accentColor) {
                 ToggleRow(
@@ -263,6 +280,8 @@ internal fun NotificationSettingsPage(
                     )
                 }
             }
+        }
+
         }
 
         // Section 4: Operational Notices & Android Channel Settings

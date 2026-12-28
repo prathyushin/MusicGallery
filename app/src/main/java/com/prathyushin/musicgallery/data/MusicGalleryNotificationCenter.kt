@@ -101,8 +101,22 @@ object MusicGalleryNotificationCenter {
             .putInt(KEY_QUIET_END, prefsValue.quietEndHour.coerceIn(0, 23))
             .apply()
         val store = SessionStore(context.applicationContext)
+        store.setSmartRemindersEnabled(prefsValue.smartSuggestionsEnabled)
+        if (!prefsValue.smartSuggestionsEnabled) {
+            store.saveDailyReminderHour(null)
+        }
         store.setSmartSuggestionsWeeklyBudget(prefsValue.weeklyProactiveBudget)
         store.setSmartSuggestionsPausedUntilMs(prefsValue.pausedUntilMs)
+    }
+
+    fun cancelActiveSmartSuggestions(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching {
+            manager.activeNotifications
+                .filter { it.notification.channelId == CHANNEL_SMART_SUGGESTIONS_ID }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 
     fun ensureAllChannels(context: Context) {
