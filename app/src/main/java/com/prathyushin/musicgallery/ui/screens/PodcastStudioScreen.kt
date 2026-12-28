@@ -108,6 +108,8 @@ import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
+import com.prathyushin.musicgallery.webshield.YtClientDomBridge
+import com.prathyushin.musicgallery.webshield.YtClientTrack
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -169,6 +171,9 @@ fun PodcastStudioScreen(
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onChangeSpeed: (Float) -> Unit,
+    showYtPodcasts: Boolean = false,
+    ytClientController: YtClientController? = null,
+    onPlayYtPodcast: ((YtClientTrack) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -220,6 +225,59 @@ fun PodcastStudioScreen(
     var openingShowFeedUrl by remember { mutableStateOf<String?>(null) }
     var directoryError by remember { mutableStateOf<String?>(null) }
 
+    // YT Client Streaming Podcasts state (unlimited multi-pass discovery, autocomplete & pagination)
+    var ytPodcastEpisodes by remember { mutableStateOf<List<YtClientTrack>>(emptyList()) }
+    var ytPodcastLoading by remember { mutableStateOf(false) }
+    var ytPodcastLoadingMore by remember { mutableStateOf(false) }
+    var ytPodcastContinuation by remember { mutableStateOf<String?>(null) }
+    var ytPodcastPageIndex by remember { mutableStateOf(1) }
+    var ytPodcastSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeYtPodcast by remember { mutableStateOf<YtClientTrack?>(null) }
+
+    fun loadMoreYtPodcasts() {
+        if (!showYtPodcasts || ytPodcastLoadingMore || ytPodcastLoading) return
+        ytPodcastLoadingMore = true
+        val nextPage = ytPodcastPageIndex + 1
+        val tok = ytPodcastContinuation
+        val qSnap = searchQuery.trim()
+        val catSnap = selectedCategory.label
+        scope.launch {
+            val page = YtClientDomBridge.fetchPodcastPage(
+                query = qSnap,
+                categoryLabel = catSnap,
+                continuationToken = tok,
+                pageIndex = nextPage
+            )
+            if (qSnap == searchQuery.trim() && catSnap == selectedCategory.label) {
+                val merged = LinkedHashMap<String, YtClientTrack>()
+                ytPodcastEpisodes.forEach { merged[it.videoId] = it }
+                page.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
+                ytPodcastEpisodes = merged.values.take(250)
+                ytPodcastContinuation = page.continuationToken
+                ytPodcastPageIndex = nextPage
+                if (page.tracks.isNotEmpty()) {
+                    ytClientController?.mergeTracks(page.tracks, prioritizeIncoming = false)
+                }
+            }
+            ytPodcastLoadingMore = false
+        }
+    }
+
+    fun playYtPodcastItem(ytEp: YtClientTrack) {
+        activeYtPodcast = ytEp
+        activeEpisode = PodcastEpisode(
+            id = "ytpod_${ytEp.videoId}",
+            showId = "ytpod_show_${ytEp.artist.lowercase().hashCode()}",
+            title = ytEp.title,
+            audioUrl = "ytclient://${ytEp.videoId}",
+            durationMs = ytEp.durationSec * 1000L,
+            description = "Streaming via YouTube Podcasts",
+            artworkUrl = ytEp.artworkUrl
+        ) to ytEp.artist
+        ytClientController?.mergeTracks(ytPodcastEpisodes, prioritizeIncoming = false)
+        onPlayYtPodcast?.invoke(ytEp)
+    }
+
     LaunchedEffect(feedUrls) {
         if (feedUrls.isEmpty()) {
             feeds = emptyList()
@@ -246,6 +304,38 @@ fun PodcastStudioScreen(
             directoryShows = PodcastDirectoryService.browseCategory(selectedCategory, limit = 20)
         }
         directoryLoading = false
+    }
+
+    LaunchedEffect(showYtPodcasts, selectedCategory, searchQuery) {
+        if (!showYtPodcasts) return@LaunchedEffect
+        val q = searchQuery.trim()
+        if (q.isNotEmpty()) delay(300L)
+        ytPodcastLoading = true
+        ytPodcastLoadingMore = false
+        ytPodcastPageIndex = 1
+        ytPodcastContinuation = null
+        val page = YtClientDomBridge.fetchPodcastPage(
+            query = q,
+            categoryLabel = selectedCategory.label,
+            continuationToken = null,
+            pageIndex = 1
+        )
+        ytPodcastEpisodes = page.tracks
+        ytPodcastContinuation = page.continuationToken
+        if (page.tracks.isNotEmpty()) {
+            ytClientController?.mergeTracks(page.tracks, prioritizeIncoming = false)
+        }
+        ytPodcastLoading = false
+    }
+
+    LaunchedEffect(showYtPodcasts, searchQuery) {
+        val q = searchQuery.trim()
+        if (!showYtPodcasts || q.length < 2) {
+            ytPodcastSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        ytPodcastSuggestions = YtClientDomBridge.fetchSearchSuggestions("$q podcast")
     }
 
     LaunchedEffect(activeEpisode?.first?.id, positionMs) {
@@ -313,26 +403,59 @@ fun PodcastStudioScreen(
 
         if (showPodcastPlayer && activeEpisode != null) {
             val (episode, showTitle) = activeEpisode!!
+            val isYtEp = episode.id.startsWith("ytpod_")
+            val ytState = ytClientController?.playbackState
+            val epPlaying = if (isYtEp) {
+                ytState?.isPlaying == true
+            } else {
+                playing && currentMediaId == "podcast:${episode.id}"
+            }
+            val epPositionMs = if (isYtEp) {
+                ((ytState?.currentSec ?: 0.0) * 1000.0).toLong()
+            } else if (currentMediaId == "podcast:${episode.id}") {
+                positionMs
+            } else {
+                sessionStore.getEpisodeProgress(episode.id)
+            }
+            val epDurationMs = if (isYtEp) {
+                ((ytState?.durationSec ?: 0.0) * 1000.0).toLong().coerceAtLeast(episode.durationMs)
+            } else if (durationMs > 0L && currentMediaId == "podcast:${episode.id}") {
+                durationMs
+            } else {
+                episode.durationMs
+            }
             PodcastEditorialPlayer(
                 episode = episode,
                 showTitle = showTitle,
-                playing = playing && currentMediaId == "podcast:${episode.id}",
-                positionMs = if (currentMediaId == "podcast:${episode.id}") positionMs else sessionStore.getEpisodeProgress(episode.id),
-                durationMs = if (durationMs > 0L && currentMediaId == "podcast:${episode.id}") durationMs else episode.durationMs,
+                playing = epPlaying,
+                positionMs = epPositionMs,
+                durationMs = epDurationMs,
                 playbackSpeed = playbackSpeed,
-                isDownloaded = episode.id in downloadedIds,
-                isDownloading = episode.id in downloadingIds,
-                onToggleDownload = { toggleDownload(episode, showTitle) },
+                isDownloaded = !isYtEp && episode.id in downloadedIds,
+                isDownloading = !isYtEp && episode.id in downloadingIds,
+                onToggleDownload = {
+                    if (!isYtEp) toggleDownload(episode, showTitle)
+                },
                 onClose = { showPodcastPlayer = false },
                 onPlayPause = {
-                    if (currentMediaId == "podcast:${episode.id}") {
+                    if (isYtEp) {
+                        ytClientController?.togglePlayPause()
+                    } else if (currentMediaId == "podcast:${episode.id}") {
                         onPlayPause()
                     } else {
                         onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, sessionStore.getEpisodeProgress(episode.id))
                     }
                 },
-                onSeekTo = onSeekTo,
-                onSeekBy = onSeekBy,
+                onSeekTo = { targetMs ->
+                    if (isYtEp) ytClientController?.seekTo(targetMs) else onSeekTo(targetMs)
+                },
+                onSeekBy = { deltaMs ->
+                    if (isYtEp) {
+                        ytClientController?.seekTo((epPositionMs + deltaMs).coerceAtLeast(0L))
+                    } else {
+                        onSeekBy(deltaMs)
+                    }
+                },
                 onChangeSpeed = onChangeSpeed
             )
         } else if (selectedFeed != null) {
@@ -428,6 +551,37 @@ fun PodcastStudioScreen(
                                 }
                             }
                         )
+                    }
+                }
+
+                if (showYtPodcasts && ytPodcastSuggestions.isNotEmpty() && searchQuery.trim().length >= 2) {
+                    item(key = "yt_podcast_suggestions_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(ytPodcastSuggestions, key = { "podsugg_$it" }) { suggestion ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .border(0.7.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            searchQuery = suggestion
+                                            ytPodcastSuggestions = emptyList()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Search, null, tint = accent, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = suggestion,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LiquidColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -585,6 +739,159 @@ fun PodcastStudioScreen(
                                                         onPlayEpisode(repository.resolvePlayableEpisode(context, episode), showTitle, savedPos)
                                                         showPodcastPlayer = true
                                                     }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3b. Streaming Podcasts (YouTube Client — Unlimited Search & Infinite Pagination)
+                        if (showYtPodcasts && onPlayYtPodcast != null) {
+                            item(key = "yt_podcasts_header") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (searchQuery.isNotBlank()) {
+                                                "Streaming Podcasts (${ytPodcastEpisodes.size})"
+                                            } else {
+                                                "YouTube Podcasts · ${selectedCategory.label}"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = "Tap any episode to stream instantly in Music Gallery",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiquidColors.TextSecondary
+                                        )
+                                    }
+                                    if (ytPodcastLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = accent
+                                        )
+                                    }
+                                }
+                            }
+                            if (ytPodcastEpisodes.isNotEmpty()) {
+                                items(ytPodcastEpisodes, key = { "yt_pod_${it.videoId}" }) { ytEp ->
+                                    val isCurrentYt = ytClientController?.playbackState?.currentTrack?.videoId == ytEp.videoId
+                                    val isPlayingYt = isCurrentYt && ytClientController?.playbackState?.isPlaying == true
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(if (isCurrentYt) accent.copy(alpha = 0.16f) else glassCardColor())
+                                            .border(
+                                                width = if (isCurrentYt) 1.dp else 0.7.dp,
+                                                color = if (isCurrentYt) accent.copy(alpha = 0.6f) else glassBorderColor(),
+                                                shape = RoundedCornerShape(20.dp)
+                                            )
+                                            .clickable {
+                                                playYtPodcastItem(ytEp)
+                                                showPodcastPlayer = true
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            PodcastArtwork(ytEp.artworkUrl, 56.dp, 14.dp)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = ytEp.title,
+                                                    color = LiquidColors.TextPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(Modifier.height(3.dp))
+                                                Text(
+                                                    text = buildString {
+                                                        append(ytEp.artist)
+                                                        if (ytEp.durationText.isNotBlank()) {
+                                                            append(" · ")
+                                                            append(ytEp.durationText)
+                                                        }
+                                                    },
+                                                    color = if (isCurrentYt) accent else LiquidColors.TextSecondary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isCurrentYt) accent else accent.copy(alpha = 0.18f))
+                                                    .clickable {
+                                                        if (isCurrentYt) {
+                                                            ytClientController?.togglePlayPause()
+                                                        } else {
+                                                            playYtPodcastItem(ytEp)
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPlayingYt) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Play episode",
+                                                    tint = if (isCurrentYt) onAccent else accent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                item(key = "yt_podcast_load_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (ytPodcastLoadingMore) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = accent
+                                                )
+                                                Text(
+                                                    text = "Loading more episodes…",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = LiquidColors.TextSecondary
+                                                )
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .background(accent.copy(alpha = 0.18f))
+                                                    .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                                    .clickable { loadMoreYtPodcasts() }
+                                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Add, null, tint = accent, modifier = Modifier.size(16.dp))
+                                                Text(
+                                                    text = "Load More Podcast Episodes (${ytPodcastEpisodes.size} loaded)",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = accent
                                                 )
                                             }
                                         }
@@ -835,6 +1142,12 @@ fun PodcastStudioScreen(
             ) {
                 if (activeEpisode != null) {
                     val (ep, showTitle) = activeEpisode!!
+                    val isYtMini = ep.id.startsWith("ytpod_")
+                    val miniPlaying = if (isYtMini) {
+                        ytClientController?.playbackState?.isPlaying == true
+                    } else {
+                        playing
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -869,11 +1182,13 @@ fun PodcastStudioScreen(
                                     .size(36.dp)
                                     .clip(CircleShape)
                                     .background(accent)
-                                    .clickable(onClick = onPlayPause),
+                                    .clickable {
+                                        if (isYtMini) ytClientController?.togglePlayPause() else onPlayPause()
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    imageVector = if (miniPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = "Play or pause",
                                     tint = onAccent,
                                     modifier = Modifier.size(20.dp)

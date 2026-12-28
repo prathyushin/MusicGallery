@@ -1831,7 +1831,14 @@ fun MusicGalleryApp(
                         onPlayPause = { if (playing) controller.pause() else controller.resume() },
                         onSeekTo = controller::seekTo,
                         onSeekBy = controller::seekBy,
-                        onChangeSpeed = controller::setPlaybackSpeed
+                        onChangeSpeed = controller::setPlaybackSpeed,
+                        showYtPodcasts = youtubeExplorerEnabled,
+                        ytClientController = ytClientController,
+                        onPlayYtPodcast = { ytEp ->
+                            controller.pause()
+                            activeAudioEngine = 1
+                            ytClientController.playTrack(ytEp)
+                        }
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {

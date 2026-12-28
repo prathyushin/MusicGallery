@@ -827,6 +827,98 @@ object YtClientDomBridge {
     }
 
     /**
+     * Unlimited multi-pass YouTube Podcast discovery & search with continuation pagination.
+     * Supports category browsing (Trending, Malayalam, India, Tech, Comedy, Stories, etc.)
+     * and arbitrary free-text podcast/host/topic searches with endless Load More pages.
+     */
+    suspend fun fetchPodcastPage(
+        query: String,
+        categoryLabel: String,
+        continuationToken: String? = null,
+        pageIndex: Int = 1
+    ): YtCatalogPage = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        val effectiveQuery = if (clean.isNotEmpty()) {
+            if (clean.contains("podcast", ignoreCase = true) || clean.contains("episode", ignoreCase = true)) {
+                clean
+            } else {
+                "$clean podcast"
+            }
+        } else {
+            when (categoryLabel.trim().lowercase()) {
+                "trending", "" -> "top trending full podcast episode"
+                "malayalam" -> "Malayalam full podcast interview episode"
+                "india" -> "Indian full podcast episode"
+                "music" -> "music artist producer podcast interview"
+                "tech" -> "technology AI full podcast episode"
+                "comedy" -> "comedy full podcast episode"
+                "science" -> "science full podcast episode"
+                "news" -> "world news daily podcast episode"
+                "business" -> "business startup full podcast episode"
+                "stories" -> "storytelling thriller full podcast episode"
+                else -> "${categoryLabel.trim()} full podcast episode"
+            }
+        }
+
+        // Continuation page (Load More / Infinite Scroll)
+        if (!continuationToken.isNullOrBlank()) {
+            val contPage = postInnertubeSearch(
+                query = effectiveQuery,
+                params = null,
+                continuationToken = continuationToken
+            )
+            if (contPage.tracks.isNotEmpty()) {
+                return@withContext contPage
+            }
+        }
+
+        // Smart facet expansion for page 2+ when continuation token is exhausted
+        if (pageIndex > 1) {
+            val suffixes = listOf(
+                "full episode",
+                "interview",
+                "conversation",
+                "latest episode",
+                "discussion",
+                "show"
+            )
+            val suffix = suffixes[(pageIndex - 2) % suffixes.size]
+            val expandedQuery = "$effectiveQuery $suffix"
+            val (musicRes, webRes) = coroutineScope {
+                val mJob = async { postInnertubeSearch(query = expandedQuery, params = null) }
+                val wJob = async { fetchYoutubeWebSearchFallback(expandedQuery) }
+                mJob.await() to wJob.await()
+            }
+            val merged = LinkedHashMap<String, YtClientTrack>()
+            musicRes.tracks.filter { it.durationSec == 0 || it.durationSec >= 120 }
+                .forEach { merged[it.videoId] = it }
+            webRes.filter { it.durationSec == 0 || it.durationSec >= 120 }
+                .forEach { merged.putIfAbsent(it.videoId, it) }
+            return@withContext YtCatalogPage(
+                tracks = merged.values.take(60),
+                continuationToken = musicRes.continuationToken
+            )
+        }
+
+        // Initial page: run Broad YouTube Music + YouTube Web Search in parallel for maximum podcast availability
+        val (musicPage, webHits) = coroutineScope {
+            val mJob = async { postInnertubeSearch(query = effectiveQuery, params = null) }
+            val wJob = async { fetchYoutubeWebSearchFallback(effectiveQuery) }
+            mJob.await() to wJob.await()
+        }
+        val merged = LinkedHashMap<String, YtClientTrack>()
+        musicPage.tracks.filter { it.durationSec == 0 || it.durationSec >= 120 }
+            .forEach { merged[it.videoId] = it }
+        webHits.filter { it.durationSec == 0 || it.durationSec >= 120 }
+            .forEach { merged.putIfAbsent(it.videoId, it) }
+
+        YtCatalogPage(
+            tracks = merged.values.take(80),
+            continuationToken = musicPage.continuationToken
+        )
+    }
+
+    /**
      * Fetches live autocomplete search suggestions for instant song/artist discovery.
      */
     suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
