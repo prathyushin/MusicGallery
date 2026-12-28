@@ -3,7 +3,9 @@ package com.prathyushin.musicgallery.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +97,11 @@ import com.prathyushin.musicgallery.data.ChartResolutionOutcome
 import com.prathyushin.musicgallery.data.OpenMusicItem
 import com.prathyushin.musicgallery.data.PublicChartEntry
 import com.prathyushin.musicgallery.data.PublicChartRegion
+import com.prathyushin.musicgallery.data.DynamicExploreEngine
+import com.prathyushin.musicgallery.data.EnrichedChartEntry
 import com.prathyushin.musicgallery.data.PublicMusicChartsClient
+import com.prathyushin.musicgallery.recommendation.ondevice.RecoDao
+import com.prathyushin.musicgallery.recommendation.ondevice.RecommendationEngine
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Shield
@@ -172,6 +178,7 @@ private fun formatCatalogDuration(durationMs: Long): String {
     return "%d:%02d".format(mins, secs)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OpenMusicScreen(
     accentColor: Color,
@@ -184,6 +191,8 @@ fun OpenMusicScreen(
     favoriteIds: Set<Long> = emptySet(),
     onToggleFavorite: ((Track) -> Unit)? = null,
     localTracks: List<Track> = emptyList(),
+    recoDao: RecoDao? = null,
+    recommendationEngine: RecommendationEngine? = null,
     externalYtClientController: YtClientController? = null,
     showYtClientCatalog: Boolean = true,
     onOpenYtSandboxTrack: ((Track) -> Unit)? = null,
@@ -238,15 +247,56 @@ fun OpenMusicScreen(
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
-    var chartRegion by remember { mutableStateOf(PublicChartRegion.FULL_SONGS) }
+    var regionalProfile by remember(context) { mutableStateOf(DynamicExploreEngine.detectOnDeviceProfile(context)) }
+    var pinnedFilters by remember(context) { mutableStateOf(DynamicExploreEngine.getPinnedFilters(context)) }
+    var chartRegion by remember { mutableStateOf(DynamicExploreEngine.defaultChartRegion(regionalProfile.countryCode)) }
+    var userPickedChartRegion by remember { mutableStateOf(false) }
+    var forYourVibeEnabled by remember { mutableStateOf(true) }
     var chartEntries by remember { mutableStateOf<List<PublicChartEntry>>(emptyList()) }
+    var chartVelocityBadges by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chartsLoading by remember { mutableStateOf(false) }
     var resolvingChartRank by remember { mutableStateOf<Int?>(null) }
+
+    val orderedFilters = remember(regionalProfile, localTracks.size, recoDao, pinnedFilters) {
+        DynamicExploreEngine.orderQuickFilters(
+            profile = regionalProfile,
+            localTracks = localTracks,
+            recoDao = recoDao,
+            pinned = pinnedFilters
+        )
+    }
+    val searchPlaceholder = remember(orderedFilters) {
+        DynamicExploreEngine.buildSearchPlaceholder(orderedFilters)
+    }
+    val orderedChartRegions = remember(regionalProfile.countryCode) {
+        DynamicExploreEngine.orderChartRegions(regionalProfile.countryCode)
+    }
+    val enrichedChartEntries = remember(chartEntries, chartVelocityBadges, recommendationEngine, forYourVibeEnabled) {
+        DynamicExploreEngine.enrichAndPredictChart(
+            entries = chartEntries,
+            recommendationEngine = recommendationEngine,
+            velocityBadges = chartVelocityBadges,
+            prioritizePersonalFit = forYourVibeEnabled
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        val resolved = DynamicExploreEngine.resolveCoarseRegionHintIfNeeded(context)
+        if (resolved != regionalProfile) {
+            regionalProfile = resolved
+            if (!userPickedChartRegion) {
+                chartRegion = DynamicExploreEngine.defaultChartRegion(resolved.countryCode)
+            }
+        }
+    }
 
     LaunchedEffect(chartRegion) {
         chartsLoading = true
         val res = PublicMusicChartsClient.fetchTopCharts(chartRegion, limit = 25)
-        res.onSuccess { list -> chartEntries = list }
+        res.onSuccess { list ->
+            chartEntries = list
+            chartVelocityBadges = DynamicExploreEngine.computeVelocityBadges(context, chartRegion, list)
+        }
         chartsLoading = false
     }
 
@@ -1167,7 +1217,7 @@ fun OpenMusicScreen(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        "Search Malayalam, Hindi, English, Hip Hop, Jazz, artists…",
+                        searchPlaceholder,
                         color = LiquidColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1254,13 +1304,14 @@ fun OpenMusicScreen(
             }
         }
 
-        // Language & Genre Quick-Filter Chips (Malayalam, Hindi, Tamil, Telugu, English, Hip Hop, Jazz, etc.)
+        // Dynamic Language & Genre Quick-Filter Chips (ordered by region + local library + RecoDao taste; long-press to pin)
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(OpenMusicQuickFilter.entries) { filter ->
+                items(orderedFilters, key = { it.name }) { filter ->
                     val selected = filter == selectedQuickFilter && activeQuery.isBlank()
+                    val isPinned = filter in pinnedFilters
                     val chipBg by animateColorAsState(
-                        targetValue = if (selected) accentColor else Color(0x22FFFFFF),
+                        targetValue = if (selected) accentColor else if (isPinned) accentColor.copy(alpha = 0.22f) else Color(0x22FFFFFF),
                         animationSpec = MotionCraft.Springs.snappy(),
                         label = "filterChipBg"
                     )
@@ -1268,15 +1319,25 @@ fun OpenMusicScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
                             .background(chipBg)
-                            .tactilePress(pressedScale = 0.94f) {
-                                activeQuery = ""
-                                searchInput = ""
-                                selectedQuickFilter = filter
-                            }
+                            .combinedClickable(
+                                onClick = {
+                                    activeQuery = ""
+                                    searchInput = ""
+                                    selectedQuickFilter = filter
+                                },
+                                onLongClick = {
+                                    if (filter != OpenMusicQuickFilter.TRENDING) {
+                                        val updated = DynamicExploreEngine.togglePinnedFilter(context, filter)
+                                        pinnedFilters = updated
+                                        val verb = if (filter in updated) "Pinned" else "Unpinned"
+                                        Toast.makeText(context, "$verb ${filter.label}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = filter.label,
+                            text = if (isPinned) "★ ${filter.label}" else filter.label,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (selected) LiquidColors.Background else LiquidColors.TextPrimary
                         )
@@ -1347,19 +1408,36 @@ fun OpenMusicScreen(
             item(key = "public_top_charts_shelf") {
                 PublicChartsShelf(
                     selectedRegion = chartRegion,
-                    entries = chartEntries,
+                    orderedRegions = orderedChartRegions,
+                    enrichedEntries = enrichedChartEntries,
+                    forYourVibeEnabled = forYourVibeEnabled,
+                    onToggleForYourVibe = { forYourVibeEnabled = !forYourVibeEnabled },
                     loading = chartsLoading,
                     resolvingRank = resolvingChartRank,
                     accentColor = accentColor,
-                    onSelectRegion = { chartRegion = it },
+                    onSelectRegion = {
+                        userPickedChartRegion = true
+                        chartRegion = it
+                    },
                     onTapEntry = { entry ->
                         if (resolvingChartRank != null) return@PublicChartsShelf
                         resolvingChartRank = entry.rank
                         scope.launch {
                             try {
+                                val chartFullTracks = enrichedChartEntries.mapNotNull { it.entry.fullTrack }
                                 when (val outcome = PublicMusicChartsClient.resolveToFullTrack(context, entry, localTracks)) {
                                     is ChartResolutionOutcome.ResolvedFullTrack -> {
-                                        onPlayStreamTrack(outcome.track)
+                                        if (onPlayStreamQueue != null && chartFullTracks.size >= 2) {
+                                            val queue = buildList {
+                                                add(outcome.track)
+                                                chartFullTracks.forEach { t ->
+                                                    if (t.id != outcome.track.id) add(t)
+                                                }
+                                            }
+                                            onPlayStreamQueue(queue, 0)
+                                        } else {
+                                            onPlayStreamTrack(outcome.track)
+                                        }
                                     }
                                     is ChartResolutionOutcome.ResolvedPreviewTrack -> {
                                         onPlayStreamTrack(outcome.track)
@@ -2430,7 +2508,10 @@ fun OpenMusicScreen(
 @Composable
 private fun PublicChartsShelf(
     selectedRegion: PublicChartRegion,
-    entries: List<PublicChartEntry>,
+    orderedRegions: List<PublicChartRegion>,
+    enrichedEntries: List<EnrichedChartEntry>,
+    forYourVibeEnabled: Boolean,
+    onToggleForYourVibe: () -> Unit,
     loading: Boolean,
     resolvingRank: Int?,
     accentColor: Color,
@@ -2455,24 +2536,51 @@ private fun PublicChartsShelf(
                     color = LiquidColors.TextPrimary
                 )
                 Text(
-                    text = "Popular songs right now · tap any song to play",
+                    text = if (forYourVibeEnabled) {
+                        "Picked for your taste right now · tap to play"
+                    } else {
+                        "Popular songs right now · tap any song to play"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = LiquidColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (loading && entries.isNotEmpty()) {
-                CircularProgressIndicator(
-                    color = accentColor,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val vibeBg by animateColorAsState(
+                    targetValue = if (forYourVibeEnabled) accentColor.copy(alpha = 0.24f) else Color(0x1EFFFFFF),
+                    animationSpec = MotionCraft.Springs.snappy(),
+                    label = "vibeToggleBg"
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(vibeBg)
+                        .tactilePress(pressedScale = 0.94f) { onToggleForYourVibe() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (forYourVibeEnabled) "✦ For Your Vibe" else "Chart Order",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (forYourVibeEnabled) accentColor else LiquidColors.TextSecondary
+                    )
+                }
+                if (loading && enrichedEntries.isNotEmpty()) {
+                    CircularProgressIndicator(
+                        color = accentColor,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(PublicChartRegion.entries) { region ->
+            items(orderedRegions, key = { it.name }) { region ->
                 val selected = region == selectedRegion
                 val chipBg by animateColorAsState(
                     targetValue = if (selected) accentColor else Color(0x1EFFFFFF),
@@ -2495,7 +2603,7 @@ private fun PublicChartsShelf(
             }
         }
 
-        if (loading && entries.isEmpty()) {
+        if (loading && enrichedEntries.isEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2514,13 +2622,14 @@ private fun PublicChartsShelf(
                     color = LiquidColors.TextSecondary
                 )
             }
-        } else if (entries.isNotEmpty()) {
+        } else if (enrichedEntries.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(entries, key = { "${selectedRegion.name}_${it.rank}_${it.title}" }) { entry ->
+                items(enrichedEntries, key = { "${selectedRegion.name}_${it.entry.rank}_${it.entry.title}" }) { item ->
+                    val entry = item.entry
                     val isResolving = resolvingRank == entry.rank
                     CalmSurfaceCard(
                         modifier = Modifier
-                            .width(146.dp)
+                            .width(152.dp)
                             .tactilePress(pressedScale = 0.96f) { onTapEntry(entry) },
                         shape = RoundedCornerShape(18.dp)
                     ) {
@@ -2572,6 +2681,29 @@ private fun PublicChartsShelf(
                                     )
                                 }
 
+                                if (!item.velocityLabel.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (item.velocityLabel.startsWith("▲")) Color(0xCC16A34A)
+                                                else Color(0xCC2563EB)
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = item.velocityLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -2613,6 +2745,18 @@ private fun PublicChartsShelf(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (!item.vibeMatchLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = "✦ ${item.vibeMatchLabel}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = if (item.isHighVibeMatch) accentColor else LiquidColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

@@ -18,8 +18,8 @@ enum class PublicChartRegion(
     val countryCode: String
 ) {
     FULL_SONGS("Full Songs", "open"),
-    INDIA("India", "in"),
-    GLOBAL("Global", "global"),
+    INDIA("India Today", "in"),
+    GLOBAL("Global Vibe", "global"),
     USA("USA", "us"),
     UK("UK", "gb")
 }

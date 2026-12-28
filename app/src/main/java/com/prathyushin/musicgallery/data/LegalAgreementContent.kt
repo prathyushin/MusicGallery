@@ -65,7 +65,9 @@ object LegalAgreementContent {
                 "Open-Meteo API (Live Weather Themes)" to
                     "When dynamic atmospheric themes are enabled, coarse location metrics are transmitted to Open-Meteo without registration, user tracking, or persistent identification logging.",
                 "GitHub Releases Endpoint (Update Checks)" to
-                    "Queries public GitHub REST API endpoints to compare release version numbers and notify users of available software updates."
+                    "Queries public GitHub REST API endpoints to compare release version numbers and notify users of available software updates.",
+                "Coarse Region Hint (Dynamic Explore Ordering)" to
+                    "When online Explore is opened, an optional lightweight lookup retrieves only your coarse country and state/region code (cached locally for 7 days) to order Explore languages and charts; IP addresses and GPS coordinates are never stored or logged, and local listening taste automatically takes over."
             )
         ),
         LegalSection(

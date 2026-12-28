@@ -2351,6 +2351,8 @@ fun MusicGalleryApp(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
                                         localTracks = tracks,
+                                        recoDao = libraryViewModel.recoDao,
+                                        recommendationEngine = libraryViewModel.recommendationEngine,
                                         externalYtClientController = ytClientController,
                                         showYtClientCatalog = youtubeExplorerEnabled,
                                         onOpenYtSandboxTrack = { openSandboxTrack(it) },
