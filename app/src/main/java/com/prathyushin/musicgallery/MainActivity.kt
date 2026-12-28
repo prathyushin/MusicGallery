@@ -1957,6 +1957,8 @@ fun MusicGalleryApp(
                                     currentTrackId = currentTrack?.id,
                                     favorites = favorites,
                                     accentColor = activePalette.accent,
+                                    uiDesignStyle = customization.uiDesignStyle,
+                                    showNeroBarcodeFooter = customization.showNeroBarcodeFooter,
                                     isPinned = detail.title in pinnedMixTitles,
                                     onTogglePin = { pinnedMixTitles = sessionStore.togglePinnedMixTitle(detail.title) },
                                     isExcludedFromTaste = detail.title in excludedTasteTitles,

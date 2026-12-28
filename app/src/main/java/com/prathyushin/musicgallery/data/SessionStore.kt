@@ -80,6 +80,7 @@ class SessionStore(context: Context) {
             .putBoolean(KEY_SEASONAL_ENABLED, c.seasonalEffectsEnabled)
             .putString(KEY_EXPERIENCE_MODE, c.experienceMode.name)
             .putString(KEY_UI_DESIGN_STYLE, c.uiDesignStyle.name)
+            .putBoolean(KEY_SHOW_NERO_BARCODE_FOOTER, c.showNeroBarcodeFooter)
             .putString(KEY_GLASS_SHADER_PRESET, c.glassShaderPreset.name)
             .putFloat(KEY_GLASS_INTENSITY, c.glassIntensity.coerceIn(0.25f, 1.0f))
             .putString(KEY_TYPO_FAMILY, c.typographyConfig.primaryFamily.name)
@@ -140,6 +141,7 @@ class SessionStore(context: Context) {
             uiDesignStyle = runCatching {
                 UiDesignStyle.valueOf(prefs.getString(KEY_UI_DESIGN_STYLE, UiDesignStyle.LIQUID_GLASS.name)!!)
             }.getOrDefault(UiDesignStyle.LIQUID_GLASS),
+            showNeroBarcodeFooter = prefs.getBoolean(KEY_SHOW_NERO_BARCODE_FOOTER, true),
             glassShaderPreset = runCatching {
                 GlassShaderPreset.valueOf(prefs.getString(KEY_GLASS_SHADER_PRESET, GlassShaderPreset.AURORA_SILK.name)!!)
             }.getOrDefault(GlassShaderPreset.AURORA_SILK),
@@ -735,6 +737,7 @@ class SessionStore(context: Context) {
         private const val KEY_CUSTOM_UI_PROFILES = "design_lab_custom_profiles_json"
         private const val KEY_ACTIVE_UI_PROFILE_ID = "design_lab_active_profile_id"
         private const val KEY_UI_DESIGN_STYLE = "cust_ui_design_style"
+        private const val KEY_SHOW_NERO_BARCODE_FOOTER = "cust_show_nero_barcode_footer"
         private const val KEY_CORNER_STYLE = "cust_corner"
         private const val KEY_COVER_STYLE = "cust_cover"
         private const val KEY_SCRUBBER_STYLE = "cust_scrubber"

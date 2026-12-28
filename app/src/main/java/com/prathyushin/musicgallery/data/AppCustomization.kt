@@ -138,6 +138,7 @@ data class AppCustomization(
     val typographyConfig: TypographyConfig = TypographyConfig(),
     val bottomNavConfig: BottomNavConfig = BottomNavConfig(),
     val elasticOverscrollEnabled: Boolean = true,
+    val showNeroBarcodeFooter: Boolean = true,
     val homeSectionOrder: List<HomeSection> = HomeSection.entries
 ) {
     fun normalizedHomeSectionOrder(): List<HomeSection> {

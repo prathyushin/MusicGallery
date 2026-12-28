@@ -864,6 +864,22 @@ private fun AppearanceSettingsPage(
                         )
                     }
                 }
+                if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
+                    Spacer(Modifier.height(6.dp))
+                    ToggleRow(
+                        label = "Barcode Metadata Footer",
+                        checked = customization.showNeroBarcodeFooter,
+                        onCheckedChange = { enabled ->
+                            onUpdateCustomization(customization.copy(showNeroBarcodeFooter = enabled))
+                        }
+                    )
+                    Text(
+                        text = "Show release year, runtime, quality badge & barcode below tracklists",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
             }
         }
 

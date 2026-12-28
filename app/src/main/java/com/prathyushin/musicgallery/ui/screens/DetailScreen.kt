@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerCollectionDetailScreen
@@ -76,8 +77,37 @@ fun CollectionDetailScreen(
     onInspectTrack: (Track) -> Unit = {},
     onChangeTrackArtwork: (Track) -> Unit = {},
     onScrollCollapseChange: (Boolean) -> Unit = {},
+    uiDesignStyle: UiDesignStyle = UiDesignStyle.LIQUID_GLASS,
+    showNeroBarcodeFooter: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    if (uiDesignStyle == UiDesignStyle.MUSIC_UI) {
+        MusicUiCollectionDetailScreen(
+            detail = detail,
+            currentTrackId = currentTrackId,
+            favorites = favorites,
+            accentColor = accentColor,
+            isPinned = isPinned,
+            showBarcodeFooter = showNeroBarcodeFooter,
+            onTogglePin = onTogglePin,
+            onExportM3u8 = onExportM3u8,
+            isExcludedFromTaste = isExcludedFromTaste,
+            onToggleExcludeFromTaste = onToggleExcludeFromTaste,
+            onSmartReorder = onSmartReorder,
+            onBack = onBack,
+            onPlayTracks = onPlayTracks,
+            onToggleFavorite = onToggleFavorite,
+            onStartRadio = onStartRadio,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            onInspectTrack = onInspectTrack,
+            onChangeTrackArtwork = onChangeTrackArtwork,
+            onScrollCollapseChange = onScrollCollapseChange,
+            modifier = modifier
+        )
+        return
+    }
     GlassPlayerCollectionDetailScreen(
         detail = detail,
         currentTrackId = currentTrackId,
