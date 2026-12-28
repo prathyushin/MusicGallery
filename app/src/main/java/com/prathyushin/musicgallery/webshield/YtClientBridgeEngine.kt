@@ -36,7 +36,7 @@ data class YtClientTrack(
             durationSec > 0 -> durationSec * 1000L
             else -> 0L
         }
-        val safeArt = artworkUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
+        val safeArt = YtClientDomBridge.upgradeSquareArtworkUrl(artworkUrl, videoId)
         return Track(
             id = stableTrackId(),
             title = title,
@@ -839,7 +839,7 @@ object YtClientDomBridge {
                 .replace(Regex("""^\s*·\s*|\s*·\s*$"""), "")
                 .trim()
                 .ifBlank { "YouTube Music" }
-            val art = thumb.trim().ifBlank { "https://i.ytimg.com/vi/$cleanVid/hqdefault.jpg" }
+            val art = upgradeSquareArtworkUrl(thumb, cleanVid)
             results += YtClientTrack(
                 videoId = cleanVid,
                 title = cleanTitle,
@@ -910,6 +910,181 @@ object YtClientDomBridge {
                         }
                     }
 
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val v = node.opt(keys.next())
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        val v = node.opt(i)
+                        if (v is JSONObject || v is JSONArray) stack.add(v)
+                    }
+                }
+            }
+        }
+        return results
+    }
+
+    /**
+     * Upgrades YouTube Music square thumbnail URLs (`lh3.googleusercontent.com` / `yt3.ggpht.com`)
+     * to crisp 544x544 square artwork for full-screen Now Playing, falling back to `hqdefault.jpg`.
+     */
+    fun upgradeSquareArtworkUrl(rawUrl: String?, videoId: String): String {
+        val clean = rawUrl?.trim().orEmpty()
+        val safeVid = videoId.trim().replace(Regex("""[^A-Za-z0-9_-]"""), "")
+        if (clean.isBlank()) {
+            return if (safeVid.isNotBlank()) "https://i.ytimg.com/vi/$safeVid/hqdefault.jpg" else ""
+        }
+        if (clean.contains("googleusercontent.com") || clean.contains("ggpht.com")) {
+            val idx = clean.indexOf('=')
+            val base = if (idx > 0) clean.substring(0, idx) else clean
+            return "$base=w544-h544-l90-rj"
+        }
+        return clean
+    }
+
+    /**
+     * Fast track-switching JS for a pre-warmed `music.youtube.com` / YouTube HTML5 player.
+     * Calls `#movie_player.loadVideoById(videoId)` directly (~0.4-0.6s) without tearing down
+     * the page; returns `"fallback"` if the player is not yet hydrated so Kotlin falls back to `loadUrl`.
+     */
+    fun buildLoadVideoByIdJs(videoId: String): String {
+        val safeId = videoId.trim().replace(Regex("""[^A-Za-z0-9_-]"""), "")
+        return """
+            (function() {
+              try {
+                var p = document.getElementById('movie_player');
+                if (p && typeof p.loadVideoById === 'function') {
+                  p.loadVideoById('$safeId', 0);
+                  var v = document.querySelector('video');
+                  if (v) { v.muted = false; }
+                  return 'loaded';
+                }
+                return 'fallback';
+              } catch (e) { return 'fallback'; }
+            })();
+        """.trimIndent()
+    }
+
+    /**
+     * Fetches 15-20 "Up Next" related radio tracks for [videoId] using YouTube Music's public
+     * `WEB_REMIX` `/youtubei/v1/next` endpoint so tapping any single song populates a full queue.
+     */
+    suspend fun fetchNextUpTracks(videoId: String): List<YtClientTrack> =
+        withContext(Dispatchers.IO) {
+            val safeId = videoId.trim().replace(Regex("""[^A-Za-z0-9_-]"""), "")
+            if (safeId.length < 8) return@withContext emptyList()
+            runCatching {
+                val url = URL("https://music.youtube.com/youtubei/v1/next?prettyPrint=false")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Origin", "https://music.youtube.com")
+                    setRequestProperty("Referer", "https://music.youtube.com/")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                val payload = JSONObject().apply {
+                    put(
+                        "context",
+                        JSONObject().put(
+                            "client",
+                            JSONObject().apply {
+                                put("clientName", "WEB_REMIX")
+                                put("clientVersion", "1.20250101.01.00")
+                                put("hl", "en")
+                                put("gl", "IN")
+                            }
+                        )
+                    )
+                    put("videoId", safeId)
+                    put("playlistId", "RDAMVM$safeId")
+                    put("isAudioOnly", true)
+                }.toString()
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val body = if (code in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else ""
+                conn.disconnect()
+                if (body.isNotBlank()) parseNextUpJson(body, excludeVideoId = safeId) else emptyList()
+            }.getOrDefault(emptyList())
+        }
+
+    internal fun parseNextUpJson(rawJson: String, excludeVideoId: String = ""): List<YtClientTrack> {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+        val results = ArrayList<YtClientTrack>()
+        val seen = HashSet<String>()
+        if (excludeVideoId.isNotBlank()) seen.add(excludeVideoId.trim())
+
+        fun parseDurSec(txt: String): Int {
+            val m = Regex("""(\d+):(\d{2})(?::(\d{2}))?""").find(txt) ?: return 0
+            val g3 = m.groupValues[3]
+            return if (g3.isNotEmpty()) {
+                m.groupValues[1].toInt() * 3600 + m.groupValues[2].toInt() * 60 + g3.toInt()
+            } else {
+                m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+            }
+        }
+
+        fun runsText(obj: JSONObject?): String {
+            if (obj == null) return ""
+            val simple = obj.optString("simpleText").trim()
+            if (simple.isNotEmpty()) return simple
+            val runs = obj.optJSONArray("runs") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until runs.length()) {
+                sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+            }
+            return sb.toString().trim()
+        }
+
+        val stack = ArrayDeque<Any>()
+        stack.add(root)
+        var guard = 0
+        while (stack.isNotEmpty() && results.size < 20 && guard < 12_000) {
+            guard++
+            when (val node = stack.removeLast()) {
+                is JSONObject -> {
+                    val panel = node.optJSONObject("playlistPanelVideoRenderer")
+                    if (panel != null) {
+                        val vid = panel.optString("videoId").trim()
+                        if (vid.length >= 8 && seen.add(vid)) {
+                            val title = runsText(panel.optJSONObject("title"))
+                            if (!isGenericPlaceholderTitle(title)) {
+                                val rawArtist = runsText(panel.optJSONObject("shortBylineText"))
+                                    .ifBlank { runsText(panel.optJSONObject("longBylineText")) }
+                                val artist = rawArtist
+                                    .replace(Regex("""\s*[•·].*$"""), "")
+                                    .removeSuffix(" - Topic")
+                                    .trim()
+                                    .ifBlank { "YouTube Music" }
+                                val durTxt = runsText(panel.optJSONObject("lengthText"))
+                                val durSec = parseDurSec(durTxt)
+                                if (durSec == 0 || durSec >= 60) {
+                                    val thumbs = panel.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                                    val thUrl = if (thumbs != null && thumbs.length() > 0) {
+                                        thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+                                    } else ""
+                                    results += YtClientTrack(
+                                        videoId = vid,
+                                        title = title,
+                                        artist = artist,
+                                        artworkUrl = upgradeSquareArtworkUrl(thUrl, vid),
+                                        durationText = durTxt,
+                                        durationSec = durSec
+                                    )
+                                }
+                            }
+                        }
+                    }
                     val keys = node.keys()
                     while (keys.hasNext()) {
                         val v = node.opt(keys.next())

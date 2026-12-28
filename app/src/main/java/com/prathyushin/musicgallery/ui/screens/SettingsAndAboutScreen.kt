@@ -219,6 +219,7 @@ fun SettingsScreen(
     updateStatusText: String?,
     availableUpdate: UpdatePromptState? = null,
     onBack: () -> Unit,
+    onOpenWebSessionRecovery: () -> Unit = {},
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
     onToggleLiveWeather: (Boolean) -> Unit,
@@ -284,7 +285,8 @@ fun SettingsScreen(
                 onNavigate = { activePage = it },
                 onOpenStudioHub = onOpenStudioHub,
                 onOpenProfile = onOpenProfile,
-                onOpenAbout = onOpenAbout
+                onOpenAbout = onOpenAbout,
+                onOpenWebSessionRecovery = onOpenWebSessionRecovery
             )
 
             SettingsPage.APPEARANCE -> AppearanceSettingsPage(
@@ -436,7 +438,8 @@ private fun SettingsHomeList(
     onNavigate: (SettingsPage) -> Unit,
     onOpenStudioHub: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenWebSessionRecovery: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val headerFade by remember {
@@ -618,6 +621,14 @@ private fun SettingsHomeList(
                                     syncSandboxStats = next
                                     com.prathyushin.musicgallery.data.YoutubeSandboxBridge.setStatsSyncEnabled(settingsContext, next)
                                 }
+                            )
+                            TelegramSettingsDivider()
+                            TelegramSettingsRow(
+                                icon = Icons.Rounded.Refresh,
+                                badgeColor = Color(0xFF0EA5E9),
+                                title = "Refresh Web Session",
+                                subtitle = "Sign in or resolve playback checks if streaming stalls",
+                                onClick = onOpenWebSessionRecovery
                             )
                         }
                     }

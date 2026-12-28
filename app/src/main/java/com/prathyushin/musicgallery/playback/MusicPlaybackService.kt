@@ -121,6 +121,8 @@ class MusicPlaybackService : MediaLibraryService() {
     private var fadeInRunnable: Runnable? = null
     private var loudnessCodecController: Any? = null
     private var lockScreenReceiver: BroadcastReceiver? = null
+    private var ytFgsActive: Boolean = false
+    private var ytAudioFocusRequest: android.media.AudioFocusRequest? = null
 
     @Volatile
     private var latestTeePeakAmplitude: Float = 0f
@@ -410,6 +412,7 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && ytFgsActive) { stopYtForegroundSession(removeNotification = false) }
                 ActivePlaybackSignal.update(isPlaying, System.currentTimeMillis())
                 if (isPlaying) {
                     if (effectsEngine.state.crossfadeSeconds <= 0) {
@@ -1146,6 +1149,18 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_YT_FGS_START -> {
+                val title = intent.getStringExtra(EXTRA_YT_TITLE).orEmpty().ifBlank { "Streaming World" }
+                val artist = intent.getStringExtra(EXTRA_YT_ARTIST).orEmpty()
+                startYtForegroundSession(title, artist)
+                return START_NOT_STICKY
+            }
+            ACTION_YT_FGS_STOP -> {
+                stopYtForegroundSession(removeNotification = true)
+                return START_NOT_STICKY
+            }
+        }
         if (intent?.action == ACTION_RESUME_BLUETOOTH) {
             val p = exoPlayer
             if (p != null && !p.isPlaying && p.mediaItemCount > 0 && sessionStore.isBluetoothAutoResumeEnabled()) {
@@ -1297,6 +1312,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         ActivePlaybackSignal.update(false, System.currentTimeMillis())
+        stopYtForegroundSession(removeNotification = true)
         stopCrossfadeMonitor()
         audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
         audioDeviceCallback = null
@@ -1489,8 +1505,92 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun startYtForegroundSession(title: String, artist: String) {
+        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+        if (am != null && ytAudioFocusRequest == null) {
+            val attrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener { focusChange ->
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        mainHandler.post {
+                            com.prathyushin.musicgallery.webshield.YtClientExternalControlBus.listener?.onPause()
+                        }
+                    }
+                }
+                .build()
+            runCatching {
+                am.requestAudioFocus(req)
+                ytAudioFocusRequest = req
+            }
+        }
+
+        val openIntent = Intent(this, com.prathyushin.musicgallery.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_NOW_PLAYING, true)
+        }
+        val contentPi = PendingIntent.getActivity(
+            this,
+            44212,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(com.prathyushin.musicgallery.R.drawable.ic_music_notification)
+            .setContentTitle(title)
+            .setContentText(artist.ifBlank { "Streaming audio active" })
+            .setContentIntent(contentPi)
+            .setOngoing(true)
+            .setSilent(true)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_TRANSPORT)
+            .build()
+
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    YT_FGS_NOTIFICATION_ID,
+                    notif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(YT_FGS_NOTIFICATION_ID, notif)
+            }
+            ytFgsActive = true
+        }
+    }
+
+    private fun stopYtForegroundSession(removeNotification: Boolean = true) {
+        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+        ytAudioFocusRequest?.let { req ->
+            runCatching { am?.abandonAudioFocusRequest(req) }
+        }
+        ytAudioFocusRequest = null
+        if (ytFgsActive) {
+            ytFgsActive = false
+            if (exoPlayer?.isPlaying != true) {
+                runCatching {
+                    stopForeground(
+                        if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH
+                    )
+                }
+            }
+        }
+    }
+
     companion object {
         const val ACTION_RESUME_BLUETOOTH = "com.prathyushin.musicgallery.ACTION_RESUME_BLUETOOTH"
+        const val ACTION_YT_FGS_START = "com.prathyushin.musicgallery.ACTION_YT_FGS_START"
+        const val ACTION_YT_FGS_STOP = "com.prathyushin.musicgallery.ACTION_YT_FGS_STOP"
+        const val EXTRA_YT_TITLE = "extra_yt_title"
+        const val EXTRA_YT_ARTIST = "extra_yt_artist"
+        private const val YT_FGS_NOTIFICATION_ID = 44211
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"
         const val ACTION_DISMISS_LOCK_SCREEN_PLAYER = "com.prathyushin.musicgallery.DISMISS_LOCK_SCREEN_PLAYER"

@@ -52,6 +52,7 @@ import kotlin.math.roundToInt
 fun EqualizerSheetContent(
     state: AudioEffectsState,
     accentColor: Color,
+    isDirectWebAudioActive: Boolean = false,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectPreset: (Int) -> Unit,
     onBandLevelChange: (Int, Int) -> Unit,
@@ -88,6 +89,23 @@ fun EqualizerSheetContent(
                 checked = state.enabled,
                 onCheckedChange = onToggleEnabled
             )
+        }
+
+        if (isDirectWebAudioActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accentColor.copy(alpha = 0.12f))
+                    .border(0.75.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = "Direct web stream active · Equalizer & Bass Boost apply to local and open-catalog tracks.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

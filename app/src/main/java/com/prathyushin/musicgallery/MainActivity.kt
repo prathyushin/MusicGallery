@@ -559,8 +559,9 @@ fun MusicGalleryApp(
     val youtubePlugin = ExplorerPluginRegistry.youtubePlugin
     val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
     val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
-    var explorerSegment by remember { mutableStateOf(0) } // 0 = Open Catalogs, 1 = YouTube Music
-    var youtubeSubMode by remember { mutableStateOf(0) } // 0 = Web Sandbox, 1 = Playlists, 2 = API Search
+    var explorerSegment by remember { mutableStateOf(0) } // Unified Streaming World
+    var youtubeSubMode by remember { mutableStateOf(0) }
+    var showWebSessionRecoverySheet by remember { mutableStateOf(false) }
     var sandboxTargetUrl by remember { mutableStateOf<String?>(null) }
     var sandboxEverOpened by remember { mutableStateOf(false) }
     var sandboxWebViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -1429,25 +1430,23 @@ fun MusicGalleryApp(
     fun openSandboxTrack(track: Track) {
         val vid = YoutubeSandboxBridge.extractVideoIdFromUri(track.contentUri) ?: return
         streamTracksById = streamTracksById + (track.id to track)
-        activeAudioEngine = 2
         controller.pause()
-        ytClientController.pause()
-        sandboxTargetUrl = YoutubeSandboxBridge.watchUrlForVideoId(vid)
-        sandboxEverOpened = true
-        activeSandboxTrack = track
-        destination = AppDestination.DISCOVER
-        explorerSegment = 1
-        youtubeSubMode = 0
+        activeAudioEngine = 1
+        val ytTrack = com.prathyushin.musicgallery.webshield.YtClientTrack(
+            videoId = vid,
+            title = track.title,
+            artist = track.artist,
+            artworkUrl = YtClientDomBridge.upgradeSquareArtworkUrl(track.artworkUri.orEmpty(), vid),
+            durationText = if (track.durationMs > 0L) YtClientDomBridge.formatSeconds(track.durationMs / 1000.0) else "",
+            durationSec = (track.durationMs / 1000L).toInt().coerceAtLeast(0)
+        )
+        ytClientController.playTrack(ytTrack)
     }
 
     fun openSandboxSearch(query: String) {
         val clean = query.trim()
-        controller.pause()
-        sandboxTargetUrl = YtClientDomBridge.buildSearchUrl(clean, "Trending")
-        sandboxEverOpened = true
+        ytClientController.loadCatalog(clean, "Trending", force = true)
         destination = AppDestination.DISCOVER
-        explorerSegment = 1
-        youtubeSubMode = 0
     }
 
     fun likeAndLinkSandboxTrack(track: Track) {
@@ -2217,122 +2216,7 @@ fun MusicGalleryApp(
                                     }
 
                                     AppDestination.DISCOVER -> Column(modifier = screenModifier) {
-                                        if (youtubeExplorerEnabled) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(Color.White.copy(alpha = 0.08f))
-                                                    .padding(4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                listOf("Open Catalogs", youtubePlugin?.displayLabel ?: "YouTube Music").forEachIndexed { idx, label ->
-                                                    val selected = explorerSegment == idx
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .background(
-                                                                if (selected) activePalette.accent.copy(alpha = 0.24f) else Color.Transparent
-                                                            )
-                                                            .clickable { explorerSegment = idx }
-                                                            .padding(vertical = 9.dp),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(
-                                                            text = label,
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                                            ),
-                                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
-                                                            maxLines = 1
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if (youtubeExplorerEnabled && explorerSegment == 1 && youtubePlugin != null) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                listOf(
-                                                    Triple(0, "Sandbox", Icons.Rounded.Shield),
-                                                    Triple(1, "Playlists", Icons.Rounded.QueueMusic),
-                                                    Triple(2, "API Search", Icons.Rounded.Search)
-                                                ).forEach { (modeIdx, modeLabel, modeIcon) ->
-                                                    val isModeSelected = youtubeSubMode == modeIdx
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .background(
-                                                                if (isModeSelected) activePalette.accent.copy(alpha = 0.20f)
-                                                                else Color.White.copy(alpha = 0.06f)
-                                                            )
-                                                            .clickable { youtubeSubMode = modeIdx }
-                                                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                                                        horizontalArrangement = Arrangement.Center,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = modeIcon,
-                                                            contentDescription = null,
-                                                            tint = if (isModeSelected) activePalette.accent else Color.White.copy(alpha = 0.65f),
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
-                                                        Spacer(Modifier.width(5.dp))
-                                                        Text(
-                                                            text = modeLabel,
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Medium
-                                                            ),
-                                                            color = if (isModeSelected) Color.White else Color.White.copy(alpha = 0.70f),
-                                                            maxLines = 1
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            when (youtubeSubMode) {
-                                                0 -> {
-                                                    LaunchedEffect(Unit) {
-                                                        sandboxEverOpened = true
-                                                        controller.pause()
-                                                    }
-                                                    Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                                1 -> {
-                                                    YoutubePlaylistsSandboxPanel(
-                                                        accentColor = activePalette.accent,
-                                                        likedSandboxTracks = likedSandboxTracks,
-                                                        likedVideoIds = likedSandboxVideoIds,
-                                                        onPlaySandboxTrack = { openSandboxTrack(it) },
-                                                        onLikeSandboxTrack = { likeAndLinkSandboxTrack(it) },
-                                                        onImportPlaylistToLibrary = { plTitle, plTracks ->
-                                                            streamTracksById = streamTracksById + plTracks.associateBy { it.id }
-                                                            libraryViewModel.createPlaylistWithTracks(plTitle, plTracks.map { it.id })
-                                                            Toast.makeText(
-                                                                context,
-                                                                "Linked '$plTitle' (${plTracks.size} songs) to Library",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                else -> {
-                                                    youtubePlugin.Content(
-                                                        accentColor = activePalette.accent,
-                                                        onRequestAudioFocusPauseMainPlayer = { controller.pause() },
-                                                        onFallbackToOpenCatalogs = { explorerSegment = 0 },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                            }
-                                        } else OpenMusicScreen(
+                                        OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
                                         localTracks = tracks,
@@ -2480,30 +2364,19 @@ fun MusicGalleryApp(
                             }
                             }
 
-                            // Persistent Web Sandbox host: stays alive across Home/Library/Stats so audio,
-                            // Dynamic Island, Lock Screen, and Notification controls work seamlessly everywhere.
-                            if (youtubeExplorerEnabled && sandboxEverOpened) {
-                                val isSandboxVisible = destination == AppDestination.DISCOVER &&
-                                    explorerSegment == 1 &&
-                                    youtubeSubMode == 0 &&
-                                    activeDetail == null &&
-                                    !showPlayer &&
-                                    !isPodcastMode
+                            // Tucked-away Settings escape hatch: only mounts when the user opens
+                            // Settings -> Refresh Web Session to sign in or pass a playback check.
+                            if (youtubeExplorerEnabled && showWebSessionRecoverySheet) {
                                 Box(
-                                    modifier = if (isSandboxVisible) {
-                                        Modifier
-                                            .fillMaxSize()
-                                            .padding(
-                                                top = padding.calculateTopPadding() + 100.dp,
-                                                start = 12.dp,
-                                                end = 12.dp,
-                                                bottom = 104.dp
-                                            )
-                                    } else {
-                                        Modifier
-                                            .size(1.dp)
-                                            .alpha(0.01f)
-                                    }
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0xF00B0D12))
+                                        .padding(
+                                            top = padding.calculateTopPadding() + 12.dp,
+                                            start = 12.dp,
+                                            end = 12.dp,
+                                            bottom = 20.dp
+                                        )
                                 ) {
                                     DisposableEffect(Unit) {
                                         onDispose {
@@ -2615,7 +2488,10 @@ fun MusicGalleryApp(
                                                 )
                                             )
                                         },
-                                        onExit = { youtubeSubMode = 1 },
+                                        onExit = {
+                                            showWebSessionRecoverySheet = false
+                                            ytClientController.playbackEngineWarm = false
+                                        },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -2981,6 +2857,10 @@ fun MusicGalleryApp(
                     updateStatusText = updateStatusText,
                     availableUpdate = availableUpdate,
                     onBack = { showSettings = false },
+                    onOpenWebSessionRecovery = {
+                        showSettings = false
+                        showWebSessionRecoverySheet = true
+                    },
                     onUpdateCustomization = { updated ->
                         if (updated.isLightMode != customization.isLightMode) {
                             themeSpreadNonce++

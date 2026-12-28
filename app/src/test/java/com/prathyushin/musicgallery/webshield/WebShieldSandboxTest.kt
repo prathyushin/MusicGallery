@@ -310,4 +310,76 @@ class WebShieldSandboxTest {
         assertTrue(pauseJs.contains("pauseVideo"))
         assertTrue(pauseJs.contains("video, audio"))
     }
+
+    @Test
+    fun unifiedStreamingWorldUpgradesArtworkBuildsLoadVideoByIdAndParsesNextUp() {
+        val upgraded = YtClientDomBridge.upgradeSquareArtworkUrl(
+            "https://lh3.googleusercontent.com/abc123=w60-h60-l90-rj",
+            "dQw4w9WgXcQ"
+        )
+        assertEquals("https://lh3.googleusercontent.com/abc123=w544-h544-l90-rj", upgraded)
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            YtClientDomBridge.upgradeSquareArtworkUrl("", "dQw4w9WgXcQ")
+        )
+
+        val loadJs = YtClientDomBridge.buildLoadVideoByIdJs("abc12345678")
+        assertTrue(loadJs.contains("loadVideoById"))
+        assertTrue(loadJs.contains("abc12345678"))
+        assertTrue(loadJs.contains("fallback"))
+
+        val nextUpJson = """
+            {
+              "contents": {
+                "singleColumnMusicWatchNextResultsRenderer": {
+                  "tabbedRenderer": {
+                    "watchNextTabbedResultsRenderer": {
+                      "tabs": [
+                        {
+                          "tabRenderer": {
+                            "content": {
+                              "musicQueueRenderer": {
+                                "content": {
+                                  "playlistPanelRenderer": {
+                                    "contents": [
+                                      {
+                                        "playlistPanelVideoRenderer": {
+                                          "videoId": "seedSong1234",
+                                          "title": { "runs": [ { "text": "Current Seed" } ] },
+                                          "longBylineText": { "runs": [ { "text": "Seed Artist" } ] },
+                                          "lengthText": { "runs": [ { "text": "3:10" } ] },
+                                          "thumbnail": { "thumbnails": [ { "url": "https://lh3.googleusercontent.com/seed=w60-h60-l90-rj" } ] }
+                                        }
+                                      },
+                                      {
+                                        "playlistPanelVideoRenderer": {
+                                          "videoId": "radioSong567",
+                                          "title": { "runs": [ { "text": "Aavesham Theme" } ] },
+                                          "longBylineText": { "runs": [ { "text": "Sushin Shyam" }, { "text": " • " }, { "text": "Aavesham" } ] },
+                                          "lengthText": { "runs": [ { "text": "3:45" } ] },
+                                          "thumbnail": { "thumbnails": [ { "url": "https://lh3.googleusercontent.com/aav=w120-h120-l90-rj" } ] }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val radio = YtClientDomBridge.parseNextUpJson(nextUpJson, excludeVideoId = "seedSong1234")
+        assertEquals(1, radio.size)
+        assertEquals("radioSong567", radio.first().videoId)
+        assertEquals("Aavesham Theme", radio.first().title)
+        assertEquals("Sushin Shyam", radio.first().artist)
+        assertEquals(225, radio.first().durationSec)
+        assertTrue(radio.first().artworkUrl.endsWith("=w544-h544-l90-rj"))
+    }
 }

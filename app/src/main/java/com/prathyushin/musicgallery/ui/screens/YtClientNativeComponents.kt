@@ -109,13 +109,15 @@ class YtClientController {
     var onToggleFavoriteTrack: ((Track) -> Unit)? = null
     var isFavoriteTrackProvider: ((Long) -> Boolean)? = null
 
-    internal var catalogWebView: WebView? = null
     internal var playbackWebView: WebView? = null
     internal var lastCatalogUrl: String = ""
     internal var currentTrackAccumulatedPlayMs: Long = 0L
     internal var currentTrackUnflushedMs: Long = 0L
     @Volatile internal var stateEpoch: Long = 0L
     @Volatile internal var userPausedAtMs: Long = 0L
+    @Volatile internal var playbackEngineWarm: Boolean = false
+    @Volatile internal var playbackStartedAtMs: Long = 0L
+    @Volatile internal var stallFallbackAttemptedForId: String? = null
 
     val isActive: Boolean
         get() = playbackState.currentTrack != null
@@ -184,7 +186,6 @@ class YtClientController {
         if (force) {
             catalogRefreshNonce += 1
         }
-        catalogWebView?.loadUrl(url)
     }
 
     private fun finalizePreviousTrackIfAny(completedNaturally: Boolean) {
@@ -222,6 +223,8 @@ class YtClientController {
             tracks = listOf(track) + tracks
         }
         pendingAutoPlay = true
+        playbackStartedAtMs = System.currentTimeMillis()
+        stallFallbackAttemptedForId = null
         playbackState = YtPlaybackState(
             currentTrack = track,
             isPlaying = false,
@@ -230,7 +233,19 @@ class YtClientController {
             durationSec = track.durationSec.toDouble()
         )
         onTrackActivated?.invoke(track)
-        playbackWebView?.loadUrl(YtClientDomBridge.buildWatchUrl(track.videoId))
+        val wv = playbackWebView
+        if (wv != null && playbackEngineWarm) {
+            val epochAtStart = stateEpoch
+            wv.evaluateJavascript(YtClientDomBridge.buildLoadVideoByIdJs(track.videoId)) { raw ->
+                if (stateEpoch != epochAtStart || playbackState.currentTrack?.videoId != track.videoId) return@evaluateJavascript
+                val ok = raw?.contains("loaded", ignoreCase = true) == true
+                if (!ok) {
+                    wv.loadUrl(YtClientDomBridge.buildWatchUrl(track.videoId))
+                }
+            }
+        } else {
+            wv?.loadUrl(YtClientDomBridge.buildWatchUrl(track.videoId))
+        }
     }
 
     fun playQueueAt(index: Int) {
@@ -319,8 +334,8 @@ class YtClientController {
     }
 
     fun clearSession() {
-        WebSandboxHardener.wipeSandboxSession(catalogWebView)
         WebSandboxHardener.wipeSandboxSession(playbackWebView)
+        playbackEngineWarm = false
         stats.reset()
         blockedCount = 0
         lastCatalogUrl = ""
@@ -328,10 +343,9 @@ class YtClientController {
 
     fun release() {
         finalizePreviousTrackIfAny(completedNaturally = false)
-        runCatching { catalogWebView?.stopLoading(); catalogWebView?.destroy() }
         runCatching { playbackWebView?.stopLoading(); playbackWebView?.destroy() }
-        catalogWebView = null
         playbackWebView = null
+        playbackEngineWarm = false
     }
 }
 
@@ -377,6 +391,7 @@ fun YtClientHiddenEngines(
     DisposableEffect(mediaBridge, controller) {
         YtClientExternalControlBus.listener = object : YtClientExternalControlBus.Listener {
             override fun isYtPlaybackActive(): Boolean = currentIsActiveEngine && controller.isActive
+            override fun onPause() = controller.pause()
             override fun onTogglePlayPause() = controller.togglePlayPause()
             override fun onNext() = controller.playNext()
             override fun onPrevious() = controller.playPrevious()
@@ -397,7 +412,7 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Load catalog whenever YT Client tab is active or search/filter/refresh changes
+    // Pure JSON catalog discovery whenever Streaming World is active or search/filter/refresh changes
     LaunchedEffect(active, searchQuery, quickFilterLabel, controller.catalogRefreshNonce) {
         if (!active) return@LaunchedEffect
         controller.loadCatalog(searchQuery, quickFilterLabel)
@@ -408,30 +423,18 @@ fun YtClientHiddenEngines(
             sandboxFirst.forEach { combined[it.videoId] = it }
             fetched.forEach { combined.putIfAbsent(it.videoId, it) }
             controller.tracks = combined.values.take(60)
-            controller.loading = false
         } else if (controller.sandboxSyncedTracks.isNotEmpty()) {
             controller.mergeTracks(controller.sandboxSyncedTracks, prioritizeIncoming = false)
         }
+        controller.loading = false
     }
 
-    // Periodic DOM extraction while catalog is loading (handles Polymer hydration as fallback/supplement)
-    LaunchedEffect(active, controller.loading, controller.lastCatalogUrl) {
-        if (!active) return@LaunchedEffect
-        val delays = listOf(900L, 1600L, 2400L, 3200L)
-        for (waitMs in delays) {
-            delay(waitMs)
-            val wv = controller.catalogWebView ?: continue
-            wv.evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
-                val parsed = YtClientDomBridge.parseTracksJson(raw)
-                if (parsed.isNotEmpty()) {
-                    controller.mergeTracks(parsed, prioritizeIncoming = false)
-                    controller.loading = false
-                }
-            }
-            if (controller.tracks.isNotEmpty() && !controller.loading) break
-        }
-        if (controller.loading) {
-            controller.loading = false
+    // Auto-populate Up Next radio queue via pure JSON whenever a new track starts playing
+    LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
+        val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        val related = YtClientDomBridge.fetchNextUpTracks(activeTrack.videoId)
+        if (related.isNotEmpty()) {
+            controller.mergeTracks(related, prioritizeIncoming = false)
         }
     }
 
@@ -498,6 +501,18 @@ fun YtClientHiddenEngines(
                     )
                 }
 
+                // 6-second silent-stall watchdog: fall back once to full watch URL if loadVideoById stalls
+                val elapsedSinceStart = System.currentTimeMillis() - controller.playbackStartedAtMs
+                if (controller.pendingAutoPlay &&
+                    !updated.isPlaying &&
+                    updated.currentSec < 0.5 &&
+                    elapsedSinceStart > 6_000L &&
+                    controller.stallFallbackAttemptedForId != activeTrack.videoId
+                ) {
+                    controller.stallFallbackAttemptedForId = activeTrack.videoId
+                    wv.loadUrl(YtClientDomBridge.buildWatchUrl(activeTrack.videoId))
+                }
+
                 // Auto-advance to next song when track finishes naturally
                 if (!updated.isPlaying && !updated.isBuffering &&
                     updated.durationSec > 15.0 &&
@@ -510,7 +525,7 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Mount hidden 1x1dp shielded WebViews at app root so playback survives tab switches
+    // Mount a single persistent warm shielded playback engine at app root (240x240 virtual viewport in 1.dp clipped host)
     if (active || controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
@@ -520,9 +535,9 @@ fun YtClientHiddenEngines(
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(420, 800)
+                        layoutParams = ViewGroup.LayoutParams(240, 240)
                         WebSandboxHardener.applySandboxSettings(this)
-                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.mediaPlaybackRequiresUserGesture = false
                         webChromeClient = WebChromeClient()
                         webViewClient = HardenedSandboxWebViewClient(
                             filterEngine = controller.filterEngine,
@@ -531,45 +546,20 @@ fun YtClientHiddenEngines(
                             onStatsChanged = { controller.blockedCount = controller.stats.totalBlocked() },
                             onLoadingChanged = { busy ->
                                 if (!busy) {
-                                    evaluateJavascript(YtClientDomBridge.buildCatalogExtractorJs()) { raw ->
-                                        val parsed = YtClientDomBridge.parseTracksJson(raw)
-                                        if (parsed.isNotEmpty()) {
-                                            controller.mergeTracks(parsed, prioritizeIncoming = false)
-                                            controller.loading = false
-                                        }
+                                    val loadedUrl = url.orEmpty()
+                                    if (loadedUrl.contains("youtube.com", ignoreCase = true)) {
+                                        controller.playbackEngineWarm = true
                                     }
                                 }
                             }
                         )
-                        controller.catalogWebView = this
-                        if (active) {
-                            val url = YtClientDomBridge.buildSearchUrl(searchQuery, quickFilterLabel)
-                            controller.lastCatalogUrl = url
-                            controller.loading = true
-                            loadUrl(url)
-                        }
-                    }
-                },
-                modifier = Modifier.size(1.dp)
-            )
-
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(1, 1)
-                        WebSandboxHardener.applySandboxSettings(this)
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        webChromeClient = WebChromeClient()
-                        webViewClient = HardenedSandboxWebViewClient(
-                            filterEngine = controller.filterEngine,
-                            stats = controller.stats,
-                            isShieldEnabled = { true },
-                            onStatsChanged = { controller.blockedCount = controller.stats.totalBlocked() }
-                        )
                         controller.playbackWebView = this
-                        // If playback was triggered before this WebView mounted (e.g. from Home/Stats), start immediately!
-                        controller.playbackState.currentTrack?.let { pending ->
+                        val pending = controller.playbackState.currentTrack
+                        if (pending != null) {
                             loadUrl(YtClientDomBridge.buildWatchUrl(pending.videoId))
+                        } else {
+                            // Pre-warm the player shell so subsequent loadVideoById() switches start instantaneously
+                            loadUrl("https://music.youtube.com")
                         }
                     }
                 },

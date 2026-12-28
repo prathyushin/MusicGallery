@@ -1817,9 +1817,14 @@ fun NowPlayingScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Color(0xFF141419)
         ) {
+            val isDirectWebAudio = remember(track?.contentUri) {
+                val uri = track?.contentUri?.toString().orEmpty()
+                uri.startsWith("ytclient://") || uri.startsWith("ytsandbox://")
+            }
             EqualizerSheetContent(
                 state = audioEffects,
                 accentColor = palette.accent,
+                isDirectWebAudioActive = isDirectWebAudio,
                 onToggleEnabled = onToggleEqEnabled,
                 onSelectPreset = onSelectEqPreset,
                 onBandLevelChange = onEqBandLevelChange,

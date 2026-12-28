@@ -915,20 +915,40 @@ fun OpenMusicScreen(
     var showYtApiKeyDialog by remember { mutableStateOf(false) }
     var ytApiKeyDraft by remember { mutableStateOf(YoutubeOfficialCatalogClient.getApiKey(context)) }
 
-    LaunchedEffect(selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {
-        val isYt = selectedProvider == OpenCatalogProvider.YT_CLIENT
-        ytClientController.catalogActive = false
-        if (isYt) {
-            ytCatalogLoading = true
-            val fetched = YoutubeOfficialCatalogClient.fetchCatalog(
-                context = context,
-                query = activeQuery,
-                quickFilterLabel = selectedQuickFilter.label,
-                forceRefresh = ytReloadTick > 0
+    LaunchedEffect(showYtClientCatalog, selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {
+        val wantsYtFeed = showYtClientCatalog && (
+            selectedProvider == OpenCatalogProvider.YT_CLIENT ||
+                selectedProvider == OpenCatalogProvider.SONGS
             )
-            ytCatalogResult = fetched
-            if (fetched.tracks.isNotEmpty()) {
-                ytClientController.tracks = fetched.tracks
+        ytClientController.catalogActive = wantsYtFeed
+        if (wantsYtFeed) {
+            ytCatalogLoading = true
+            val directJsonTracks = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogViaHttp(
+                query = activeQuery,
+                quickFilterLabel = selectedQuickFilter.label
+            )
+            val hasApiKey = YoutubeOfficialCatalogClient.getApiKey(context).isNotBlank()
+            val officialResult = if (hasApiKey || directJsonTracks.isEmpty()) {
+                YoutubeOfficialCatalogClient.fetchCatalog(
+                    context = context,
+                    query = activeQuery,
+                    quickFilterLabel = selectedQuickFilter.label,
+                    forceRefresh = ytReloadTick > 0
+                )
+            } else {
+                YoutubeCatalogFetchResult(tracks = directJsonTracks)
+            }
+            val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
+            directJsonTracks.forEach { merged[it.videoId] = it }
+            officialResult.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
+            val finalTracks = merged.values.take(40)
+            ytCatalogResult = officialResult.copy(
+                tracks = finalTracks,
+                needsApiKey = false,
+                errorMessage = if (finalTracks.isNotEmpty()) null else officialResult.errorMessage
+            )
+            if (finalTracks.isNotEmpty()) {
+                ytClientController.mergeTracks(finalTracks, prioritizeIncoming = true)
             }
             ytCatalogLoading = false
         }
@@ -1248,138 +1268,61 @@ fun OpenMusicScreen(
             }
         }
 
+        if (selectedProvider == OpenCatalogProvider.SONGS && showYtClientCatalog && ytCatalogResult.tracks.isNotEmpty()) {
+            item(key = "unified_streaming_hits_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Streaming Hits",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        Text(
+                            text = "Tap any song to play directly in Music Gallery",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                    }
+                    Text(
+                        text = "See all",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedProvider = OpenCatalogProvider.YT_CLIENT }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            item(key = "unified_streaming_hits_shelf") {
+                YtClientTopChartsShelf(
+                    tracks = ytCatalogResult.tracks,
+                    playingVideoId = ytClientController.playbackState.currentTrack?.videoId,
+                    isPlaying = ytClientController.playbackState.isPlaying,
+                    accentColor = accentColor,
+                    onPlayTrack = { ytTrack -> ytClientController.playTrack(ytTrack) }
+                )
+            }
+        }
+
         if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
             item(key = "yt_client_status_header") {
-                CalmSurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accentColor.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "YouTube Music Catalog",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = LiquidColors.TextPrimary
-                            )
-                            Text(
-                                text = if (ytCatalogResult.tracks.isNotEmpty()) {
-                                    "${ytCatalogResult.tracks.size} official API tracks · plays in shielded Sandbox"
-                                } else if (ytCatalogResult.needsApiKey) {
-                                    "Public charts preview · add free API key for direct YT search"
-                                } else {
-                                    "Official YouTube Data API v3 + Brave-shielded Sandbox"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LiquidColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                ytApiKeyDraft = YoutubeOfficialCatalogClient.getApiKey(context)
-                                showYtApiKeyDialog = true
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Key,
-                                contentDescription = "Configure YouTube API Key",
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { ytReloadTick++ },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh YouTube catalog",
-                                tint = LiquidColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
+                YtClientStatusHeader(
+                    blockedCount = ytClientController.blockedCount,
+                    accentColor = accentColor,
+                    onShieldClick = { ytClientController.showShieldInfo = true },
+                    onRefreshClick = { ytReloadTick++ }
+                )
             }
 
-            if (ytCatalogResult.needsApiKey || ytCatalogResult.errorMessage != null) {
-                item(key = "yt_client_setup_banner") {
-                    CalmSurfaceCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = ytCatalogResult.errorMessage
-                                    ?: "Add a free YouTube Data API v3 key to search YouTube Music natively here—or tap any trending track below to launch it in YouTube Sandbox.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LiquidColors.TextPrimary
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(accentColor)
-                                        .tactilePress(pressedScale = 0.96f) {
-                                            ytApiKeyDraft = YoutubeOfficialCatalogClient.getApiKey(context)
-                                            showYtApiKeyDialog = true
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = if (ytCatalogResult.needsApiKey) "Add Free API Key" else "Update API Key",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.Black
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.10f))
-                                        .tactilePress(pressedScale = 0.96f) {
-                                            val q = activeQuery.ifBlank { selectedQuickFilter.label }
-                                            onOpenYtSandboxSearch?.invoke(q)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "Open in Sandbox",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = LiquidColors.TextPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (ytCatalogLoading && ytCatalogResult.tracks.isEmpty() && ytCatalogResult.chartFallbackItems.isEmpty()) {
+            val displayYtTracks = ytCatalogResult.tracks.ifEmpty { ytClientController.tracks }
+            if (ytCatalogLoading && displayYtTracks.isEmpty() && ytCatalogResult.chartFallbackItems.isEmpty()) {
                 item(key = "yt_client_loading") {
                     Box(
                         modifier = Modifier
@@ -1395,46 +1338,28 @@ fun OpenMusicScreen(
                         }
                     }
                 }
-            } else if (ytCatalogResult.tracks.isNotEmpty()) {
+            } else if (displayYtTracks.isNotEmpty()) {
                 item(key = "yt_client_top_charts") {
                     YtClientTopChartsShelf(
-                        tracks = ytCatalogResult.tracks,
-                        playingVideoId = null,
-                        isPlaying = false,
+                        tracks = displayYtTracks,
+                        playingVideoId = ytClientController.playbackState.currentTrack?.videoId,
+                        isPlaying = ytClientController.playbackState.isPlaying,
                         accentColor = accentColor,
-                        onPlayTrack = { ytTrack ->
-                            val sandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
-                                videoId = ytTrack.videoId,
-                                title = ytTrack.title,
-                                artist = ytTrack.artist,
-                                artworkUrl = ytTrack.artworkUrl
-                            )
-                            onOpenYtSandboxTrack?.invoke(sandboxTrack)
-                        }
+                        onPlayTrack = { ytTrack -> ytClientController.playTrack(ytTrack) }
                     )
                 }
-                items(ytCatalogResult.tracks, key = { "yt_row_${it.videoId}" }) { ytTrack ->
-                    val sandboxTrack = remember(ytTrack.videoId) {
-                        YoutubeSandboxBridge.buildSandboxTrack(
-                            videoId = ytTrack.videoId,
-                            title = ytTrack.title,
-                            artist = ytTrack.artist,
-                            artworkUrl = ytTrack.artworkUrl
-                        )
-                    }
+                items(displayYtTracks, key = { "yt_row_${it.videoId}" }) { ytTrack ->
+                    val activeVid = ytClientController.playbackState.currentTrack?.videoId
+                    val trackModel = remember(ytTrack.videoId) { ytTrack.toTrack() }
                     YtClientTrackRowCard(
                         track = ytTrack,
-                        isSelected = currentTrackId == sandboxTrack.id,
-                        isPlaying = false,
-                        isLiked = sandboxTrack.id in favoriteIds || ytTrack.stableTrackId() in favoriteIds,
+                        isSelected = activeVid == ytTrack.videoId || currentTrackId == trackModel.id,
+                        isPlaying = activeVid == ytTrack.videoId && ytClientController.playbackState.isPlaying,
+                        isLiked = trackModel.id in favoriteIds || ytTrack.videoId in ytClientController.likedVideoIds,
                         accentColor = accentColor,
-                        onPlayClick = { onOpenYtSandboxTrack?.invoke(sandboxTrack) },
+                        onPlayClick = { ytClientController.playTrack(ytTrack) },
                         onLikeClick = {
-                            if (onLikeYtSandboxTrack != null) {
-                                onLikeYtSandboxTrack(sandboxTrack)
-                            } else {
-                                onToggleFavorite?.invoke(sandboxTrack)
-                            }
+                            ytClientController.toggleLike(ytTrack.videoId)
                         },
                         onInfoClick = { ytClientController.infoTrack = ytTrack }
                     )
@@ -1445,7 +1370,19 @@ fun OpenMusicScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .tactilePress(pressedScale = 0.985f) {
-                                onOpenYtSandboxSearch?.invoke("${entry.title} ${entry.artist}")
+                                scope.launch {
+                                    val matches = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogViaHttp(
+                                        query = "${entry.title} ${entry.artist}",
+                                        quickFilterLabel = "Trending"
+                                    )
+                                    val first = matches.firstOrNull()
+                                    if (first != null) {
+                                        ytClientController.mergeTracks(matches, prioritizeIncoming = false)
+                                        ytClientController.playTrack(first)
+                                    } else {
+                                        Toast.makeText(context, "Could not start track right now. Tap refresh to retry.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             },
                         shape = RoundedCornerShape(18.dp)
                     ) {
@@ -1474,7 +1411,7 @@ fun OpenMusicScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${entry.artist} · Tap to play in YT Sandbox",
+                                    text = "${entry.artist} · Tap to play",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = LiquidColors.TextSecondary,
                                     maxLines = 1,
@@ -1482,10 +1419,10 @@ fun OpenMusicScreen(
                                 )
                             }
                             Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = "Play in YouTube Sandbox",
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play song",
                                 tint = accentColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -1501,7 +1438,7 @@ fun OpenMusicScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "No songs loaded yet. Tap refresh or open YouTube Sandbox directly.",
+                                text = "No songs loaded yet. Check your connection and tap refresh.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = LiquidColors.TextPrimary
                             )

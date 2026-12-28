@@ -36,6 +36,7 @@ import java.util.concurrent.Executors
 object YtClientExternalControlBus {
     interface Listener {
         fun isYtPlaybackActive(): Boolean
+        fun onPause()
         fun onTogglePlayPause()
         fun onNext()
         fun onPrevious()
@@ -98,6 +99,7 @@ class YtClientMediaNotificationBridge(
     private var cachedArtworkBitmap: Bitmap? = null
     private var cachedAccentColor: Int = Color.rgb(55, 129, 252)
     private var lastPublishedStateKey: String = ""
+    private var fgsRunning: Boolean = false
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -195,6 +197,12 @@ class YtClientMediaNotificationBridge(
             clear()
             return
         }
+
+        syncForegroundService(
+            shouldRun = isPlaying || isBuffering,
+            title = track.title,
+            artist = track.artist
+        )
 
         val session = mediaSession ?: return
         if (!session.isActive) {
@@ -392,7 +400,30 @@ class YtClientMediaNotificationBridge(
         }
     }.getOrNull()
 
+    private fun syncForegroundService(shouldRun: Boolean, title: String, artist: String) {
+        if (shouldRun && !fgsRunning) {
+            fgsRunning = true
+            runCatching {
+                val intent = Intent(appContext, MusicPlaybackService::class.java).apply {
+                    action = MusicPlaybackService.ACTION_YT_FGS_START
+                    putExtra(MusicPlaybackService.EXTRA_YT_TITLE, title)
+                    putExtra(MusicPlaybackService.EXTRA_YT_ARTIST, artist)
+                }
+                androidx.core.content.ContextCompat.startForegroundService(appContext, intent)
+            }.onFailure { fgsRunning = false }
+        } else if (!shouldRun && fgsRunning) {
+            fgsRunning = false
+            runCatching {
+                val intent = Intent(appContext, MusicPlaybackService::class.java).apply {
+                    action = MusicPlaybackService.ACTION_YT_FGS_STOP
+                }
+                appContext.startService(intent)
+            }
+        }
+    }
+
     fun clear() {
+        syncForegroundService(shouldRun = false, title = "", artist = "")
         lastPublishedStateKey = ""
         runCatching { mediaSession?.isActive = false }
         runCatching { notificationManager?.cancel(NOTIFICATION_ID) }
