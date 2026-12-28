@@ -173,7 +173,7 @@ private enum class SettingsPage {
     PLAYBACK,
     LIBRARY,
     ARTWORK_STUDIO,
-    NOTIFICATIONS,
+    ANDROID_AUTO,
     ALGORITHMS,
     ATMOSPHERE,
     BACKUP,
@@ -353,7 +353,7 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
 
-            SettingsPage.NOTIFICATIONS -> NotificationSettingsPage(
+            SettingsPage.ANDROID_AUTO -> AndroidAutoSettingsPage(
                 accentColor = accentColor,
                 onBack = { activePage = SettingsPage.HOME }
             )
@@ -543,12 +543,18 @@ private fun SettingsHomeList(
                         onClick = { onNavigate(SettingsPage.ARTWORK_STUDIO) }
                     )
                     TelegramSettingsDivider()
+                    val autoContext = LocalContext.current
+                    val isPlayAutoInstall = remember(autoContext) { isPlayStoreInstall(autoContext) }
                     TelegramSettingsRow(
-                        icon = Icons.Rounded.Notifications,
-                        badgeColor = Color(0xFF6366F1),
-                        title = "Notifications",
-                        subtitle = "Quiet by default · Smart suggestions & quiet hours",
-                        onClick = { onNavigate(SettingsPage.NOTIFICATIONS) }
+                        icon = Icons.Rounded.DirectionsCar,
+                        badgeColor = Color(0xFFEAB308),
+                        title = "Android Auto (Car)",
+                        subtitle = if (isPlayAutoInstall) {
+                            "USB & Wireless ready · Car setup & system disclosures"
+                        } else {
+                            "APK install · Tap for 1-time car setup & disclosures"
+                        },
+                        onClick = { onNavigate(SettingsPage.ANDROID_AUTO) }
                     )
                     TelegramSettingsDivider()
                     TelegramSettingsRow(
@@ -584,7 +590,7 @@ private fun SettingsHomeList(
                         icon = Icons.Rounded.Devices,
                         badgeColor = Color(0xFFF97316),
                         title = "Desktop & Web Companion",
-                        subtitle = "Desktop, Car & Connected Devices",
+                        subtitle = "Desktop, Web & Connected Devices",
                         onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
                     )
                     if (ExplorerPluginRegistry.youtubePlugin != null) {
