@@ -199,7 +199,6 @@ import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.ui.screens.NetworkAudioSettingsPage
 import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
-import com.prathyushin.musicgallery.ui.screens.YtClientSandboxView
 import com.prathyushin.musicgallery.ui.screens.YtClientHiddenEngines
 import com.prathyushin.musicgallery.ui.screens.rememberYtClientController
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
@@ -567,7 +566,7 @@ fun MusicGalleryApp(
     val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // Unified Streaming World
     var youtubeSubMode by remember { mutableStateOf(0) }
-    var showWebSessionRecoverySheet by remember { mutableStateOf(false) }
+    var showStreamingSelfHealSheet by remember { mutableStateOf(false) }
     var showYtZeroLoginImportSheet by remember { mutableStateOf(false) }
     var sandboxTargetUrl by remember { mutableStateOf<String?>(null) }
     var sandboxEverOpened by remember { mutableStateOf(false) }
@@ -2526,177 +2525,54 @@ fun MusicGalleryApp(
                                     onClearSandboxData = {
                                         ytClientController.clearSession()
                                     },
-                                    onOpenPlaybackRecovery = {
-                                        showSettings = false
-                                        showWebSessionRecoverySheet = true
+                                    onOpenSelfHealReport = {
+                                        showStreamingSelfHealSheet = true
                                     }
                                 )
                             }
-                            if (youtubeExplorerEnabled && showWebSessionRecoverySheet) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color(0xF00B0D12))
-                                        .padding(
-                                            top = padding.calculateTopPadding() + 12.dp,
-                                            start = 12.dp,
-                                            end = 12.dp,
-                                            bottom = 20.dp
+                            if (youtubeExplorerEnabled && showStreamingSelfHealSheet) {
+                                com.prathyushin.musicgallery.ui.screens.StreamingSelfHealSheet(
+                                    accentColor = activePalette.accent,
+                                    onDismiss = { showStreamingSelfHealSheet = false },
+                                    onRunSelfHeal = { issueType ->
+                                        val st = ytClientController.playbackState
+                                        val snap = com.prathyushin.musicgallery.webshield.EngineHealthSnapshot(
+                                            hasWebView = ytClientController.playbackWebView != null,
+                                            isEngineWarm = ytClientController.playbackEngineWarm,
+                                            activeVideoId = st.currentTrack?.videoId,
+                                            isPlaying = st.isPlaying,
+                                            isBuffering = st.isBuffering,
+                                            pendingAutoPlay = ytClientController.pendingAutoPlay,
+                                            queuedTrackCount = ytClientController.tracks.size,
+                                            isMedia3Competing = media3Playing && activeAudioEngine == 1
                                         )
-                                ) {
-                                    DisposableEffect(Unit) {
-                                        onDispose {
-                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
-                                                val flush = sandboxListeningTracker.flush(SystemClock.elapsedRealtime())
-                                                if (flush != null) {
-                                                    streamTracksById[flush.trackId]?.let { t ->
-                                                        libraryViewModel.recordListeningTime(t, flush.listenedMs)
-                                                        if (flush.countsAsPlay) {
-                                                            HybridEndlessQueueEngine.recordCompletedTrack(t)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            sandboxNotifBridge.clear()
-                                        }
-                                    }
-                                    YtClientSandboxView(
-                                        accentColor = activePalette.accent,
-                                        initialUrl = sandboxTargetUrl,
-                                        likedVideoIds = likedSandboxVideoIds,
-                                        onWebViewReady = { wv -> sandboxWebViewRef = wv },
-                                        onCatalogDiscovered = { discovered ->
-                                            ytClientController.syncFromSandbox(discovered, prioritizeFirst = false)
-                                            if (activeAudioEngine == 2 && discovered.isNotEmpty()) {
-                                                val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
-                                                val asTracks = discovered.map { it.toTrack() }
-                                                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-                                                val ranked = runCatching {
-                                                    libraryViewModel.recommendationEngine.rankTracksForQueue(
-                                                        tracks = asTracks,
-                                                        ctx = com.prathyushin.musicgallery.recommendation.ondevice.Context(
-                                                            hour = hour,
-                                                            lastTrackId = activeSandboxTrack?.resolvedStableKey(),
-                                                            dayEpoch = System.currentTimeMillis() / 86_400_000L
-                                                        ),
-                                                        size = asTracks.size.coerceAtMost(20),
-                                                        onlineMix = 1.0,
-                                                        languageDetector = HybridEndlessQueueEngine::detectLanguageFamily
-                                                    )
-                                                }.getOrDefault(asTracks)
-                                                val added = com.prathyushin.musicgallery.playback.UnifiedQueueRepository
-                                                    .appendRecommended(ranked, expectedGeneration = expectedGen)
-                                                if (added.isNotEmpty()) {
-                                                    streamTracksById = streamTracksById + added.associateBy { it.id }
-                                                }
-                                            }
-                                        },
-                                        onPlaybackTelemetry = { vid, title, artist, artwork, isPlaying, curSec, durSec ->
-                                            val durMs = if (durSec > 10.0) (durSec * 1000.0).toLong() else 180_000L
-                                            val curMs = (curSec * 1000.0).toLong().coerceAtLeast(0L)
-                                            val sandboxTrack = YoutubeSandboxBridge.buildSandboxTrack(
-                                                videoId = vid,
-                                                title = title,
-                                                artist = artist,
-                                                artworkUrl = artwork,
-                                                durationMs = durMs
-                                            )
-                                            if (isPlaying) {
-                                                if (activeEngineIsYt) {
-                                                    activeAudioEngine = 2
-                                                    ytClientController.pause()
-                                                }
-                                                if (media3Playing) controller.pause()
-                                            }
-                                            activeSandboxTrack = sandboxTrack
-                                            sandboxIsPlaying = isPlaying
-                                            sandboxPosMs = curMs
-                                            sandboxDurMs = durMs
-                                            if (isPlaying && activeAudioEngine != 2) {
-                                                activeAudioEngine = 2
+                                        com.prathyushin.musicgallery.webshield.StreamingSelfHealingEngine.diagnoseAndAutoFix(
+                                            issueType = issueType,
+                                            snapshot = snap,
+                                            onClearAndRewarmEngine = {
+                                                ytClientController.userPausedAtMs = 0L
+                                                ytClientController.stallFallbackAttemptedForId = null
+                                                ytClientController.clearSession()
+                                                ytClientController.playbackWebView?.loadUrl("https://music.youtube.com")
+                                            },
+                                            onReloadActiveTrack = { vid ->
+                                                ytClientController.pendingAutoPlay = true
+                                                ytClientController.playbackStartedAtMs = System.currentTimeMillis()
+                                                ytClientController.playbackWebView?.loadUrl(
+                                                    YtClientDomBridge.buildWatchUrl(vid)
+                                                )
+                                            },
+                                            onResolveCompetingAudio = {
                                                 controller.pause()
-                                                ytClientController.pause()
+                                                pauseWebSandboxNow()
+                                                ytClientController.userPausedAtMs = 0L
+                                            },
+                                            onMergeQueueTracks = { fresh ->
+                                                ytClientController.mergeTracks(fresh, prioritizeIncoming = false)
                                             }
-                                            if (!YtClientDomBridge.isGenericPlaceholderTitle(title)) {
-                                                ytClientController.syncFromSandbox(
-                                                    listOf(
-                                                        com.prathyushin.musicgallery.webshield.YtClientTrack(
-                                                            videoId = vid,
-                                                            title = title,
-                                                            artist = artist.ifBlank { "YouTube Music" },
-                                                            artworkUrl = artwork.ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" },
-                                                            durationText = if (durSec > 10.0) YtClientDomBridge.formatSeconds(durSec) else "",
-                                                            durationSec = if (durSec > 10.0) durSec.toInt() else 0
-                                                        )
-                                                    ),
-                                                    prioritizeFirst = true
-                                                )
-                                            }
-                                            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
-                                                if (streamTracksById[sandboxTrack.id]?.title != sandboxTrack.title ||
-                                                    streamTracksById[sandboxTrack.id]?.artist != sandboxTrack.artist
-                                                ) {
-                                                    streamTracksById = streamTracksById + (sandboxTrack.id to sandboxTrack)
-                                                }
-                                                val nowRt = SystemClock.elapsedRealtime()
-                                                val emitted = sandboxListeningTracker.onPlaybackStateChanged(
-                                                    trackId = sandboxTrack.id,
-                                                    trackDurationMs = durMs,
-                                                    isPlaying = isPlaying,
-                                                    nowRealtimeMs = nowRt
-                                                )
-                                                if (emitted != null) {
-                                                    streamTracksById[emitted.trackId]?.let { prev ->
-                                                        libraryViewModel.recordListeningTime(prev, emitted.listenedMs)
-                                                        libraryViewModel.recordUnifiedListeningEvent(
-                                                            track = prev,
-                                                            playedMs = emitted.listenedMs,
-                                                            durationMs = prev.durationMs,
-                                                            isCompleted = emitted.countsAsPlay,
-                                                            isEarlySkip = !emitted.countsAsPlay && emitted.listenedMs in 3_000L..19_999L,
-                                                            prevTrackKey = lastYtCompletedKey
-                                                        )
-                                                        if (emitted.countsAsPlay) {
-                                                            lastYtCompletedKey = prev.resolvedStableKey()
-                                                        }
-                                                    }
-                                                } else if (isPlaying) {
-                                                    sandboxListeningTracker.onTick(nowRt)
-                                                    if (sandboxListeningTracker.currentAccumulatedSessionMs >= 30_000L) {
-                                                        val periodicFlush = sandboxListeningTracker.flush(nowRt)
-                                                        if (periodicFlush != null) {
-                                                            libraryViewModel.recordListeningTime(sandboxTrack, periodicFlush.listenedMs)
-                                                            libraryViewModel.recordUnifiedListeningEvent(
-                                                                track = sandboxTrack,
-                                                                playedMs = periodicFlush.listenedMs,
-                                                                durationMs = durMs,
-                                                                isCompleted = periodicFlush.countsAsPlay,
-                                                                isEarlySkip = false,
-                                                                prevTrackKey = lastYtCompletedKey
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onLikeCurrentTrack = { vid, title, artist, artwork, durMs ->
-                                            likeAndLinkSandboxTrack(
-                                                YoutubeSandboxBridge.buildSandboxTrack(
-                                                    videoId = vid,
-                                                    title = title,
-                                                    artist = artist,
-                                                    artworkUrl = artwork,
-                                                    durationMs = durMs
-                                                )
-                                            )
-                                        },
-                                        onExit = {
-                                            showWebSessionRecoverySheet = false
-                                            ytClientController.playbackEngineWarm = false
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -3070,9 +2946,8 @@ fun MusicGalleryApp(
                     updateStatusText = updateStatusText,
                     availableUpdate = availableUpdate,
                     onBack = { showSettings = false },
-                    onOpenWebSessionRecovery = {
-                        showSettings = false
-                        showWebSessionRecoverySheet = true
+                    onOpenStreamingSelfHeal = {
+                        showStreamingSelfHealSheet = true
                     },
                     onOpenYtZeroLoginImport = {
                         showYtZeroLoginImportSheet = true

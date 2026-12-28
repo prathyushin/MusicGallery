@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SpatialAudio
@@ -220,7 +221,7 @@ fun SettingsScreen(
     updateStatusText: String?,
     availableUpdate: UpdatePromptState? = null,
     onBack: () -> Unit,
-    onOpenWebSessionRecovery: () -> Unit = {},
+    onOpenStreamingSelfHeal: () -> Unit = {},
     onOpenYtZeroLoginImport: () -> Unit = {},
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
@@ -288,7 +289,7 @@ fun SettingsScreen(
                 onOpenStudioHub = onOpenStudioHub,
                 onOpenProfile = onOpenProfile,
                 onOpenAbout = onOpenAbout,
-                onOpenWebSessionRecovery = onOpenWebSessionRecovery,
+                onOpenStreamingSelfHeal = onOpenStreamingSelfHeal,
                 onOpenYtZeroLoginImport = onOpenYtZeroLoginImport
             )
 
@@ -442,7 +443,7 @@ private fun SettingsHomeList(
     onOpenStudioHub: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenWebSessionRecovery: () -> Unit = {},
+    onOpenStreamingSelfHeal: () -> Unit = {},
     onOpenYtZeroLoginImport: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -635,6 +636,14 @@ private fun SettingsHomeList(
                                 title = "YouTube Playlist Import (Zero-Login)",
                                 subtitle = "Paste unlisted/public YT Music links · 100% private & local",
                                 onClick = onOpenYtZeroLoginImport
+                            )
+                            TelegramSettingsDivider()
+                            TelegramSettingsRow(
+                                icon = Icons.Rounded.AutoFixHigh,
+                                badgeColor = Color(0xFFF59E0B),
+                                title = "Report & Auto-Fix Streaming Issue",
+                                subtitle = "On-device engine diagnoses & repairs playback automatically",
+                                onClick = onOpenStreamingSelfHeal
                             )
                         }
                     }

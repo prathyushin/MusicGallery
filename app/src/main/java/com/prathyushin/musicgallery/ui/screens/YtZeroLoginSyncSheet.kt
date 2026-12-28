@@ -67,7 +67,7 @@ fun YtZeroLoginSyncSheet(
     onDismiss: () -> Unit,
     onPlaylistImported: (ImportedYtPlaylist) -> Unit,
     onClearSandboxData: () -> Unit,
-    onOpenPlaybackRecovery: () -> Unit
+    onOpenSelfHealReport: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -463,7 +463,7 @@ fun YtZeroLoginSyncSheet(
                         .background(Color.White.copy(alpha = 0.07f))
                         .clickable {
                             onDismiss()
-                            onOpenPlaybackRecovery()
+                            onOpenSelfHealReport()
                         }
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -471,7 +471,7 @@ fun YtZeroLoginSyncSheet(
                 ) {
                     Icon(Icons.Rounded.Refresh, null, tint = Color(0xFF0EA5E9), modifier = Modifier.size(16.dp))
                     Text(
-                        text = "Playback Check",
+                        text = "Report & Fix",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = LiquidColors.TextPrimary,
                         maxLines = 1
