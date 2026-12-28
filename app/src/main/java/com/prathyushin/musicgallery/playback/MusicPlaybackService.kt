@@ -122,7 +122,6 @@ class MusicPlaybackService : MediaLibraryService() {
     private var loudnessCodecController: Any? = null
     private var lockScreenReceiver: BroadcastReceiver? = null
     private var ytFgsActive: Boolean = false
-    private var ytAudioFocusRequest: android.media.AudioFocusRequest? = null
 
     @Volatile
     private var latestTeePeakAmplitude: Float = 0f
@@ -1510,31 +1509,10 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     private fun startYtForegroundSession(title: String, artist: String) {
-        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-        if (am != null && ytAudioFocusRequest == null) {
-            val attrs = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener { focusChange ->
-                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
-                        mainHandler.post {
-                            com.prathyushin.musicgallery.webshield.YtClientExternalControlBus.listener?.onPause()
-                        }
-                    }
-                }
-                .build()
-            runCatching {
-                am.requestAudioFocus(req)
-                ytAudioFocusRequest = req
-            }
-        }
-
+        // NOTE: Do NOT request AudioManager.AUDIOFOCUS_GAIN here.
+        // Chromium WebView natively acquires and manages its own Android AudioFocus for <video>/<audio>.
+        // Requesting a second AUDIOFOCUS_GAIN in the same process steals focus from WebView and causes
+        // a rapid 1-5ms play -> pause -> play oscillation loop.
         val openIntent = Intent(this, com.prathyushin.musicgallery.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_NOW_PLAYING, true)
@@ -1571,11 +1549,6 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     private fun stopYtForegroundSession(removeNotification: Boolean = true) {
-        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-        ytAudioFocusRequest?.let { req ->
-            runCatching { am?.abandonAudioFocusRequest(req) }
-        }
-        ytAudioFocusRequest = null
         if (ytFgsActive) {
             ytFgsActive = false
             if (exoPlayer?.isPlaying != true) {

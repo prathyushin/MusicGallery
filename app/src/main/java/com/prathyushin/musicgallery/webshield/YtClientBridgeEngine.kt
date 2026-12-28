@@ -255,7 +255,9 @@ object YtClientDomBridge {
           try {
             var url = window.location.href || '';
             var vm = url.match(/[?&]v=([A-Za-z0-9_-]{6,20})/);
-            var pageVid = vm ? vm[1] : '';
+            var mp = document.getElementById('movie_player');
+            var mpVid = (mp && typeof mp.getVideoData === 'function' && mp.getVideoData()) ? (mp.getVideoData().video_id || '') : '';
+            var pageVid = mpVid || (vm ? vm[1] : '');
             var expected = '$safeExpected';
             if (expected && pageVid && pageVid !== expected) {
               return JSON.stringify({ hasVideo: false, videoId: pageVid, mismatch: true });
