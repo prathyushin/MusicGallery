@@ -1424,6 +1424,16 @@ fun MusicGalleryApp(
         explorerSegment = 1
         youtubeSubMode = 0
     }
+
+    fun openSandboxSearch(query: String) {
+        val clean = query.trim()
+        controller.pause()
+        sandboxTargetUrl = YtClientDomBridge.buildSearchUrl(clean, "Trending")
+        sandboxEverOpened = true
+        destination = AppDestination.DISCOVER
+        explorerSegment = 1
+        youtubeSubMode = 0
+    }
     fun likeAndLinkSandboxTrack(track: Track) {
         streamTracksById = streamTracksById + (track.id to track)
         if (track.id !in favorites) {
@@ -1452,13 +1462,20 @@ fun MusicGalleryApp(
     fun playList(list: List<Track>, index: Int) {
         if (list.isEmpty() || index !in list.indices) return
         val requested = list[index]
-        val ytRequested = YtClientDomBridge.fromTrack(requested)
-        if (ytRequested != null) {
-            ytClientController.playTrack(ytRequested)
-            return
-        }
         if (YoutubeSandboxBridge.isSandboxTrack(requested)) {
             openSandboxTrack(requested)
+            return
+        }
+        val ytRequested = YtClientDomBridge.fromTrack(requested)
+        if (ytRequested != null) {
+            openSandboxTrack(
+                YoutubeSandboxBridge.buildSandboxTrack(
+                    videoId = ytRequested.videoId,
+                    title = ytRequested.title,
+                    artist = ytRequested.artist,
+                    artworkUrl = ytRequested.artworkUrl
+                )
+            )
             return
         }
         if (activeEngineIsYt) {
@@ -2234,6 +2251,10 @@ fun MusicGalleryApp(
                                         currentTrackId = currentTrack?.id,
                                         localTracks = tracks,
                                         externalYtClientController = ytClientController,
+                                        showYtClientCatalog = youtubeExplorerEnabled,
+                                        onOpenYtSandboxTrack = { openSandboxTrack(it) },
+                                        onOpenYtSandboxSearch = { openSandboxSearch(it) },
+                                        onLikeYtSandboxTrack = { likeAndLinkSandboxTrack(it) },
                                         favoriteIds = favorites,
                                         onToggleFavorite = { favTrack ->
                                             streamTracksById = streamTracksById + (favTrack.id to favTrack)
