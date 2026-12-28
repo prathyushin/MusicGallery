@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import android.graphics.Bitmap
 import java.util.Locale
 import com.prathyushin.musicgallery.data.SessionStore
@@ -254,6 +255,15 @@ fun SettingsScreen(
 ) {
     var activePage by remember { mutableStateOf(SettingsPage.HOME) }
 
+    BackHandler(enabled = activePage != SettingsPage.HOME) {
+        activePage = SettingsPage.HOME
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiquidColors.Background)
+    ) {
     AnimatedContent(
         targetState = activePage,
         transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(180))) },
@@ -407,6 +417,7 @@ fun SettingsScreen(
                 onBack = { activePage = SettingsPage.HOME }
             )
         }
+    }
     }
 }
 
@@ -3085,110 +3096,59 @@ private fun PrivacyPolicyAndTermsPage(
         }
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(LiquidColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        item {
+        // Pinned inset-safe Liquid Glass top header so scrolled legal text never collides with the status bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(LiquidColors.Background)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             SettingsPageTopBar(
-                title = "Privacy Policy & Terms",
+                title = "Privacy & Terms",
                 subtitle = "Effective ${com.prathyushin.musicgallery.data.LegalAgreementContent.EFFECTIVE_DATE}",
                 onBack = onBack
             )
-        }
 
-        item {
-            SettingsGroupCard(
-                title = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_TITLE,
-                accentColor = accentColor
-            ) {
-
-                Text(
-                    text = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_SUBTITLE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiquidColors.TextSecondary
-                )
-                Spacer(Modifier.height(4.dp))
-                AboutMetaRow("Effective Date", com.prathyushin.musicgallery.data.LegalAgreementContent.EFFECTIVE_DATE)
-                AboutMetaRow("Developer & Controller", com.prathyushin.musicgallery.data.LegalAgreementContent.DEVELOPER)
-                AboutMetaRow("Architecture", "100% Offline-First · Zero Trackers")
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .border(0.75.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            runCatching {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse(com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL)
-                                )
-                                context.startActivity(intent)
-                            }
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Official GitHub Repository",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LiquidColors.TextPrimary
-                        )
-                        Text(
-                            text = com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = accentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        item {
+            // Clean, non-truncating Liquid Glass segmented filter capsule
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(LiquidColors.Surface)
+                    .border(0.75.dp, LiquidColors.GlassBorder, RoundedCornerShape(18.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 com.prathyushin.musicgallery.data.LegalPart.entries.forEach { part ->
                     val active = selectedPart == part
+                    val shortLabel = when (part) {
+                        com.prathyushin.musicgallery.data.LegalPart.ALL -> "All"
+                        com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY -> "Privacy"
+                        com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE -> "Terms"
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (active) accentColor.copy(alpha = 0.22f)
-                                else LiquidColors.Surface.copy(alpha = 0.65f)
-                            )
-                            .border(
-                                width = 0.75.dp,
-                                color = if (active) accentColor.copy(alpha = 0.65f) else LiquidColors.GlassBorder,
-                                shape = RoundedCornerShape(14.dp)
-                            )
+                            .background(if (active) accentColor else Color.Transparent)
                             .clickable { selectedPart = part }
                             .padding(vertical = 9.dp, horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = part.tabLabel,
+                            text = shortLabel,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (active) accentColor else LiquidColors.TextSecondary,
+                            color = if (active) LiquidColors.contentOnAccent(accentColor) else LiquidColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -3197,26 +3157,93 @@ private fun PrivacyPolicyAndTermsPage(
             }
         }
 
-        if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item {
-                SettingsSectionLabel("PART I: COMPREHENSIVE PRIVACY POLICY")
+                SettingsGroupCard(
+                    title = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_TITLE,
+                    accentColor = accentColor
+                ) {
+                    Text(
+                        text = com.prathyushin.musicgallery.data.LegalAgreementContent.DOCUMENT_SUBTITLE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    AboutMetaRow("Effective Date", com.prathyushin.musicgallery.data.LegalAgreementContent.EFFECTIVE_DATE)
+                    AboutMetaRow("Developer & Controller", com.prathyushin.musicgallery.data.LegalAgreementContent.DEVELOPER)
+                    AboutMetaRow("Architecture", "100% Offline-First · Zero Trackers")
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accentColor.copy(alpha = 0.14f))
+                            .border(0.75.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                runCatching {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse(com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL)
+                                    )
+                                    context.startActivity(intent)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Official GitHub Repository",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LiquidColors.TextPrimary
+                            )
+                            Text(
+                                text = com.prathyushin.musicgallery.data.LegalAgreementContent.REPOSITORY_URL,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
-        }
 
-        val privacyList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY }
-        items(privacyList, key = { "priv_${it.title}" }) { sec ->
-            LegalSectionCard(section = sec, accentColor = accentColor)
-        }
-
-        if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY) {
-            item {
-                SettingsSectionLabel("PART II: TERMS OF SERVICE AGREEMENT")
+            if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE) {
+                item {
+                    SettingsSectionLabel("PART I: COMPREHENSIVE PRIVACY POLICY")
+                }
             }
-        }
 
-        val termsList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE }
-        items(termsList, key = { "tos_${it.title}" }) { sec ->
-            LegalSectionCard(section = sec, accentColor = accentColor)
+            val privacyList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY }
+            items(privacyList, key = { "priv_${it.title}" }) { sec ->
+                LegalSectionCard(section = sec, accentColor = accentColor)
+            }
+
+            if (selectedPart != com.prathyushin.musicgallery.data.LegalPart.PRIVACY_POLICY) {
+                item {
+                    SettingsSectionLabel("PART II: TERMS OF SERVICE AGREEMENT")
+                }
+            }
+
+            val termsList = sections.filter { it.part == com.prathyushin.musicgallery.data.LegalPart.TERMS_OF_SERVICE }
+            items(termsList, key = { "tos_${it.title}" }) { sec ->
+                LegalSectionCard(section = sec, accentColor = accentColor)
+            }
         }
     }
 }
