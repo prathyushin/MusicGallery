@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -220,6 +221,7 @@ fun SettingsScreen(
     availableUpdate: UpdatePromptState? = null,
     onBack: () -> Unit,
     onOpenWebSessionRecovery: () -> Unit = {},
+    onOpenYtZeroLoginImport: () -> Unit = {},
     onUpdateCustomization: (AppCustomization) -> Unit,
     onSelectSeasonPref: (SeasonPreference) -> Unit,
     onToggleLiveWeather: (Boolean) -> Unit,
@@ -286,7 +288,8 @@ fun SettingsScreen(
                 onOpenStudioHub = onOpenStudioHub,
                 onOpenProfile = onOpenProfile,
                 onOpenAbout = onOpenAbout,
-                onOpenWebSessionRecovery = onOpenWebSessionRecovery
+                onOpenWebSessionRecovery = onOpenWebSessionRecovery,
+                onOpenYtZeroLoginImport = onOpenYtZeroLoginImport
             )
 
             SettingsPage.APPEARANCE -> AppearanceSettingsPage(
@@ -439,7 +442,8 @@ private fun SettingsHomeList(
     onOpenStudioHub: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenWebSessionRecovery: () -> Unit = {}
+    onOpenWebSessionRecovery: () -> Unit = {},
+    onOpenYtZeroLoginImport: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val headerFade by remember {
@@ -626,11 +630,11 @@ private fun SettingsHomeList(
                             )
                             TelegramSettingsDivider()
                             TelegramSettingsRow(
-                                icon = Icons.Rounded.Refresh,
-                                badgeColor = Color(0xFF0EA5E9),
-                                title = "Refresh Web Session",
-                                subtitle = "Sign in or resolve playback checks if streaming stalls",
-                                onClick = onOpenWebSessionRecovery
+                                icon = Icons.Rounded.PlaylistAdd,
+                                badgeColor = Color(0xFF10B981),
+                                title = "YouTube Playlist Import (Zero-Login)",
+                                subtitle = "Paste unlisted/public YT Music links · 100% private & local",
+                                onClick = onOpenYtZeroLoginImport
                             )
                         }
                     }

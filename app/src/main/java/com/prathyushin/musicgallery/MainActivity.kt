@@ -568,6 +568,7 @@ fun MusicGalleryApp(
     var explorerSegment by remember { mutableStateOf(0) } // Unified Streaming World
     var youtubeSubMode by remember { mutableStateOf(0) }
     var showWebSessionRecoverySheet by remember { mutableStateOf(false) }
+    var showYtZeroLoginImportSheet by remember { mutableStateOf(false) }
     var sandboxTargetUrl by remember { mutableStateOf<String?>(null) }
     var sandboxEverOpened by remember { mutableStateOf(false) }
     var sandboxWebViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -1595,6 +1596,10 @@ fun MusicGalleryApp(
         }
         val ytRequested = YtClientDomBridge.fromTrack(requested)
         if (ytRequested != null) {
+            val playlistYtTracks = list.mapNotNull { YtClientDomBridge.fromTrack(it) }
+            if (playlistYtTracks.isNotEmpty()) {
+                ytClientController.mergeTracks(playlistYtTracks, prioritizeIncoming = true)
+            }
             openSandboxTrack(
                 YoutubeSandboxBridge.buildSandboxTrack(
                     videoId = ytRequested.videoId,
@@ -2505,6 +2510,28 @@ fun MusicGalleryApp(
 
                             // Tucked-away Settings escape hatch: only mounts when the user opens
                             // Settings -> Refresh Web Session to sign in or pass a playback check.
+                            if (youtubeExplorerEnabled && showYtZeroLoginImportSheet) {
+                                com.prathyushin.musicgallery.ui.screens.YtZeroLoginSyncSheet(
+                                    accentColor = activePalette.accent,
+                                    onDismiss = { showYtZeroLoginImportSheet = false },
+                                    onPlaylistImported = { imported ->
+                                        val asTracks = imported.tracks.map { it.toTrack() }
+                                        streamTracksById = streamTracksById + asTracks.associateBy { it.id }
+                                        ytClientController.mergeTracks(imported.tracks, prioritizeIncoming = false)
+                                        libraryViewModel.upsertPlaylistWithTracks(
+                                            name = imported.title,
+                                            trackIds = asTracks.map { it.id }
+                                        )
+                                    },
+                                    onClearSandboxData = {
+                                        ytClientController.clearSession()
+                                    },
+                                    onOpenPlaybackRecovery = {
+                                        showSettings = false
+                                        showWebSessionRecoverySheet = true
+                                    }
+                                )
+                            }
                             if (youtubeExplorerEnabled && showWebSessionRecoverySheet) {
                                 Box(
                                     modifier = Modifier
@@ -3046,6 +3073,9 @@ fun MusicGalleryApp(
                     onOpenWebSessionRecovery = {
                         showSettings = false
                         showWebSessionRecoverySheet = true
+                    },
+                    onOpenYtZeroLoginImport = {
+                        showYtZeroLoginImportSheet = true
                     },
                     onUpdateCustomization = { updated ->
                         if (updated.isLightMode != customization.isLightMode) {

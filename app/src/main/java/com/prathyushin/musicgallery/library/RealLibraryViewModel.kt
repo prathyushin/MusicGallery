@@ -217,6 +217,26 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun upsertPlaylistWithTracks(
+        name: String,
+        trackIds: List<Long>
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanName = name.trim().ifBlank { "Imported Playlist" }
+            val existing = db.getPlaylists().firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+            val playlistId = existing?.id ?: db.createPlaylist(cleanName)
+            if (playlistId > 0L) {
+                val existingIds = existing?.trackIds?.toSet().orEmpty()
+                trackIds.distinct().forEach { tid ->
+                    if (tid !in existingIds) {
+                        db.addTrackToPlaylist(playlistId, tid)
+                    }
+                }
+            }
+            _playlists.value = db.getPlaylists()
+        }
+    }
+
     fun createPlaylistWithTracks(
         name: String,
         trackIds: List<Long>,
