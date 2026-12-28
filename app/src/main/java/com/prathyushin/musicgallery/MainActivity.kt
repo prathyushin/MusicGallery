@@ -842,13 +842,29 @@ fun MusicGalleryApp(
     // Global Brave-Shielded YT Client controller lifted to app root so playback survives tab switches
     // and flows into Mini-Player, Now Playing, Notification, Lock Screen, Widgets, Stats & Algorithm
     val ytClientController = rememberYtClientController()
-    var activeEngineIsYt by remember { mutableStateOf(false) }
+    // Single authoritative audio engine selector: 0 = Media3, 1 = Native YT Client, 2 = Web Sandbox
+    var activeAudioEngine by remember { mutableStateOf(0) }
+    val activeEngineIsYt = activeAudioEngine == 1
     var lastYtCompletedKey by remember { mutableStateOf<String?>(null) }
 
+    fun pauseWebSandboxNow() {
+        val wv = sandboxWebViewRef
+        if (wv != null) {
+            wv.post {
+                wv.evaluateJavascript(
+                    "(function(){ try { var mp = document.getElementById('movie_player'); if (mp && mp.pauseVideo) mp.pauseVideo(); document.querySelectorAll('video, audio').forEach(function(m){ if (!m.paused) m.pause(); }); } catch(e){} })();",
+                    null
+                )
+            }
+        }
+        sandboxIsPlaying = false
+    }
+
     LaunchedEffect(media3Playing) {
-        if (media3Playing && activeEngineIsYt) {
-            activeEngineIsYt = false
+        if (media3Playing && activeAudioEngine != 0) {
+            activeAudioEngine = 0
             ytClientController.pause()
+            pauseWebSandboxNow()
         }
     }
 
@@ -860,12 +876,9 @@ fun MusicGalleryApp(
         ytClientController.onTrackActivated = { ytTrack ->
             val asTrack = ytTrack.toTrack()
             streamTracksById = streamTracksById + (asTrack.id to asTrack)
-            activeEngineIsYt = true
+            activeAudioEngine = 1
             controller.pause()
-            if (sandboxIsPlaying) {
-                sandboxWebViewRef?.post { sandboxWebViewRef?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null) }
-                sandboxIsPlaying = false
-            }
+            pauseWebSandboxNow()
             runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
         }
         ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
@@ -1188,7 +1201,7 @@ fun MusicGalleryApp(
         }
     }
 
-    val paletteTrack = if (activeSandboxTrack != null && !playing) activeSandboxTrack else currentTrack
+    val paletteTrack = if (activeAudioEngine == 2 && activeSandboxTrack != null) activeSandboxTrack else currentTrack
     LaunchedEffect(paletteTrack?.id, customization.accentPreset) {
         val extracted = if (paletteTrack != null) {
             ArtworkRepository.extractPalette(context, paletteTrack)
@@ -1347,14 +1360,12 @@ fun MusicGalleryApp(
         )
     }
     fun sandboxTogglePlayPause() {
-        if (!sandboxIsPlaying) {
-            if (activeEngineIsYt) {
-                activeEngineIsYt = false
-                ytClientController.pause()
-            }
+        val expectedNext = !sandboxIsPlaying
+        if (expectedNext) {
+            activeAudioEngine = 2
+            ytClientController.pause()
             if (media3Playing) controller.pause()
         }
-        val expectedNext = !sandboxIsPlaying
         sandboxIsPlaying = expectedNext
         sandboxEvalJs(YtClientDomBridge.buildSandboxTogglePlayPauseJs()) { raw ->
             val clean = raw?.trim('"').orEmpty()
@@ -1395,18 +1406,17 @@ fun MusicGalleryApp(
     DisposableEffect(sandboxNotifBridge) {
         onDispose { sandboxNotifBridge.release() }
     }
-    LaunchedEffect(playing) {
-        if (playing) {
+    LaunchedEffect(activeAudioEngine) {
+        if (activeAudioEngine != 2) {
             if (sandboxIsPlaying) {
-                sandboxEvalJs("var m = document.querySelector('video, audio'); if (m && !m.paused) m.pause();")
-                sandboxIsPlaying = false
+                pauseWebSandboxNow()
             }
             sandboxNotifBridge.clear()
         }
     }
-    LaunchedEffect(activeSandboxTrack?.id, activeSandboxTrack?.title, sandboxIsPlaying, sandboxPosMs / 2000L, sandboxDurMs, playing, activeEngineIsYt) {
+    LaunchedEffect(activeSandboxTrack?.id, activeSandboxTrack?.title, sandboxIsPlaying, sandboxPosMs / 2000L, sandboxDurMs, activeAudioEngine) {
         val st = activeSandboxTrack
-        if (st != null && !playing && !activeEngineIsYt) {
+        if (st != null && activeAudioEngine == 2) {
             sandboxNotifBridge.update(st, sandboxIsPlaying, sandboxPosMs, sandboxDurMs)
         } else {
             sandboxNotifBridge.clear()
@@ -1416,7 +1426,9 @@ fun MusicGalleryApp(
     fun openSandboxTrack(track: Track) {
         val vid = YoutubeSandboxBridge.extractVideoIdFromUri(track.contentUri) ?: return
         streamTracksById = streamTracksById + (track.id to track)
+        activeAudioEngine = 2
         controller.pause()
+        ytClientController.pause()
         sandboxTargetUrl = YoutubeSandboxBridge.watchUrlForVideoId(vid)
         sandboxEverOpened = true
         activeSandboxTrack = track
@@ -1478,9 +1490,10 @@ fun MusicGalleryApp(
             )
             return
         }
-        if (activeEngineIsYt) {
-            activeEngineIsYt = false
+        if (activeAudioEngine != 0) {
+            activeAudioEngine = 0
             ytClientController.pause()
+            pauseWebSandboxNow()
         }
         val filtered = list.filter { t ->
             if (com.prathyushin.musicgallery.data.LibraryAudioFilter.isStreamTrack(t.id, t.contentUri)) {
@@ -1741,7 +1754,7 @@ fun MusicGalleryApp(
                                             .navigationBarsPadding()
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
-                                        val sandboxActive = activeSandboxTrack != null && !playing
+                                        val sandboxActive = activeAudioEngine == 2 && activeSandboxTrack != null
                                         val displayTrack = if (sandboxActive) activeSandboxTrack else currentTrack
                                         val displayPlaying = if (sandboxActive) sandboxIsPlaying else playing
                                         val displayPosMs = if (sandboxActive) sandboxPosMs else positionMs
@@ -2491,7 +2504,7 @@ fun MusicGalleryApp(
                                             )
                                             if (isPlaying) {
                                                 if (activeEngineIsYt) {
-                                                    activeEngineIsYt = false
+                                                    activeAudioEngine = 2
                                                     ytClientController.pause()
                                                 }
                                                 if (media3Playing) controller.pause()
@@ -2500,6 +2513,11 @@ fun MusicGalleryApp(
                                             sandboxIsPlaying = isPlaying
                                             sandboxPosMs = curMs
                                             sandboxDurMs = durMs
+                                            if (isPlaying && activeAudioEngine != 2) {
+                                                activeAudioEngine = 2
+                                                controller.pause()
+                                                ytClientController.pause()
+                                            }
                                             if (!YtClientDomBridge.isGenericPlaceholderTitle(title)) {
                                                 ytClientController.syncFromSandbox(
                                                     listOf(
@@ -2544,14 +2562,6 @@ fun MusicGalleryApp(
                                                             if (periodicFlush.countsAsPlay) {
                                                                 HybridEndlessQueueEngine.recordCompletedTrack(sandboxTrack)
                                                             }
-                                                            sessionTracksPlayed = (sessionTracksPlayed + 1).coerceAtLeast(1)
-                                                            activeSessionSummary = SessionProgressSnapshot(
-                                                                tracksPlayed = sessionTracksPlayed,
-                                                                minutesListened = ((activeSessionSummary?.minutesListened ?: 0) + (periodicFlush.listenedMs / 60_000L).toInt().coerceAtLeast(1)),
-                                                                lastTrackTitle = sandboxTrack.title,
-                                                                lastArtist = sandboxTrack.artist,
-                                                                isMeaningfulSession = true
-                                                            )
                                                         }
                                                     }
                                                 }
@@ -3769,7 +3779,7 @@ fun MusicGalleryApp(
                 val currentHourNow = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
                 SessionSummarySheet(
                     snapshot = summary,
-                    weeklyMinutes = weeklyStats.minutesPlayed,
+                    weeklyMinutes = maxOf(weeklyStats.minutesPlayed, summary.minutesListened.toLong()),
                     weeklyGoalMinutes = weeklyGoalMinutes,
                     streaks = streaksAndBadges,
                     dailyReminderHour = dailyReminderHour,

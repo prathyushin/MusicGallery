@@ -242,21 +242,35 @@ object YtClientDomBridge {
 
     /**
      * Reads live playback progress from the shielded WebView's `<video>` element
-     * and ensures playback starts cleanly when a track page loads.
+     * while verifying the loaded page matches [expectedVideoId] so a previous song
+     * during navigation never leaks state or gets auto-played.
      */
-    fun buildPlaybackStateJs(autoPlayIfIdle: Boolean = false): String = """
+    fun buildPlaybackStateJs(
+        autoPlayIfIdle: Boolean = false,
+        expectedVideoId: String? = null
+    ): String {
+        val safeExpected = expectedVideoId.orEmpty().replace(Regex("[^A-Za-z0-9_-]"), "")
+        return """
         (function() {
           try {
+            var url = window.location.href || '';
+            var vm = url.match(/[?&]v=([A-Za-z0-9_-]{6,20})/);
+            var pageVid = vm ? vm[1] : '';
+            var expected = '$safeExpected';
+            if (expected && pageVid && pageVid !== expected) {
+              return JSON.stringify({ hasVideo: false, videoId: pageVid, mismatch: true });
+            }
             var v = document.querySelector('video');
-            if (!v) return JSON.stringify({ hasVideo: false });
+            if (!v) return JSON.stringify({ hasVideo: false, videoId: pageVid });
             var player = document.querySelector('.html5-video-player');
             var isAd = !!(player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')));
             if (!isAd && v.muted) v.muted = false;
-            if ($autoPlayIfIdle && v.paused && !v.ended && v.readyState >= 2) {
+            if ($autoPlayIfIdle && v.paused && !v.ended && v.readyState >= 2 && (!expected || pageVid === expected)) {
               v.play().catch(function(){});
             }
             return JSON.stringify({
               hasVideo: true,
+              videoId: pageVid,
               paused: !!v.paused,
               ended: !!v.ended,
               currentTime: isFinite(v.currentTime) ? v.currentTime : 0,
@@ -267,15 +281,25 @@ object YtClientDomBridge {
             return JSON.stringify({ hasVideo: false });
           }
         })();
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     fun buildTogglePlayPauseJs(): String = """
         (function() {
           try {
             var v = document.querySelector('video');
             if (!v) return;
-            if (v.paused) { v.muted = false; v.play().catch(function(){}); }
-            else { v.pause(); }
+            var mp = document.getElementById('movie_player');
+            if (v.paused) {
+              v.muted = false;
+              if (mp && typeof mp.playVideo === 'function') { mp.playVideo(); }
+              v.play().catch(function(){});
+            } else {
+              if (mp && typeof mp.pauseVideo === 'function') { mp.pauseVideo(); }
+              document.querySelectorAll('video, audio').forEach(function(m) {
+                try { if (!m.paused) m.pause(); } catch (_) {}
+              });
+            }
           } catch (e) {}
         })();
     """.trimIndent()
@@ -283,8 +307,11 @@ object YtClientDomBridge {
     fun buildPauseJs(): String = """
         (function() {
           try {
-            var v = document.querySelector('video');
-            if (v && !v.paused) v.pause();
+            var mp = document.getElementById('movie_player');
+            if (mp && typeof mp.pauseVideo === 'function') { mp.pauseVideo(); }
+            document.querySelectorAll('video, audio').forEach(function(m) {
+              try { if (!m.paused) m.pause(); } catch (_) {}
+            });
           } catch (e) {}
         })();
     """.trimIndent()
@@ -294,6 +321,9 @@ object YtClientDomBridge {
           try {
             var v = document.querySelector('video');
             if (v && v.paused) {
+              v.muted = false;
+              var mp = document.getElementById('movie_player');
+              if (mp && typeof mp.playVideo === 'function') { mp.playVideo(); }
               var pr = v.play();
               if (pr && pr.catch) pr.catch(function(){});
             }
@@ -421,6 +451,19 @@ object YtClientDomBridge {
         val unwrapped = unwrapJsString(rawResult)
         return runCatching {
             val obj = JSONObject(unwrapped)
+            val pageVid = obj.optString("videoId").trim()
+            val expectedVid = currentTrack?.videoId.orEmpty()
+            if (obj.optBoolean("mismatch", false) ||
+                (expectedVid.isNotEmpty() && pageVid.isNotEmpty() && pageVid != expectedVid)
+            ) {
+                return@runCatching YtPlaybackState(
+                    currentTrack = currentTrack,
+                    isPlaying = false,
+                    isBuffering = currentTrack != null,
+                    currentSec = 0.0,
+                    durationSec = currentTrack?.durationSec?.toDouble() ?: 0.0
+                )
+            }
             if (!obj.optBoolean("hasVideo", false)) {
                 YtPlaybackState(currentTrack = currentTrack, isBuffering = currentTrack != null)
             } else {

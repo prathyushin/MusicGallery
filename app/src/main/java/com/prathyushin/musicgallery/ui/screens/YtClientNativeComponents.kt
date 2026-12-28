@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +114,8 @@ class YtClientController {
     internal var lastCatalogUrl: String = ""
     internal var currentTrackAccumulatedPlayMs: Long = 0L
     internal var currentTrackUnflushedMs: Long = 0L
+    @Volatile internal var stateEpoch: Long = 0L
+    @Volatile internal var userPausedAtMs: Long = 0L
 
     val isActive: Boolean
         get() = playbackState.currentTrack != null
@@ -209,7 +212,11 @@ class YtClientController {
             togglePlayPause()
             return
         }
+        stateEpoch++
+        userPausedAtMs = 0L
         finalizePreviousTrackIfAny(completedNaturally = false)
+        // Silence any currently playing media immediately before navigating to the next track
+        playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
         // Ensure the track is present in the queue list if started from Home/Stats/Favorites
         if (tracks.none { it.videoId == track.videoId }) {
             tracks = listOf(track) + tracks
@@ -232,14 +239,18 @@ class YtClientController {
     }
 
     fun pause() {
+        stateEpoch++
+        userPausedAtMs = System.currentTimeMillis()
         pendingAutoPlay = false
         playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
-        if (playbackState.isPlaying) {
-            playbackState = playbackState.copy(isPlaying = false)
+        if (playbackState.isPlaying || playbackState.isBuffering) {
+            playbackState = playbackState.copy(isPlaying = false, isBuffering = false)
         }
     }
 
     fun resume() {
+        stateEpoch++
+        userPausedAtMs = 0L
         pendingAutoPlay = true
         playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPlayJs(), null)
     }
@@ -285,6 +296,8 @@ class YtClientController {
     }
 
     fun stopPlayback() {
+        stateEpoch++
+        userPausedAtMs = 0L
         finalizePreviousTrackIfAny(completedNaturally = false)
         pendingAutoPlay = false
         playbackWebView?.evaluateJavascript(YtClientDomBridge.buildPauseJs(), null)
@@ -359,9 +372,11 @@ fun YtClientHiddenEngines(
         )
     }
 
+    val currentIsActiveEngine by rememberUpdatedState(isActiveEngine)
+
     DisposableEffect(mediaBridge, controller) {
         YtClientExternalControlBus.listener = object : YtClientExternalControlBus.Listener {
-            override fun isYtPlaybackActive(): Boolean = isActiveEngine && controller.isActive
+            override fun isYtPlaybackActive(): Boolean = currentIsActiveEngine && controller.isActive
             override fun onTogglePlayPause() = controller.togglePlayPause()
             override fun onNext() = controller.playNext()
             override fun onPrevious() = controller.playPrevious()
@@ -430,9 +445,26 @@ fun YtClientHiddenEngines(
             val delta = (now - lastTickAt).coerceIn(0L, 2_000L)
             lastTickAt = now
             val wv = controller.playbackWebView ?: continue
-            val js = YtClientDomBridge.buildPlaybackStateJs(autoPlayIfIdle = controller.pendingAutoPlay)
+            val pollEpoch = controller.stateEpoch
+            val js = YtClientDomBridge.buildPlaybackStateJs(
+                autoPlayIfIdle = controller.pendingAutoPlay,
+                expectedVideoId = activeTrack.videoId
+            )
             wv.evaluateJavascript(js) { raw ->
-                val updated = YtClientDomBridge.parsePlaybackStateJson(raw, activeTrack)
+                // Discard stale async polls that raced with a pause(), resume(), or playTrack() switch
+                if (controller.stateEpoch != pollEpoch ||
+                    controller.playbackState.currentTrack?.videoId != activeTrack.videoId
+                ) {
+                    return@evaluateJavascript
+                }
+                val parsed = YtClientDomBridge.parsePlaybackStateJson(raw, activeTrack)
+                val recentlyPaused = controller.userPausedAtMs > 0L &&
+                    (System.currentTimeMillis() - controller.userPausedAtMs) < 1_500L
+                val updated = if (recentlyPaused && parsed.isPlaying) {
+                    parsed.copy(isPlaying = false)
+                } else {
+                    parsed
+                }
                 if (updated.isPlaying) {
                     controller.pendingAutoPlay = false
                     controller.currentTrackAccumulatedPlayMs += delta

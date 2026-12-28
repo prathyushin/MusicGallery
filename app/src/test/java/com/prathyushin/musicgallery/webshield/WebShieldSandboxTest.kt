@@ -283,4 +283,31 @@ class WebShieldSandboxTest {
         assertTrue(parsed.any { it.videoId == "faFaFa12345" && it.title == "FA FA FA" && it.durationSec == 177 })
         assertTrue(parsed.any { it.videoId == "vid98765432" && it.title == "Illuminati" && it.artist == "Sushin Shyam" })
     }
+
+    @Test
+    fun ytClientBridgeRejectsStaleVideoIdPollsAndPausesAllMedia() {
+        val nextTrack = com.prathyushin.musicgallery.webshield.YtClientTrack(
+            videoId = "NEW_SONG_1234",
+            title = "Next Song",
+            artist = "Artist B",
+            artworkUrl = "",
+            durationSec = 200
+        )
+        val stalePoll = """{"hasVideo":true,"videoId":"OLD_SONG_9999","paused":false,"ended":false,"currentTime":95.2,"duration":210.0,"buffering":false}"""
+        val parsed = com.prathyushin.musicgallery.webshield.YtClientDomBridge.parsePlaybackStateJson(stalePoll, nextTrack)
+        assertFalse("Stale poll from previous videoId must not report playing", parsed.isPlaying)
+        assertTrue("Stale poll should keep buffering state until new page loads", parsed.isBuffering)
+        assertEquals(0.0, parsed.currentSec, 0.01)
+
+        val pollJs = com.prathyushin.musicgallery.webshield.YtClientDomBridge.buildPlaybackStateJs(
+            autoPlayIfIdle = true,
+            expectedVideoId = "NEW_SONG_1234"
+        )
+        assertTrue(pollJs.contains("pageVid !== expected"))
+        assertTrue(pollJs.contains("NEW_SONG_1234"))
+
+        val pauseJs = com.prathyushin.musicgallery.webshield.YtClientDomBridge.buildPauseJs()
+        assertTrue(pauseJs.contains("pauseVideo"))
+        assertTrue(pauseJs.contains("video, audio"))
+    }
 }
