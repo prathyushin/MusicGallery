@@ -92,6 +92,22 @@ object UpdateNotificationManager {
     fun postIfNew(context: Context, prompt: UpdatePromptState): Boolean {
         if (!shouldNotify(context, prompt)) return false
         if (!MusicGalleryNotificationCenter.canDeliver(context, NotificationCategory.APP_UPDATES)) return false
+        val appContext = context.applicationContext
+        val ledger = NotificationEventLedger { MusicGalleryDatabase(appContext).writableDatabase }
+        val prefs = MusicGalleryNotificationCenter.loadPreferences(appContext)
+        val nowMs = System.currentTimeMillis()
+        val candidateKey = "app_update:${prompt.latestVersionCode}:${prompt.title.hashCode()}"
+        val reservation = ledger.tryReserve(
+            candidateKey = candidateKey,
+            category = NotificationCategory.APP_UPDATES,
+            prefs = prefs,
+            nowMs = nowMs,
+            scoreBand = "HIGH",
+            actionKind = "app_update"
+        )
+        if (reservation !is ReservationOutcome.Reserved) {
+            return false
+        }
         ensureChannel(context)
 
         val launchIntent = if (InputSanitizer.isAllowedUpdateDownloadUrl(prompt.downloadUrl)) {
@@ -121,10 +137,13 @@ object UpdateNotificationManager {
             .build()
 
         return runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(reservation.notificationId, notification)
+            ledger.markPosted(reservation.eventId, System.currentTimeMillis())
             MusicGalleryNotificationCenter.recordDelivery(context, NotificationCategory.APP_UPDATES)
             markNotified(context, prompt)
             true
+        }.onFailure {
+            runCatching { ledger.markFailed(reservation.eventId, System.currentTimeMillis()) }
         }.getOrDefault(false)
     }
 

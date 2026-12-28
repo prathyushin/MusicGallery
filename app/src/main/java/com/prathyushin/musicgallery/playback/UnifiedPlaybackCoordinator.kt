@@ -1,5 +1,8 @@
 package com.prathyushin.musicgallery.playback
 
+import com.prathyushin.musicgallery.intelligence.QueueProposal
+import com.prathyushin.musicgallery.intelligence.QueueProposalDecision
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -219,6 +222,30 @@ object UnifiedPlaybackCoordinator {
         unknownDurationCount = unknownDurationCount.get(),
         notificationSuppressedActive = notificationSuppressedActive.get()
     )
+
+    /**
+     * Authoritative gate for Queue Intelligence proposals (Blueprint §3 & §6).
+     * Rejects stale-generation proposals and empty proposals so recommendation engines
+     * never mutate playback state directly out of order.
+     */
+    @Synchronized
+    fun evaluateQueueProposal(proposal: QueueProposal): QueueProposalDecision {
+        if (proposal.tracks.isEmpty()) {
+            return QueueProposalDecision.RejectedEmpty
+        }
+        val currentGen = generationCounter.get()
+        if (proposal.expectedGeneration != currentGen) {
+            staleCallbacksDropped.incrementAndGet()
+            return QueueProposalDecision.RejectedStaleGeneration(
+                expected = proposal.expectedGeneration,
+                current = currentGen
+            )
+        }
+        return QueueProposalDecision.Accepted(
+            proposalId = proposal.proposalId,
+            committedCount = proposal.tracks.size
+        )
+    }
 
     @Synchronized
     internal fun resetForTesting() {
