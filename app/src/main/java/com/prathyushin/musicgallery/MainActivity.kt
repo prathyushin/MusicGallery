@@ -898,29 +898,33 @@ fun MusicGalleryApp(
             runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
         }
         ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
-            val asTrack = ytTrack.toTrack(liveDurationSec = ytClientController.playbackState.durationSec)
-            streamTracksById = streamTracksById + (asTrack.id to asTrack)
-            libraryViewModel.recordListeningTime(asTrack, deltaMs)
+            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                val asTrack = ytTrack.toTrack(liveDurationSec = ytClientController.playbackState.durationSec)
+                streamTracksById = streamTracksById + (asTrack.id to asTrack)
+                libraryViewModel.recordListeningTime(asTrack, deltaMs)
+            }
         }
         ytClientController.onTrackCompletedOrSwitched = { ytTrack, playedMs, durMs, isCompleted, isEarlySkip ->
-            val asTrack = ytTrack.toTrack(liveDurationSec = durMs / 1000.0)
-            streamTracksById = streamTracksById + (asTrack.id to asTrack)
-            libraryViewModel.recordYtClientAlgorithmSignal(
-                track = asTrack,
-                playedMs = playedMs,
-                durationMs = durMs,
-                isCompleted = isCompleted,
-                isEarlySkip = isEarlySkip,
-                prevTrackKey = lastYtCompletedKey
-            )
-            when {
-                isEarlySkip -> HybridEndlessQueueEngine.recordEarlySkip(asTrack)
-                isCompleted -> {
-                    HybridEndlessQueueEngine.recordCompletedTrack(asTrack)
-                    lastYtCompletedKey = asTrack.resolvedStableKey()
+            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+                val asTrack = ytTrack.toTrack(liveDurationSec = durMs / 1000.0)
+                streamTracksById = streamTracksById + (asTrack.id to asTrack)
+                libraryViewModel.recordYtClientAlgorithmSignal(
+                    track = asTrack,
+                    playedMs = playedMs,
+                    durationMs = durMs,
+                    isCompleted = isCompleted,
+                    isEarlySkip = isEarlySkip,
+                    prevTrackKey = lastYtCompletedKey
+                )
+                when {
+                    isEarlySkip -> HybridEndlessQueueEngine.recordEarlySkip(asTrack)
+                    isCompleted -> {
+                        HybridEndlessQueueEngine.recordCompletedTrack(asTrack)
+                        lastYtCompletedKey = asTrack.resolvedStableKey()
+                    }
                 }
+                ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
             }
-            ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
         }
         ytClientController.onToggleFavoriteTrack = { favTrack ->
             streamTracksById = streamTracksById + (favTrack.id to favTrack)

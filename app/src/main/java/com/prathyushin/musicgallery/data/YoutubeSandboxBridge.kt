@@ -96,9 +96,11 @@ object YoutubeSandboxBridge {
         )
     }
 
+    const val DEFAULT_STATS_SYNC_ENABLED = true
+
     fun isStatsSyncEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_STATS_SYNC_ENABLED, true)
+        return prefs.getBoolean(KEY_STATS_SYNC_ENABLED, DEFAULT_STATS_SYNC_ENABLED)
     }
 
     fun setStatsSyncEnabled(context: Context, enabled: Boolean) {

@@ -590,12 +590,13 @@ private fun SettingsHomeList(
                         TelegramSettingsRow(
                             icon = Icons.Rounded.Explore,
                             badgeColor = Color(0xFFEF4444),
-                            title = "YouTube Explorer (Experimental)",
+                            title = "Streaming World Catalog",
                             subtitle = if (ytFlagEnabled) {
-                                "Enabled in Explorer · Isolated temp cache (tap to disable)"
+                                "On · Unified streaming hits & search enabled"
                             } else {
-                                "Off by default · Isolated disposable module (tap to enable)"
+                                "Off · Local library & open catalogs only"
                             },
+                            checked = ytFlagEnabled,
                             onClick = {
                                 ExplorerFeatureFlags.setYoutubeExplorerEnabled(settingsContext, !ytFlagEnabled)
                             }
@@ -610,12 +611,13 @@ private fun SettingsHomeList(
                             TelegramSettingsRow(
                                 icon = Icons.Rounded.Tune,
                                 badgeColor = Color(0xFF8B5CF6),
-                                title = "Sync Sandbox to Stats & Taste",
+                                title = "Sync Streaming to Stats & Taste",
                                 subtitle = if (syncSandboxStats) {
                                     "On · Updates streak, listened time, taste & Home"
                                 } else {
-                                    "Off · Sandbox listening stays private"
+                                    "Off · Streaming listening stays private"
                                 },
+                                checked = syncSandboxStats,
                                 onClick = {
                                     val next = !syncSandboxStats
                                     syncSandboxStats = next
@@ -2203,6 +2205,7 @@ private fun TelegramSettingsRow(
     badgeColor: Color,
     title: String,
     subtitle: String,
+    checked: Boolean? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -2250,6 +2253,13 @@ private fun TelegramSettingsRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (checked != null) {
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = { onClick() }
+            )
         }
     }
 }
