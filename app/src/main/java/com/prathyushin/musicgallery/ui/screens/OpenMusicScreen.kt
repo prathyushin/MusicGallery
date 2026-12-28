@@ -175,6 +175,7 @@ fun OpenMusicScreen(
     accentColor: Color,
     currentTrackId: Long?,
     onPlayStreamTrack: (Track) -> Unit,
+    onPlayStreamQueue: ((List<Track>, Int) -> Unit)? = null,
     onDownloadStreamTrack: (Track) -> Unit,
     onOpenStreamingHub: (Int) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -699,7 +700,12 @@ fun OpenMusicScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .clickable {
-                                    onPlayStreamTrack(track)
+                                    val idx = album.tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    if (onPlayStreamQueue != null && album.tracks.size > 1) {
+                                        onPlayStreamQueue(album.tracks, idx)
+                                    } else {
+                                        onPlayStreamTrack(track)
+                                    }
                                     selectedAlbumDialog = null
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1858,7 +1864,13 @@ fun OpenMusicScreen(
                         )
                         .tactilePress(pressedScale = 0.975f) {
                             freshnessEngine.recordPlayedTrack(trackObj)
-                            onPlayStreamTrack(trackObj)
+                            val siblingList = directTracks.map { it.toTrack() }
+                            val idx = siblingList.indexOfFirst { it.id == trackObj.id }
+                            if (onPlayStreamQueue != null && siblingList.size > 1 && idx >= 0) {
+                                onPlayStreamQueue(siblingList, idx)
+                            } else {
+                                onPlayStreamTrack(trackObj)
+                            }
                         },
                     shape = RoundedCornerShape(22.dp),
                 ) {

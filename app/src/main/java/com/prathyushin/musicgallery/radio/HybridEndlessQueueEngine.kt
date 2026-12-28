@@ -9,6 +9,10 @@ import com.prathyushin.musicgallery.data.OpenMusicCategory
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -806,6 +810,44 @@ object HybridEndlessQueueEngine {
      * Fetches the next endless batch of vibe-locked, derivative-filtered, algorithm-matched
      * online open-source tracks blended with matching offline library tracks.
      */
+    /**
+     * Synchronously builds an immediate multi-track queue (0ms latency) starting with [seed],
+     * followed by algorithm-ranked sibling catalog tracks and vibe-matched offline library tracks.
+     * Guarantees Up Next / Next / Previous work immediately while async network recommendations load.
+     */
+    fun buildInstantSeedQueue(
+        seed: Track,
+        siblingTracks: List<Track> = emptyList(),
+        offlineLibrary: List<Track> = emptyList(),
+        topArtistNames: List<String> = emptyList(),
+        favoriteIds: Set<Long> = emptySet(),
+        config: AlgorithmConfig = AlgorithmConfig(),
+        maxUpcoming: Int = 10
+    ): List<Track> {
+        if (isLiveRadioTrack(seed)) return listOf(seed)
+        val cleanSiblings = siblingTracks
+            .filter { it.id != seed.id && !isLiveRadioTrack(it) }
+            .distinctBy { it.id }
+        val blended = blendOnlineAndOffline(
+            seed = seed,
+            onlineCandidates = cleanSiblings,
+            offlineLibrary = offlineLibrary,
+            excludedIds = setOf(seed.id),
+            topArtistNames = topArtistNames,
+            favoriteIds = favoriteIds,
+            config = config,
+            batchSize = maxUpcoming
+        )
+        val upcoming = if (blended.isNotEmpty()) {
+            blended
+        } else {
+            (cleanSiblings + offlineLibrary.filter { it.id != seed.id && !isOnlineTrack(it) }.shuffled())
+                .distinctBy { it.id }
+                .take(maxUpcoming)
+        }
+        return listOf(seed) + upcoming
+    }
+
     suspend fun fetchNextEndlessBatch(
         seed: Track,
         offlineLibrary: List<Track>,
@@ -828,73 +870,79 @@ object HybridEndlessQueueEngine {
             excludedIds
         }
 
-        for ((idx, query) in queries.withIndex()) {
-            if (collectedOnline.size >= batchSize * 2) break
-            val fetched = if (idx == 0) {
-                FreeMusicMegaAggregator.fetchUnifiedPage(
-                    query = query,
-                    pageIndex = (pageIndex % 25) + 1,
-                    limitPerSource = 12
-                ).getOrNull().orEmpty()
-            } else {
-                AudiusCatalogClient.searchTracks(
-                    query = query,
-                    limit = 20,
-                    offset = offset
-                ).getOrNull().orEmpty()
+        val primaryQuery = queries.firstOrNull().orEmpty()
+        val secondaryQuery = queries.getOrNull(1).orEmpty().ifBlank { primaryQuery }
+        val categories = OpenMusicCategory.entries
+        val archiveCat = categories[pageIndex % categories.size]
+
+        // Run open-source providers in parallel with bounded per-source timeouts so one slow host
+        // can never stall Up Next / recommendation queue population.
+        val parallelResults = coroutineScope {
+            val megaJob = async {
+                withTimeoutOrNull(4_500L) {
+                    FreeMusicMegaAggregator.fetchUnifiedPage(
+                        query = primaryQuery,
+                        pageIndex = (pageIndex % 25) + 1,
+                        limitPerSource = 12
+                    ).getOrNull().orEmpty().map { it.toTrack() }
+                }.orEmpty()
             }
-            for (catTrack in fetched) {
-                val track = catTrack.toTrack()
-                if (track.id !in recencyExcluded && track.id != seed.id) {
-                    collectedOnline.putIfAbsent(track.id, track)
-                }
+            val audiusJob = async {
+                withTimeoutOrNull(4_000L) {
+                    AudiusCatalogClient.searchTracks(
+                        query = secondaryQuery,
+                        limit = 18,
+                        offset = offset
+                    ).getOrNull().orEmpty().map { it.toTrack() }
+                }.orEmpty()
+            }
+            val funkwhaleJob = async {
+                withTimeoutOrNull(4_000L) {
+                    FunkwhaleCatalogClient.searchTracks(
+                        query = primaryQuery,
+                        limit = 10,
+                        page = (pageIndex % 10) + 1
+                    ).getOrNull().orEmpty().map { it.toTrack() }
+                }.orEmpty()
+            }
+            val archiveJob = async {
+                withTimeoutOrNull(5_000L) {
+                    val items = OpenMusicCatalog.fetchCatalog(
+                        category = archiveCat,
+                        userQuery = primaryQuery.takeIf { it.length >= 3 }.orEmpty(),
+                        limit = 8,
+                        page = ((pageIndex / categories.size) % 20) + 1
+                    ).getOrNull().orEmpty()
+                    items.take(5).map { item ->
+                        async {
+                            withTimeoutOrNull(3_000L) {
+                                OpenMusicCatalog.resolvePlayableTrack(item).getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }.orEmpty()
+            }
+            listOf(megaJob, audiusJob, funkwhaleJob, archiveJob).awaitAll().flatten()
+        }
+
+        for (track in parallelResults) {
+            if (track.id !in recencyExcluded && track.id != seed.id) {
+                collectedOnline.putIfAbsent(track.id, track)
             }
         }
 
-        // Secondary open-source enrichment (Funkwhale Open.Audio)
-        if (collectedOnline.size < batchSize * 2) {
-            val fwQuery = queries.firstOrNull { it.isNotBlank() }.orEmpty()
-            val fwTracks = FunkwhaleCatalogClient.searchTracks(
-                query = fwQuery,
-                limit = 12,
-                page = (pageIndex % 10) + 1
-            ).getOrNull().orEmpty()
-            for (catTrack in fwTracks) {
-                val track = catTrack.toTrack()
-                if (track.id !in recencyExcluded && track.id != seed.id) {
-                    collectedOnline.putIfAbsent(track.id, track)
-                }
-            }
-        }
-
-        // Internet Archive fallback if online pool is running thin
-        if (collectedOnline.size < batchSize) {
-            val categories = OpenMusicCategory.entries
-            val cat = categories[pageIndex % categories.size]
-            val archiveItems = OpenMusicCatalog.fetchCatalog(
-                category = cat,
-                userQuery = "",
-                limit = 10,
-                page = ((pageIndex / categories.size) % 20) + 1
-            ).getOrNull().orEmpty()
-            for (item in archiveItems.take(6)) {
-                val resolved = OpenMusicCatalog.resolvePlayableTrack(item).getOrNull() ?: continue
-                if (resolved.id !in recencyExcluded && resolved.id != seed.id) {
-                    collectedOnline.putIfAbsent(resolved.id, resolved)
-                }
-            }
-        }
-
-        // Tertiary vibe-locked fallback so pagination never dries up OR shifts mood
+        // Tertiary vibe-locked fallback if all primary sources returned thin results
         if (collectedOnline.size < batchSize / 2) {
             val seedCluster = classifyTrackVibe(seed).cluster
             val clusterSeeds = CLUSTER_DISCOVERY_SEEDS[seedCluster].orEmpty().ifEmpty { ROTATING_DISCOVERY_SEEDS }
             val freshSeed = clusterSeeds[(pageIndex + 3) % clusterSeeds.size]
-            val fallbackFetched = AudiusCatalogClient.searchTracks(
-                query = freshSeed,
-                limit = 20,
-                offset = 0
-            ).getOrNull().orEmpty()
+            val fallbackFetched = withTimeoutOrNull(4_000L) {
+                AudiusCatalogClient.searchTracks(
+                    query = freshSeed,
+                    limit = 16,
+                    offset = 0
+                ).getOrNull().orEmpty()
+            }.orEmpty()
             for (catTrack in fallbackFetched) {
                 val track = catTrack.toTrack()
                 if (track.id != seed.id) {

@@ -1111,6 +1111,8 @@ fun MusicGalleryApp(
 
         if (isHybridOnlineQueue && !HybridEndlessQueueEngine.isLiveRadioTrack(active)) {
             if (isRefillingOnlineQueue) return@LaunchedEffect
+            appScope.launch {
+            if (isRefillingOnlineQueue) return@launch
             isRefillingOnlineQueue = true
             try {
                 val rollingExcludedIds = queueTracks.takeLast(80).map { it.id }.toSet()
@@ -1148,6 +1150,7 @@ fun MusicGalleryApp(
                 android.util.Log.w("MusicGallery", "Online queue auto-refill failed safely", t)
             } finally {
                 isRefillingOnlineQueue = false
+            }
             }
         } else if (lastAutoQueuedSeedId != active.id) {
             lastAutoQueuedSeedId = active.id
@@ -1446,6 +1449,7 @@ fun MusicGalleryApp(
         explorerSegment = 1
         youtubeSubMode = 0
     }
+
     fun likeAndLinkSandboxTrack(track: Track) {
         streamTracksById = streamTracksById + (track.id to track)
         if (track.id !in favorites) {
@@ -1521,6 +1525,73 @@ fun MusicGalleryApp(
         controller.playQueue(preferredQueue, targetIndex)
     }
 
+    fun playStreamTrackWithAlgorithmQueue(
+        streamTrack: Track,
+        siblingTracks: List<Track> = emptyList()
+    ) {
+        val freshness = OnlineFeedFreshnessEngine(activity.applicationContext)
+        runCatching { freshness.recordPlayedTrack(streamTrack) }
+        val topArtists = (weeklyStats.topArtists.map { it.artist } +
+            OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists() +
+            freshness.getLikedArtists()).distinct()
+        val initialQueue = if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
+            HybridEndlessQueueEngine.buildInstantSeedQueue(
+                seed = streamTrack,
+                siblingTracks = siblingTracks,
+                offlineLibrary = tracks,
+                topArtistNames = topArtists,
+                favoriteIds = favorites,
+                config = algorithmConfig,
+                maxUpcoming = 10
+            )
+        } else {
+            listOf(streamTrack)
+        }
+        val onlineMap = initialQueue
+            .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+            .associateBy { it.id }
+        streamTracksById = streamTracksById + onlineMap + (streamTrack.id to streamTrack)
+        val startPage = runCatching { freshness.nextEndlessStartPage() }.getOrDefault(0)
+        endlessOnlinePage = startPage
+        lastAutoQueuedSeedId = null
+        playList(initialQueue, 0)
+
+        if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
+            appScope.launch {
+                if (isRefillingOnlineQueue) return@launch
+                isRefillingOnlineQueue = true
+                try {
+                    val alreadyQueuedIds = initialQueue.map { it.id }.toSet()
+                    val batch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
+                        seed = streamTrack,
+                        offlineLibrary = tracks,
+                        excludedIds = alreadyQueuedIds,
+                        topArtistNames = topArtists,
+                        favoriteIds = favorites,
+                        config = algorithmConfig,
+                        pageIndex = startPage,
+                        batchSize = 10
+                    ).filter { it.id !in alreadyQueuedIds }
+                    endlessOnlinePage = startPage + 1
+                    if (batch.isNotEmpty()) {
+                        val onlineEntries = batch
+                            .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
+                            .associateBy { it.id }
+                        if (onlineEntries.isNotEmpty()) {
+                            streamTracksById = streamTracksById + onlineEntries
+                        }
+                        controller.addAllToQueue(batch)
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    android.util.Log.w("MusicGallery", "Online endless queue fetch failed safely", t)
+                } finally {
+                    isRefillingOnlineQueue = false
+                }
+            }
+        }
+    }
     LaunchedEffect(pendingNotifAction, tracks.size, daylistMix) {
         val action = pendingNotifAction ?: return@LaunchedEffect
         val openedEventId = activity?.intent?.getLongExtra(MusicGalleryNotificationCenter.EXTRA_NOTIF_EVENT_ID, -1L) ?: -1L
@@ -2274,48 +2345,13 @@ fun MusicGalleryApp(
                                             libraryViewModel.toggleFavorite(favTrack.id)
                                         },
                                         onPlayStreamTrack = { streamTrack ->
-                                            val freshness = OnlineFeedFreshnessEngine(activity.applicationContext)
-                                            runCatching { freshness.recordPlayedTrack(streamTrack) }
-                                            streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
-                                            val startPage = runCatching { freshness.nextEndlessStartPage() }.getOrDefault(0)
-                                            endlessOnlinePage = startPage
-                                            lastAutoQueuedSeedId = null
-                                            playList(listOf(streamTrack), 0)
-                                            if (algorithmConfig.autoQueueSimilar && !HybridEndlessQueueEngine.isLiveRadioTrack(streamTrack)) {
-                                                appScope.launch {
-                                                    if (isRefillingOnlineQueue) return@launch
-                                                    isRefillingOnlineQueue = true
-                                                    try {
-                                                        val batch = HybridEndlessQueueEngine.fetchNextEndlessBatch(
-                                                            seed = streamTrack,
-                                                            offlineLibrary = tracks,
-                                                            excludedIds = setOf(streamTrack.id),
-                                                            topArtistNames = (weeklyStats.topArtists.map { it.artist } +
-                                                                OfficialOAuthStore(context.applicationContext).getSyncedTasteArtists() +
-                                                                freshness.getLikedArtists()).distinct(),
-                                                            favoriteIds = favorites,
-                                                            config = algorithmConfig,
-                                                            pageIndex = startPage,
-                                                            batchSize = 10
-                                                        )
-                                                        endlessOnlinePage = startPage + 1
-                                                        if (batch.isNotEmpty()) {
-                                                            val onlineEntries = batch
-                                                                .filter { HybridEndlessQueueEngine.isOnlineTrack(it) }
-                                                                .associateBy { it.id }
-                                                            if (onlineEntries.isNotEmpty()) {
-                                                                streamTracksById = streamTracksById + onlineEntries
-                                                            }
-                                                            controller.addAllToQueue(batch)
-                                                        }
-                                                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                                                        throw ce
-                                                    } catch (t: Throwable) {
-                                                        android.util.Log.w("MusicGallery", "Online endless queue fetch failed safely", t)
-                                                    } finally {
-                                                        isRefillingOnlineQueue = false
-                                                    }
-                                                }
+                                            playStreamTrackWithAlgorithmQueue(streamTrack)
+                                        },
+                                        onPlayStreamQueue = { queueList, idx ->
+                                            val seed = queueList.getOrNull(idx)
+                                            if (seed != null) {
+                                                val siblings = queueList.drop(idx + 1) + queueList.take(idx)
+                                                playStreamTrackWithAlgorithmQueue(seed, siblingTracks = siblings)
                                             }
                                         },
                                         onOpenStreamingHub = { tabIdx ->
@@ -2430,8 +2466,7 @@ fun MusicGalleryApp(
                                             controller.seekTo(tsMs)
                                         },
                                         onPlayStreamTrack = { streamTrack ->
-                                            streamTracksById = streamTracksById + (streamTrack.id to streamTrack)
-                                            playList(listOf(streamTrack), 0)
+                                            playStreamTrackWithAlgorithmQueue(streamTrack)
                                         },
                                         onOpenStreamingHub = { tabIdx ->
                                             streamingHubTab = tabIdx
