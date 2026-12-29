@@ -3440,7 +3440,27 @@ fun MusicGalleryApp(
                                     onClearUpcomingQueue = {
                                         com.prathyushin.musicgallery.playback.UnifiedQueueRepository.clearUpcoming()
                                         if (activeAudioEngine == 0) controller.clearUpcomingQueue()
-                                        Toast.makeText(context, "Cleared upcoming queue", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Cleared upcoming queue (tap Undo to restore)", Toast.LENGTH_SHORT).show()
+                                    },
+                                    canUndoQueue = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.canUndoQueue.collectAsState().value,
+                                    onUndoQueueChange = {
+                                        val restored = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.undoLastChange()
+                                        if (restored != null) {
+                                            if (activeAudioEngine == 0) {
+                                                controller.syncQueuePreservingPlayback(restored.tracks, restored.activeIndex)
+                                            }
+                                            Toast.makeText(context, "Queue restored (${restored.tracks.size} tracks)", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onDeduplicateQueue = {
+                                        val removed = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.deduplicateQueue()
+                                        if (removed > 0) {
+                                            val updated = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+                                            if (activeAudioEngine == 0) {
+                                                controller.syncQueuePreservingPlayback(updated.tracks, updated.activeIndex)
+                                            }
+                                            Toast.makeText(context, "Removed $removed duplicate${if (removed == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                     onOpenArtist = { artistName ->
                                         val artistGroup = artists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }

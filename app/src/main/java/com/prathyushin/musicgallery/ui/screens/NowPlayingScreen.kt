@@ -62,6 +62,8 @@ import com.prathyushin.musicgallery.ui.components.MusicGalleryIcons
 import com.prathyushin.musicgallery.ui.components.MusicVideoCompanionSheet
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.Path
@@ -143,6 +145,7 @@ import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerNowPlayingStage
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.QueueHealthHelper
 import com.prathyushin.musicgallery.playback.DetectedAudioOutput
 import com.prathyushin.musicgallery.playback.DeviceAudioProfile
 import com.prathyushin.musicgallery.ui.components.AudioOutputProfileSheet
@@ -219,6 +222,9 @@ fun NowPlayingScreen(
     onCancelSleepTimer: () -> Unit,
     onSaveQueueAsPlaylist: ((String, List<Long>) -> Unit)? = null,
     onClearUpcomingQueue: (() -> Unit)? = null,
+    canUndoQueue: Boolean = false,
+    onUndoQueueChange: (() -> Unit)? = null,
+    onDeduplicateQueue: (() -> Unit)? = null,
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
     audioOutput: DetectedAudioOutput? = null,
@@ -1571,17 +1577,54 @@ fun NowPlayingScreen(
             containerColor = Color(0xFF141419)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                val remainingLabel = remember(queueTracks, safeIndex, positionMs) {
+                    val remMs = QueueHealthHelper.computeRemainingDurationMs(queueTracks, safeIndex, positionMs)
+                    QueueHealthHelper.formatRemainingDuration(remMs)
+                }
+                val duplicateCount = remember(queueTracks, safeIndex) {
+                    QueueHealthHelper.findDuplicateIndices(queueTracks, safeIndex).size
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Up Next (${queueTracks.size})",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = LiquidColors.TextPrimary
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Up Next (${queueTracks.size})",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LiquidColors.TextPrimary
+                        )
+                        if (remainingLabel.isNotBlank()) {
+                            Text(
+                                text = remainingLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiquidColors.TextSecondary
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (canUndoQueue && onUndoQueueChange != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.accent.copy(alpha = 0.20f))
+                                    .clickable { onUndoQueueChange() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Undo, "Undo queue change", tint = palette.accent, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Undo",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.accent
+                                )
+                            }
+                        }
                         if (onSaveQueueAsPlaylist != null && queueTracks.isNotEmpty()) {
                             IconButton(
                                 onClick = {
@@ -1601,6 +1644,25 @@ fun NowPlayingScreen(
                                 Icon(Icons.Rounded.DeleteSweep, "Clear upcoming queue", tint = LiquidColors.TextSecondary)
                             }
                         }
+                    }
+                }
+                if (duplicateCount > 0 && onDeduplicateQueue != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickable { onDeduplicateQueue() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.FilterList, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Remove $duplicateCount duplicate${if (duplicateCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.accent
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))

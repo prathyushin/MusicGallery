@@ -17,6 +17,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.prathyushin.musicgallery.data.LongTrackBookmarkStore
 import com.prathyushin.musicgallery.model.PodcastEpisode
 import com.prathyushin.musicgallery.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +127,7 @@ class PlaybackController(
             listeningTracker.onPlaybackStateChanged(activeId, activeDur, isPlaying, now)?.let(onListeningFlushed)
             if (!isPlaying) {
                 listeningTracker.flush(now)?.let(onListeningFlushed)
+                saveCurrentLongTrackBookmark()
             }
             if (isPlaying) startPositionTicker() else stopPositionTicker()
             syncSnapshot()
@@ -345,16 +347,72 @@ class PlaybackController(
         }
     }
 
+    private fun saveCurrentLongTrackBookmark() {
+        val active = controller ?: return
+        val mediaId = active.currentMediaItem?.mediaId ?: return
+        val dur = active.duration
+        val pos = active.currentPosition
+        if (LongTrackBookmarkStore.isLongTrack(dur)) {
+            LongTrackBookmarkStore.savePositionIfLong(appContext, mediaId, pos, dur)
+        }
+    }
+
     fun playQueue(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty() || index !in tracks.indices) return
         val target = tracks[index]
+        val startPosMs = LongTrackBookmarkStore.getBookmarkMs(
+            context = appContext,
+            trackKey = target.id.toString(),
+            durationMs = target.durationMs
+        )
         enqueueOrRun {
+            saveCurrentLongTrackBookmark()
             controller?.apply {
                 setPlaybackParameters(PlaybackParameters(1.0f))
                 _playbackSpeed.value = 1.0f
-                setMediaItems(tracks.map(::toMediaItem), index, 0L)
+                setMediaItems(tracks.map(::toMediaItem), index, startPosMs)
                 prepare()
                 play()
+                syncQueue()
+                syncSnapshot()
+            }
+        }
+    }
+
+    /**
+     * Syncs Media3's queue items to [tracks] at [activeIndex] (used by Undo & Deduplicate).
+     * If the currently playing track is unchanged, updates only the items before/after it so
+     * audio continues seamlessly without a glitch or restart.
+     */
+    fun syncQueuePreservingPlayback(tracks: List<Track>, activeIndex: Int) {
+        if (tracks.isEmpty() || activeIndex !in tracks.indices) return
+        enqueueOrRun {
+            val active = controller ?: return@enqueueOrRun
+            val targetId = tracks[activeIndex].id.toString()
+            val curIdx = active.currentMediaItemIndex
+            val curId = active.currentMediaItem?.mediaId
+            if (curIdx in 0 until active.mediaItemCount && curId == targetId) {
+                if (active.mediaItemCount > curIdx + 1) {
+                    active.removeMediaItems(curIdx + 1, active.mediaItemCount)
+                }
+                if (curIdx > 0) {
+                    active.removeMediaItems(0, curIdx)
+                }
+                val beforeItems = tracks.take(activeIndex).map(::toMediaItem)
+                val afterItems = tracks.drop(activeIndex + 1).map(::toMediaItem)
+                if (beforeItems.isNotEmpty()) active.addMediaItems(0, beforeItems)
+                if (afterItems.isNotEmpty()) active.addMediaItems(afterItems)
+                syncQueue()
+                syncSnapshot()
+            } else {
+                val startPosMs = LongTrackBookmarkStore.getBookmarkMs(
+                    context = appContext,
+                    trackKey = targetId,
+                    durationMs = tracks[activeIndex].durationMs
+                )
+                active.setMediaItems(tracks.map(::toMediaItem), activeIndex, startPosMs)
+                active.prepare()
+                active.play()
                 syncQueue()
                 syncSnapshot()
             }

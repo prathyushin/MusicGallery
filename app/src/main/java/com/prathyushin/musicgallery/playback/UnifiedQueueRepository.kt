@@ -72,6 +72,26 @@ object UnifiedQueueRepository {
     private val _state = MutableStateFlow(UnifiedQueueState())
     val state: StateFlow<UnifiedQueueState> = _state.asStateFlow()
 
+    private val undoStack = QueueUndoStack(maxDepth = 5)
+    private val _canUndoQueue = MutableStateFlow(false)
+    val canUndoQueue: StateFlow<Boolean> = _canUndoQueue.asStateFlow()
+    private val _undoReason = MutableStateFlow<String?>(null)
+    val undoReason: StateFlow<String?> = _undoReason.asStateFlow()
+
+    private fun pushUndoSnapshot(prev: UnifiedQueueState, reason: String) {
+        if (prev.entries.isEmpty()) return
+        undoStack.push(QueueUndoSnapshot(entries = prev.entries.toList(), activeIndex = prev.activeIndex, reason = reason))
+        _canUndoQueue.value = undoStack.canUndo()
+        _undoReason.value = undoStack.peekReason()
+    }
+
+    @Synchronized
+    fun clearUndoHistory() {
+        undoStack.clear()
+        _canUndoQueue.value = false
+        _undoReason.value = null
+    }
+
     val currentGeneration: Long
         get() = _state.value.queueGeneration
 
@@ -95,6 +115,10 @@ object UnifiedQueueRepository {
         upcomingOrigin: QueueOrigin = QueueOrigin.CONTEXT
     ): Long {
         if (tracks.isEmpty()) return _state.value.queueGeneration
+        val prevState = _state.value
+        if (prevState.entries.size >= 2) {
+            pushUndoSnapshot(prevState, "Replaced queue")
+        }
         val deduped = LinkedHashMap<String, Track>(tracks.size)
         tracks.forEach { t ->
             deduped.putIfAbsent(t.resolvedStableKey(), t)
@@ -359,6 +383,7 @@ object UnifiedQueueRepository {
     fun removeItem(index: Int): Boolean {
         val current = _state.value
         if (index !in current.entries.indices || current.entries.size <= 1) return false
+        pushUndoSnapshot(current, "Removed track")
         val mutable = current.entries.toMutableList()
         mutable.removeAt(index)
         val newActive = when {
@@ -376,11 +401,63 @@ object UnifiedQueueRepository {
     fun clearUpcoming(): Boolean {
         val current = _state.value
         if (current.activeIndex < 0 || current.entries.size <= current.activeIndex + 1) return false
+        pushUndoSnapshot(current, "Cleared upcoming")
         val kept = current.entries.take(current.activeIndex + 1)
         val updated = current.copy(entries = kept)
         _state.value = updated
         persistSnapshot(updated)
         return true
+    }
+
+    /**
+     * Removes duplicate tracks from the queue (by ID, stableKey, or normalized title+artist)
+     * while keeping the currently playing track untouched and saving an undo snapshot first.
+     * Returns the number of removed duplicate entries.
+     */
+    @Synchronized
+    fun deduplicateQueue(): Int {
+        val current = _state.value
+        val dupIndices = QueueHealthHelper.findDuplicateIndices(current.tracks, current.activeIndex)
+        if (dupIndices.isEmpty()) return 0
+        pushUndoSnapshot(current, "Removed duplicates")
+        val dupSet = dupIndices.toHashSet()
+        val kept = ArrayList<QueueEntry>(current.entries.size - dupSet.size)
+        var newActive = current.activeIndex
+        current.entries.forEachIndexed { idx, entry ->
+            if (idx in dupSet) {
+                if (idx < current.activeIndex) newActive--
+            } else {
+                kept.add(entry)
+            }
+        }
+        val updated = current.copy(
+            entries = kept,
+            activeIndex = newActive.coerceIn(0, (kept.size - 1).coerceAtLeast(0))
+        )
+        _state.value = updated
+        persistSnapshot(updated)
+        return dupSet.size
+    }
+
+    /**
+     * Restores the most recent queue snapshot (e.g., after an accidental Clear Upcoming,
+     * Remove Track, Deduplicate, or Queue Replace). Returns the restored state or null.
+     */
+    @Synchronized
+    fun undoLastChange(): UnifiedQueueState? {
+        val snap = undoStack.pop() ?: return null
+        _canUndoQueue.value = undoStack.canUndo()
+        _undoReason.value = undoStack.peekReason()
+        val nextGen = generationCounter.incrementAndGet()
+        val restored = _state.value.copy(
+            entries = snap.entries,
+            activeIndex = snap.activeIndex.coerceIn(0, (snap.entries.size - 1).coerceAtLeast(0)),
+            queueGeneration = nextGen
+        )
+        _state.value = restored
+        publishCoordinatorTransition(restored)
+        persistSnapshot(restored)
+        return restored
     }
 
     @Synchronized
