@@ -60,6 +60,7 @@ class PlaybackController(
 
     private var tickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    var onSleepTimerExpired: (() -> Unit)? = null
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -566,6 +567,7 @@ class PlaybackController(
                     enqueueOrRun {
                         controller?.pause()
                         controller?.volume = 1.0f
+                        onSleepTimerExpired?.invoke()
                     }
                     break
                 }

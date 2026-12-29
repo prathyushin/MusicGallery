@@ -222,6 +222,14 @@ fun GlassPlayerCollectionDetailScreen(
     }
 
     var showHeaderMenu by remember { mutableStateOf(false) }
+    val offlineTracks = remember(detail.tracks) {
+        detail.tracks.filter { com.prathyushin.musicgallery.playback.OfflineQueueGuard.isTrackPlayableOffline(it) }
+    }
+    val hasMixedOnlineAndOffline = offlineTracks.isNotEmpty() && offlineTracks.size < detail.tracks.size
+    var offlineOnlyFilter by remember(detail.title, detail.playlistId) { mutableStateOf(false) }
+    val displayedTracks = remember(detail.tracks, offlineTracks, offlineOnlyFilter, hasMixedOnlineAndOffline) {
+        if (offlineOnlyFilter && hasMixedOnlineAndOffline) offlineTracks else detail.tracks
+    }
     val editablePlaylistId = detail.playlistId?.takeIf { it != 0L }
     val editableAlbumId = detail.albumId?.takeIf { it != 0L }
     val canEditArtwork = editablePlaylistId != null || editableAlbumId != null
@@ -503,7 +511,48 @@ fun GlassPlayerCollectionDetailScreen(
             }
 
             // 2. Quiet Hairline Tracklist Over the Seamless Color Field
-            if (detail.tracks.isEmpty()) {
+            if (hasMixedOnlineAndOffline) {
+                item(key = "collection_offline_filter") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (offlineOnlyFilter) rawTheme.playPillColor.copy(alpha = 0.24f)
+                                    else rawTheme.primaryText.copy(alpha = 0.08f)
+                                )
+                                .border(
+                                    width = 0.8.dp,
+                                    color = if (offlineOnlyFilter) rawTheme.playPillColor.copy(alpha = 0.65f)
+                                    else rawTheme.primaryText.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { offlineOnlyFilter = !offlineOnlyFilter }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = if (offlineOnlyFilter) {
+                                    "Offline Ready (${offlineTracks.size}) · Tap for All"
+                                } else {
+                                    "Offline Ready (${offlineTracks.size}/${detail.tracks.size})"
+                                },
+                                style = typeTokens.audioSpecLabel.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (offlineOnlyFilter) rawTheme.primaryText else rawTheme.secondaryText
+                            )
+                        }
+                    }
+                }
+            }
+            if (displayedTracks.isEmpty()) {
                 item {
                     Box(modifier = Modifier.padding(20.dp)) {
                         EmptyLibraryState(
@@ -513,7 +562,7 @@ fun GlassPlayerCollectionDetailScreen(
                     }
                 }
             } else {
-                itemsIndexed(detail.tracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                itemsIndexed(displayedTracks, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
                     val isPlayingTrack = track.id == currentTrackId
                     val isFav = track.id in favorites
                     var showTrackMenu by remember(track.id) { mutableStateOf(false) }
@@ -522,7 +571,7 @@ fun GlassPlayerCollectionDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onPlayTracks(detail.tracks, index) }
+                                .clickable { onPlayTracks(displayedTracks, index) }
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

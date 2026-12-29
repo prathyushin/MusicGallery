@@ -1075,6 +1075,13 @@ fun MusicGalleryApp(
         return false
     }
 
+    LaunchedEffect(controller, ytClientController, jioSaavnController) {
+        controller.onSleepTimerExpired = {
+            ytClientController.pause()
+            jioSaavnController.pause()
+            pauseWebSandboxNow()
+        }
+    }
     LaunchedEffect(ytClientController) {
         ytClientController.onOfflineBufferStalled = { ytTrack, posMs ->
             triggerOfflineFailover(ytTrack.toTrack(), stalledPositionMs = posMs)

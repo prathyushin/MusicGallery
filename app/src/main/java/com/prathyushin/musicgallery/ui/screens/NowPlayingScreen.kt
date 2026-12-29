@@ -236,7 +236,7 @@ fun NowPlayingScreen(
     var lyrics by remember(track.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
     var lyricsSource by remember(track.id) { mutableStateOf("None") }
     var lyricsLoading by remember(track.id) { mutableStateOf(false) }
-    var lyricOffsetMs by remember(track.id) { mutableStateOf(0L) }
+    var lyricOffsetMs by remember(track.id) { mutableStateOf(com.prathyushin.musicgallery.data.LyricsOffsetStore.getOffsetMs(context, track)) }
     var carMode by remember { mutableStateOf(false) }
     var showOutputSheet by remember { mutableStateOf(false) }
     var songNotes by remember(track.id) { mutableStateOf<List<MusicGalleryDatabase.SongNote>>(emptyList()) }
@@ -1759,7 +1759,11 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.10f))
-                                .clickable { lyricOffsetMs -= 500L }
+                                .clickable {
+                                    lyricOffsetMs = com.prathyushin.musicgallery.data.LyricsOffsetStore.setOffsetMs(
+                                        context, track, lyricOffsetMs - 500L
+                                    )
+                                }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text("-0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
@@ -1767,13 +1771,25 @@ fun NowPlayingScreen(
                         Text(
                             text = "${if (lyricOffsetMs >= 0) "+" else ""}${lyricOffsetMs / 1000f}s",
                             color = palette.accent,
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    lyricOffsetMs = com.prathyushin.musicgallery.data.LyricsOffsetStore.setOffsetMs(
+                                        context, track, 0L
+                                    )
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.10f))
-                                .clickable { lyricOffsetMs += 500L }
+                                .clickable {
+                                    lyricOffsetMs = com.prathyushin.musicgallery.data.LyricsOffsetStore.setOffsetMs(
+                                        context, track, lyricOffsetMs + 500L
+                                    )
+                                }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text("+0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
@@ -1917,8 +1933,20 @@ fun NowPlayingScreen(
                                     showTimerDialog = false
                                 }
                             ) {
-                                Text("$count ${if (count == 1) "song" else "songs"}")
+                                Text(if (count == 1) "End of song" else "$count songs")
                             }
+                        }
+                    }
+                    if (sleepTimerRemainingMs != null) {
+                        TextButton(
+                            onClick = {
+                                val nextMins = ((sleepTimerRemainingMs / 60_000L).toInt() + 10).coerceAtLeast(10)
+                                onSetSleepTimer(nextMins)
+                                showTimerDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("+10 minutes (extend timer)", color = palette.accent, modifier = Modifier.fillMaxWidth())
                         }
                     }
                     if (sleepTimerRemainingMs != null || sleepSongsRemaining != null) {
