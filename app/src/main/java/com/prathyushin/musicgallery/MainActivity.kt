@@ -2729,7 +2729,9 @@ fun MusicGalleryApp(
                             playerTrack?.let { track ->
                                 val effectiveQueue = if (playerQueue.isNotEmpty()) playerQueue else listOf(track)
                                 val effectiveIdx = effectiveQueue.indexOfFirst {
-                                    it.id == track.id || (it.stableTrackKey.isNotBlank() && it.stableTrackKey == track.stableTrackKey)
+                                    it.id == track.id ||
+                                        (it.stableTrackKey.isNotBlank() && it.stableTrackKey == track.stableTrackKey) ||
+                                        (!it.contentUri.isNullOrBlank() && it.contentUri == track.contentUri)
                                 }.coerceAtLeast(0)
                                 NowPlayingScreen(
                                     queueTracks = effectiveQueue,
@@ -2812,8 +2814,21 @@ fun MusicGalleryApp(
                                         controller.playQueue(listOf(replacement), 0)
                                     },
                                     onPageSelected = { idx ->
+                                        val chosen = effectiveQueue.getOrNull(idx)
+                                        val isAlreadyActive = chosen != null && (
+                                            chosen.id == track.id ||
+                                                (chosen.stableTrackKey.isNotBlank() && chosen.stableTrackKey == track.stableTrackKey) ||
+                                                (!chosen.contentUri.isNullOrBlank() && chosen.contentUri == track.contentUri)
+                                        )
+                                        if (isAlreadyActive) return@NowPlayingScreen
                                         when {
-                                            activeEngineIsYt -> ytClientController.playQueueAt(idx)
+                                            activeEngineIsYt -> {
+                                                val chosenVid = chosen?.let { YtClientDomBridge.extractVideoId(it) }
+                                                val ytIdx = if (chosenVid != null) {
+                                                    ytClientController.tracks.indexOfFirst { it.videoId == chosenVid }
+                                                } else idx
+                                                if (ytIdx >= 0) ytClientController.playQueueAt(ytIdx)
+                                            }
                                             sandboxActiveForPlayer -> {
                                                 val chosen = effectiveQueue.getOrNull(idx)
                                                 val vid = chosen?.let { YtClientDomBridge.extractVideoId(it) }

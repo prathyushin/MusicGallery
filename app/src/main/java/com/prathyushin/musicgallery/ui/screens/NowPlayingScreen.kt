@@ -258,15 +258,27 @@ fun NowPlayingScreen(
         lyricsLoading = false
     }
 
+    fun isSameTrack(a: Track, b: Track): Boolean {
+        if (a.id == b.id) return true
+        if (a.stableTrackKey.isNotBlank() && a.stableTrackKey == b.stableTrackKey) return true
+        if (!a.contentUri.isNullOrBlank() && a.contentUri == b.contentUri) return true
+        return false
+    }
+
+    var pagerReadyForSwipes by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState.settledPage) {
         val page = pagerState.settledPage
-        if (page in queueTracks.indices && queueTracks[page].id != track.id) {
+        if (!pagerReadyForSwipes) {
+            pagerReadyForSwipes = true
+            return@LaunchedEffect
+        }
+        if (page in queueTracks.indices && !isSameTrack(queueTracks[page], track)) {
             onPageSelected(page)
         }
     }
 
-    LaunchedEffect(track.id, queueTracks.size) {
-        val targetPage = queueTracks.indexOfFirst { it.id == track.id }
+    LaunchedEffect(track.id, track.stableTrackKey, queueTracks.size) {
+        val targetPage = queueTracks.indexOfFirst { isSameTrack(it, track) }
         if (targetPage >= 0 && pagerState.currentPage != targetPage) {
             pagerState.scrollToPage(targetPage)
         }

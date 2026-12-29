@@ -252,6 +252,12 @@ class YtClientController {
 
     fun playQueueAt(index: Int) {
         val target = tracks.getOrNull(index) ?: return
+        if (playbackState.currentTrack?.videoId == target.videoId) {
+            if (!playbackState.isPlaying && !playbackState.isBuffering) {
+                resume()
+            }
+            return
+        }
         playTrack(target)
     }
 
