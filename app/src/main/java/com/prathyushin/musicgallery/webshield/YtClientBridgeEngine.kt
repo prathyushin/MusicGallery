@@ -1,5 +1,7 @@
 package com.prathyushin.musicgallery.webshield
 
+import com.prathyushin.musicgallery.explorer.api.NuclearSwitch
+
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.model.TrackSource
 import org.json.JSONArray
@@ -720,7 +722,8 @@ object YtClientDomBridge {
      * immediately without getting stuck on a 1x1 hidden WebView's virtualized DOM.
      */
     suspend fun fetchCatalogViaHttp(query: String, quickFilterLabel: String): List<YtClientTrack> =
-        fetchCatalogPage(query = query, quickFilterLabel = quickFilterLabel).tracks
+        if (NuclearSwitch.isArmed()) emptyList()
+        else fetchCatalogPage(query = query, quickFilterLabel = quickFilterLabel).tracks
 
     /**
      * Unlimited multi-pass YouTube Music & YouTube search with continuation pagination.
@@ -737,6 +740,7 @@ object YtClientDomBridge {
         continuationToken: String? = null,
         pageIndex: Int = 1
     ): YtCatalogPage = withContext(Dispatchers.IO) {
+        if (NuclearSwitch.isArmed()) return@withContext YtCatalogPage(emptyList(), null)
         val clean = query.trim()
         val effectiveQuery = if (clean.isNotEmpty()) {
             clean
@@ -837,6 +841,7 @@ object YtClientDomBridge {
         continuationToken: String? = null,
         pageIndex: Int = 1
     ): YtCatalogPage = withContext(Dispatchers.IO) {
+        if (NuclearSwitch.isArmed()) return@withContext YtCatalogPage(emptyList(), null)
         val clean = query.trim()
         val effectiveQuery = if (clean.isNotEmpty()) {
             if (clean.contains("podcast", ignoreCase = true) || clean.contains("episode", ignoreCase = true)) {
@@ -953,6 +958,7 @@ object YtClientDomBridge {
      */
     suspend fun fetchCreatorPodcastEpisodes(creatorName: String): List<YtClientTrack> =
         withContext(Dispatchers.IO) {
+            if (NuclearSwitch.isArmed()) return@withContext emptyList()
             val clean = creatorName.trim()
             if (clean.isEmpty()) return@withContext emptyList()
             val (podHits, exactHits) = coroutineScope {
@@ -981,6 +987,7 @@ object YtClientDomBridge {
      * Fetches live autocomplete search suggestions for instant song/artist discovery.
      */
     suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        if (NuclearSwitch.isArmed()) return@withContext emptyList()
         val clean = query.trim()
         if (clean.length < 2) return@withContext emptyList()
 
@@ -1374,6 +1381,7 @@ object YtClientDomBridge {
      */
     suspend fun fetchNextUpTracks(videoId: String): List<YtClientTrack> =
         withContext(Dispatchers.IO) {
+            if (NuclearSwitch.isArmed()) return@withContext emptyList()
             val safeId = videoId.trim().replace(Regex("""[^A-Za-z0-9_-]"""), "")
             if (safeId.length < 8) return@withContext emptyList()
             runCatching {

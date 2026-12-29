@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Single source of truth for enabling or killing the isolated YouTube Explorer module.
- * Default is OFF. A remote kill switch always overrides the local user preference.
+ * Default is OFF. Both [NuclearSwitch] and a remote kill switch always override the local user preference.
  */
 object ExplorerFeatureFlags {
     private const val PREFS_NAME = "mg_explorer_feature_flags"
@@ -25,6 +25,7 @@ object ExplorerFeatureFlags {
     }
 
     fun isYoutubeExplorerEnabled(context: Context, defaultEnabled: Boolean = false): Boolean {
+        if (NuclearSwitch.isArmed(context)) return false
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val remoteKilled = prefs.getBoolean(KEY_YT_REMOTE_KILLED, false)
         if (remoteKilled) return false
@@ -41,6 +42,10 @@ object ExplorerFeatureFlags {
     }
 
     fun setYoutubeExplorerEnabled(context: Context, enabled: Boolean) {
+        if (NuclearSwitch.isArmed(context)) {
+            _youtubeEnabled.value = false
+            return
+        }
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_YT_LOCAL_ENABLED, enabled).apply()
         _youtubeEnabled.value = isYoutubeExplorerEnabled(context)

@@ -130,6 +130,7 @@ import androidx.compose.ui.unit.sp
 import com.prathyushin.musicgallery.AppVersion
 import com.prathyushin.musicgallery.explorer.ExplorerPluginRegistry
 import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
+import com.prathyushin.musicgallery.explorer.api.NuclearSwitch
 import com.prathyushin.musicgallery.R
 import com.prathyushin.musicgallery.data.AccentPreset
 import com.prathyushin.musicgallery.data.AppCustomization
@@ -593,9 +594,9 @@ private fun SettingsHomeList(
                         subtitle = "Desktop, Web & Connected Devices",
                         onClick = { onNavigate(SettingsPage.COMMERCIAL_REMOTES) }
                     )
-                    if (ExplorerPluginRegistry.youtubePlugin != null) {
+                    val settingsContext = LocalContext.current
+                    if (!NuclearSwitch.isArmed(settingsContext) && ExplorerPluginRegistry.youtubePlugin != null) {
                         TelegramSettingsDivider()
-                        val settingsContext = LocalContext.current
                         val ytFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
                         LaunchedEffect(Unit) { ExplorerFeatureFlags.syncFromPrefs(settingsContext, defaultEnabled = true) }
                         TelegramSettingsRow(

@@ -170,6 +170,7 @@ import com.prathyushin.musicgallery.ui.adaptive.rememberIsTelevision
 import com.prathyushin.musicgallery.ui.tv.TvAppScaffold
 import com.prathyushin.musicgallery.ui.components.ActiveSeason
 import com.prathyushin.musicgallery.explorer.api.ExplorerFeatureFlags
+import com.prathyushin.musicgallery.explorer.api.NuclearSwitch
 import com.prathyushin.musicgallery.explorer.ExplorerPluginRegistry
 import com.prathyushin.musicgallery.ui.components.AppDestination
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
@@ -567,7 +568,8 @@ fun MusicGalleryApp(
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     val youtubePlugin = ExplorerPluginRegistry.youtubePlugin
     val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
-    val youtubeExplorerEnabled = youtubePlugin != null && youtubeFlagEnabled
+    val nuclearArmed = NuclearSwitch.isArmed(context)
+    val youtubeExplorerEnabled = !nuclearArmed && youtubePlugin != null && youtubeFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // Unified Streaming World
     var youtubeSubMode by remember { mutableStateOf(0) }
     var showStreamingSelfHealSheet by remember { mutableStateOf(false) }
@@ -927,6 +929,15 @@ fun MusicGalleryApp(
         }
     }
 
+    LaunchedEffect(youtubeExplorerEnabled) {
+        if (!youtubeExplorerEnabled) {
+            explorerSegment = 0
+            ytClientController.pause()
+            pauseWebSandboxNow()
+            activeSandboxTrack = null
+            if (activeAudioEngine != 0) activeAudioEngine = 0
+        }
+    }
     LaunchedEffect(ytClientController, favorites) {
         ytClientController.isFavoriteTrackProvider = { id -> id in favorites }
     }
@@ -1995,10 +2006,12 @@ fun MusicGalleryApp(
             return@CompositionLocalProvider
         }
         Box(Modifier.fillMaxSize()) {
-            YtClientHiddenEngines(
-                controller = ytClientController,
-                isActiveEngine = activeEngineIsYt
-            )
+            if (youtubeExplorerEnabled) {
+                YtClientHiddenEngines(
+                    controller = ytClientController,
+                    isActiveEngine = activeEngineIsYt
+                )
+            }
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
                     PodcastStudioScreen(

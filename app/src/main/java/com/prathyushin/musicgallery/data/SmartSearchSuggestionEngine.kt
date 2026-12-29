@@ -2,6 +2,7 @@ package com.prathyushin.musicgallery.data
 
 import android.content.Context
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.explorer.api.NuclearSwitch
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -382,7 +383,11 @@ object SmartSearchSuggestionEngine {
 
         val liveRaw = fetchGoogleSuggest(queryForOnline)
             .ifEmpty {
-                runCatching { YtClientDomBridge.fetchSearchSuggestions(queryForOnline) }.getOrDefault(emptyList())
+                if (NuclearSwitch.isArmed()) {
+                    emptyList()
+                } else {
+                    runCatching { YtClientDomBridge.fetchSearchSuggestions(queryForOnline) }.getOrDefault(emptyList())
+                }
             }
 
         val merged = LinkedHashMap<String, SmartSearchSuggestion>()
