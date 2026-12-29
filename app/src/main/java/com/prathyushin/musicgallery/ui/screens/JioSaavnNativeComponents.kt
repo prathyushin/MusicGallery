@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -471,13 +472,20 @@ fun JioSaavnHiddenEngines(
     if (active || controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
+                .offset(x = (-10000).dp, y = (-10000).dp)
                 .size(1.dp)
-                .alpha(0.01f)
+                .alpha(0f)
         ) {
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(240, 240)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        isClickable = false
+                        isLongClickable = false
+                        importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         WebSandboxHardener.applySandboxSettings(this)
                         settings.mediaPlaybackRequiresUserGesture = false
                         webChromeClient = WebChromeClient()
@@ -532,7 +540,7 @@ fun JioSaavnHiddenEngines(
                         Text("Duration: ${track.durationText}", style = MaterialTheme.typography.bodySmall, color = LiquidColors.TextSecondary)
                     }
                     Text(
-                        "Source: JioSaavn Sandbox · Protected by Brave-Shielded ad & tracker blocker (${controller.blockedCount} blocked this session).",
+                        "Source: JioSaavn · Protected by built-in Ad & Tracker Shield (${controller.blockedCount} blocked this session).",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )
@@ -561,7 +569,7 @@ fun JioSaavnHiddenEngines(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Isolated Web Sandbox running with Brave-style network, tracker, pop-up & cosmetic ad protection.",
+                        "Protected audio stream running with built-in network, tracker, pop-up & ad shield.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LiquidColors.TextSecondary
                     )

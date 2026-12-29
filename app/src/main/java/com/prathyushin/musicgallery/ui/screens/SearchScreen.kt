@@ -530,7 +530,7 @@ fun SearchScreen(
                     if (jioSaavnHits.isNotEmpty() && onPlayJioSaavnTrack != null) {
                         item(key = "jiosaavn_search_section_header") {
                             Text(
-                                text = "JIOSAAVN SANDBOX (${jioSaavnHits.size})",
+                                text = "JIOSAAVN (${jioSaavnHits.size})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFF2BC5B4),
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)

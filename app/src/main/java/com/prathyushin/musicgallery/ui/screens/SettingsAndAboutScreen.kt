@@ -618,11 +618,11 @@ private fun SettingsHomeList(
                         TelegramSettingsRow(
                             icon = Icons.Rounded.Explore,
                             badgeColor = Color(0xFF2BC5B4),
-                            title = "JioSaavn Brave-Shielded Sandbox",
+                            title = "JioSaavn Catalog",
                             subtitle = if (jioSaavnFlagEnabled) {
                                 "On · Top Charts, Top Hits & Playlists pipelined into Explore"
                             } else {
-                                "Off · JioSaavn sandbox paused"
+                                "Off · JioSaavn catalog hidden"
                             },
                             checked = jioSaavnFlagEnabled,
                             onClick = {

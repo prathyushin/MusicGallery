@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -543,13 +544,20 @@ fun YtClientHiddenEngines(
     if (active || controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
+                .offset(x = (-10000).dp, y = (-10000).dp)
                 .size(1.dp)
-                .alpha(0.01f)
+                .alpha(0f)
         ) {
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(240, 240)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        isClickable = false
+                        isLongClickable = false
+                        importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         WebSandboxHardener.applySandboxSettings(this)
                         settings.mediaPlaybackRequiresUserGesture = false
                         webChromeClient = WebChromeClient()
