@@ -86,7 +86,7 @@ import kotlinx.coroutines.delay
  * with the hidden Brave-Shielded official web engine.
  */
 class YtClientController {
-    val filterEngine = AdBlockFilterEngine()
+    val filterEngine: AdBlockFilterEngine get() = AdBlockFilterEngine.shared
     val stats = ShieldSessionStats()
 
     var tracks by mutableStateOf<List<YtClientTrack>>(emptyList())
@@ -562,8 +562,17 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Mount a single persistent warm shielded playback engine at app root (240x240 virtual viewport in 1.dp clipped host)
-    if (active || controller.playbackState.currentTrack != null) {
+    // Thermal optimization: pause Chromium timers/compositor whenever YT Client is inactive or paused
+    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.playbackWebView) {
+        val wv = controller.playbackWebView ?: return@LaunchedEffect
+        val shouldRun = isActiveEngine && (controller.playbackState.isPlaying || controller.pendingAutoPlay)
+        runCatching {
+            if (shouldRun) wv.onResume() else wv.onPause()
+        }
+    }
+
+    // Lazy mount: only spin up Chromium WebView when a YT track is actually playing (saves RAM & heat during browsing/local playback)
+    if (controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
                 .offset(x = (-10000).dp, y = (-10000).dp)
@@ -572,6 +581,7 @@ fun YtClientHiddenEngines(
         ) {
             AndroidView(
                 factory = { ctx ->
+                    runCatching {
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(240, 240)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -602,10 +612,10 @@ fun YtClientHiddenEngines(
                         if (pending != null) {
                             loadUrl(YtClientDomBridge.buildWatchUrl(pending.videoId))
                         } else {
-                            // Pre-warm the player shell so subsequent loadVideoById() switches start instantaneously
                             loadUrl("https://music.youtube.com")
                         }
                     }
+                    }.getOrElse { android.view.View(ctx) }
                 },
                 modifier = Modifier.size(1.dp)
             )

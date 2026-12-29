@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -209,19 +210,15 @@ fun AnimatedLiquidShaderBackground(
         // on 90–120Hz displays, and pausing completely when backgrounded or in Battery Saver.
         LaunchedEffect(preset, lifecycleOwner, isActiveAudio) {
             val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val minIntervalNanos = if (isActiveAudio) 41_666_666L else 55_555_555L
+            val stepMs = if (isActiveAudio) 50L else 100L
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (powerManager?.isPowerSaveMode == true) return@repeatOnLifecycle
-                var lastNanos = withFrameNanos { it }
                 var accSec = elapsedSec
                 while (true) {
-                    val now = withFrameNanos { it }
-                    val delta = now - lastNanos
-                    if (delta >= minIntervalNanos) {
-                        accSec = (accSec + delta / 1_000_000_000f) % 628.3185f
-                        elapsedSec = accSec
-                        lastNanos = now
-                    }
+                    delay(stepMs)
+                    if (powerManager?.isPowerSaveMode == true) break
+                    accSec = (accSec + stepMs / 1000f) % 628.3185f
+                    elapsedSec = accSec
                 }
             }
         }
@@ -237,14 +234,26 @@ fun AnimatedLiquidShaderBackground(
             drawRect(brush = shaderBrush)
         }
     } else {
-        // Smooth procedural Canvas fallback for Android 9–12 (API 28–32)
-        val infinite = rememberInfiniteTransition(label = "shaderFallback")
-        val phase by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "shaderPhase"
-        )
+        // Thermal-friendly lifecycle-aware procedural Canvas fallback for Android 9–12 (API 28–32)
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val context = LocalContext.current
+        var phase by remember(preset) { mutableFloatStateOf(0f) }
+        val isActiveAudio = audioEnergy > 0.02f
+        LaunchedEffect(preset, lifecycleOwner, isActiveAudio) {
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val stepMs = if (isActiveAudio) 66L else 120L
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (powerManager?.isPowerSaveMode == true) return@repeatOnLifecycle
+                var acc = phase
+                val twoPi = (2.0 * PI).toFloat()
+                while (true) {
+                    delay(stepMs)
+                    if (powerManager?.isPowerSaveMode == true) break
+                    acc = (acc + (stepMs / 11_000f) * twoPi) % twoPi
+                    phase = acc
+                }
+            }
+        }
         Canvas(modifier = modifier.fillMaxSize()) {
             drawRect(color = bgCol)
             val w = size.width

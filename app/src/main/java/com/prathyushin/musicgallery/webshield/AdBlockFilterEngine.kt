@@ -383,6 +383,8 @@ class AdBlockFilterEngine(
     }
 
     companion object {
+        val shared: AdBlockFilterEngine by lazy { AdBlockFilterEngine() }
+
         private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9_]+")
         private val COMMON_STOP_TOKENS = setOf("http", "https", "www", "com", "net", "org", "api", "v1", "js", "json")
 

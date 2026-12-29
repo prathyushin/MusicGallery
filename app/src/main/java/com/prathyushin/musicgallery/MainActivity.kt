@@ -2392,7 +2392,7 @@ fun MusicGalleryApp(
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        LiquidAuraBackground(palette = activePalette, preset = customization.glassShaderPreset, audioEnergy = com.prathyushin.musicgallery.playback.PlaybackTelemetryBus.livePeakAmplitude.collectAsState().value)
+                        LiveAudioAuraHost(palette = activePalette, preset = customization.glassShaderPreset, isPlaying = playing)
                         if (customization.seasonalEffectsEnabled) {
                             SeasonalAtmosphereOverlay(
                                 season = activeSeason,
@@ -4910,6 +4910,12 @@ fun MusicGalleryApp(
                 )
             }
 
+            LaunchedEffect(showOpeningAnimation) {
+                if (showOpeningAnimation) {
+                    kotlinx.coroutines.delay(1_800L)
+                    showOpeningAnimation = false
+                }
+            }
             if (showOpeningAnimation) {
                 OpeningLaunchOverlay(
                     reducedMotion = rememberReducedMotion(),
@@ -4920,4 +4926,24 @@ fun MusicGalleryApp(
     
         }
     }
+}
+
+
+/**
+ * Isolated composable that collects live audio amplitude inside its own narrow scope so
+ * audio-reactive shader updates NEVER trigger full-tree recompositions in [MusicGalleryApp].
+ */
+@Composable
+private fun LiveAudioAuraHost(
+    palette: com.prathyushin.musicgallery.ui.components.ArtworkPalette,
+    preset: com.prathyushin.musicgallery.data.GlassShaderPreset,
+    isPlaying: Boolean
+) {
+    val rawEnergy by com.prathyushin.musicgallery.playback.PlaybackTelemetryBus.livePeakAmplitude.collectAsState()
+    val effectiveEnergy = if (isPlaying) rawEnergy else 0f
+    LiquidAuraBackground(
+        palette = palette,
+        preset = preset,
+        audioEnergy = effectiveEnergy
+    )
 }

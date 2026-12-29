@@ -98,7 +98,7 @@ private val JioSaavnTeal = Color(0xFF2BC5B4)
  * Vibe-Locked Master Queue, Notification Shade, Lock Screen, Widgets, Stats & Algorithm.
  */
 class JioSaavnController {
-    val filterEngine = AdBlockFilterEngine()
+    val filterEngine: AdBlockFilterEngine get() = AdBlockFilterEngine.shared
     val stats = ShieldSessionStats()
 
     var tracks by mutableStateOf<List<JioSaavnTrack>>(emptyList())
@@ -486,8 +486,17 @@ fun JioSaavnHiddenEngines(
         }
     }
 
-    // Isolated 1x1dp Brave-Shielded JioSaavn WebView sandbox
-    if (active || controller.playbackState.currentTrack != null) {
+    // Thermal optimization: pause Chromium timers/compositor whenever JioSaavn is inactive or paused
+    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.playbackWebView) {
+        val wv = controller.playbackWebView ?: return@LaunchedEffect
+        val shouldRun = isActiveEngine && (controller.playbackState.isPlaying || controller.pendingAutoPlay)
+        runCatching {
+            if (shouldRun) wv.onResume() else wv.onPause()
+        }
+    }
+
+    // Lazy mount: only spin up Chromium WebView when a JioSaavn track is actually playing
+    if (controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
                 .offset(x = (-10000).dp, y = (-10000).dp)
@@ -496,6 +505,7 @@ fun JioSaavnHiddenEngines(
         ) {
             AndroidView(
                 factory = { ctx ->
+                    runCatching {
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(240, 240)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -530,6 +540,7 @@ fun JioSaavnHiddenEngines(
                             loadUrl("https://www.jiosaavn.com")
                         }
                     }
+                    }.getOrElse { android.view.View(ctx) }
                 },
                 modifier = Modifier.size(1.dp)
             )

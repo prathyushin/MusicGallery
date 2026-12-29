@@ -402,7 +402,18 @@ class YtClientMediaNotificationBridge(
             instanceFollowRedirects = true
         }
         conn.inputStream.use { stream ->
-            BitmapFactory.decodeStream(stream)
+            val raw = BitmapFactory.decodeStream(stream) ?: return@use null
+            val maxDim = 384
+            if (raw.width > maxDim || raw.height > maxDim) {
+                val scale = maxDim.toFloat() / maxOf(raw.width, raw.height).toFloat()
+                val w = (raw.width * scale).toInt().coerceAtLeast(1)
+                val h = (raw.height * scale).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(raw, w, h, true)
+                if (scaled !== raw) raw.recycle()
+                scaled
+            } else {
+                raw
+            }
         }
     }.getOrNull()
 
