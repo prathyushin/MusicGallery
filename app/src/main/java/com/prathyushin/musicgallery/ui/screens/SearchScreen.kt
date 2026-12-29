@@ -211,6 +211,7 @@ fun SearchScreen(
             onlineOpenHits = emptyList()
             registryStreamHits = emptyList()
             ytStreamHits = emptyList()
+            jioSaavnHits = emptyList()
             ytContinuationToken = null
             ytPageIndex = 1
             loadingOnline = false
@@ -223,6 +224,7 @@ fun SearchScreen(
         onlineOpenHits = emptyList()
         registryStreamHits = emptyList()
         ytStreamHits = emptyList()
+        jioSaavnHits = emptyList()
         ytContinuationToken = null
         ytPageIndex = 1
         // Elasticsearch-style typo recovery for online providers (e.g. "veliever" -> "Believer")
@@ -679,59 +681,29 @@ fun SearchScreen(
                         }
                     }
 
-                    if (jioSaavnHits.isNotEmpty() && onPlayJioSaavnTrack != null) {
-                        item(key = "jiosaavn_search_section_header") {
+                    if (localResults.isNotEmpty()) {
+                        item {
                             Text(
-                                text = "JIOSAAVN (${jioSaavnHits.size})",
+                                text = "LOCAL LIBRARY (${localResults.size})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF2BC5B4),
+                                color = SearchTurquoise,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                             )
                         }
-                        itemsIndexed(jioSaavnHits.filter { it.songId.isNotBlank() }.distinctBy { it.songId }.take(15), key = { idx, t -> "js_s_${idx}_${t.songId}" }) { _, jsTrack ->
-                            CalmSurfaceCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable {
-                                        dismissSearchDropdown()
-                                        onSeedJioSaavnPool?.invoke(jioSaavnHits)
-                                        onPlayJioSaavnTrack(jsTrack)
-                                    },
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = jsTrack.artworkUrl,
-                                        contentDescription = jsTrack.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(Color.White.copy(alpha = 0.08f))
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = jsTrack.title,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = LiquidColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${jsTrack.artist} · JioSaavn",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = LiquidColors.TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                        itemsIndexed(localResults.distinctBy { it.id }, key = { idx, t -> "loc_${idx}_${t.id}" }) { index, track ->
+                            TrackRow(
+                                track = track,
+                                isPlayingCurrent = track.id == currentTrackId,
+                                isFavorite = track.id in favorites,
+                                onClick = { onPlayTracks(localResults, index) },
+                                onToggleFavorite = { onToggleFavorite(track.id) },
+                                onStartRadio = { onStartRadio(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onChangeArtwork = { onChangeTrackArtwork(track) },
+                                onInspectTrack = { onInspectTrack(track) }
+                            )
                         }
                     }
 
@@ -853,32 +825,6 @@ fun SearchScreen(
                         }
                     }
 
-                    if (localResults.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "LOCAL LIBRARY (${localResults.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = SearchTurquoise,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-                            )
-                        }
-                        itemsIndexed(localResults.distinctBy { it.id }, key = { idx, t -> "loc_${idx}_${t.id}" }) { index, track ->
-                            TrackRow(
-                                track = track,
-                                isPlayingCurrent = track.id == currentTrackId,
-                                isFavorite = track.id in favorites,
-                                onClick = { onPlayTracks(localResults, index) },
-                                onToggleFavorite = { onToggleFavorite(track.id) },
-                                onStartRadio = { onStartRadio(track) },
-                                onPlayNext = { onPlayNext(track) },
-                                onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) },
-                                onChangeArtwork = { onChangeTrackArtwork(track) },
-                                onInspectTrack = { onInspectTrack(track) }
-                            )
-                        }
-                    }
-
                     if (loadingOnline) {
                         item {
                             Row(
@@ -893,55 +839,6 @@ fun SearchScreen(
                         }
                     }
 
-                    if (onlineRadioHits.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Live Radio",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = SearchFlushOrange,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                            )
-                        }
-                        items(onlineRadioHits.distinctBy { it.stationUuid }, key = { "radio_${it.stationUuid}" }) { station ->
-                            val radioTrack = remember(station) { RadioBrowserClient.toTrack(station) }
-                            CalmSurfaceCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onPlayTracks(listOf(radioTrack), 0) },
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.Radio, null, tint = SearchFlushOrange, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = station.name,
-                                            color = LiquidColors.TextPrimary,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = listOfNotNull(
-                                                "LIVE · ${if (station.isHls) "HLS" else "ICY"}",
-                                                station.country.takeIf { it.isNotBlank() },
-                                                station.bitrate.takeIf { it > 0 }?.let { "${it}kbps" }
-                                            ).joinToString(" · "),
-                                            color = SearchFlushOrange,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Icon(Icons.Rounded.PlayArrow, "Play station", tint = SearchFlushOrange)
-                                }
-                            }
-                        }
-                    }
-
                     if (registryStreamHits.isNotEmpty()) {
                         item {
                             Text(
@@ -951,7 +848,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                             )
                         }
-                        items(registryStreamHits.distinctBy { it.resolvedStableKey() }, key = { "reg_${it.resolvedStableKey()}" }) { rTrack ->
+                        itemsIndexed(registryStreamHits.distinctBy { it.resolvedStableKey() }, key = { idx, tr -> "reg_${idx}_${tr.resolvedStableKey()}" }) { _, rTrack ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1014,7 +911,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                             )
                         }
-                        items(onlineOpenHits.distinctBy { "${it.provider}_${it.id}" }, key = { "open_${it.provider}_${it.id}" }) { catTrack ->
+                        itemsIndexed(onlineOpenHits.distinctBy { "${it.provider}_${it.id}" }, key = { idx, ct -> "open_${idx}_${ct.provider}_${ct.id}" }) { _, catTrack ->
                             val trackObj = remember(catTrack) { catTrack.toTrack() }
                             CalmSurfaceCard(
                                 modifier = Modifier
@@ -1050,6 +947,111 @@ fun SearchScreen(
                             }
                         }
                     }
+                    if (onlineRadioHits.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Live Radio",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SearchFlushOrange,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(onlineRadioHits.distinctBy { it.stationUuid }, key = { idx, st -> "radio_${idx}_${st.stationUuid}" }) { _, station ->
+                            val radioTrack = remember(station) { RadioBrowserClient.toTrack(station) }
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { onPlayTracks(listOf(radioTrack), 0) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Radio, null, tint = SearchFlushOrange, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = station.name,
+                                            color = LiquidColors.TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOfNotNull(
+                                                "LIVE · ${if (station.isHls) "HLS" else "ICY"}",
+                                                station.country.takeIf { it.isNotBlank() },
+                                                station.bitrate.takeIf { it > 0 }?.let { "${it}kbps" }
+                                            ).joinToString(" · "),
+                                            color = SearchFlushOrange,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(Icons.Rounded.PlayArrow, "Play station", tint = SearchFlushOrange)
+                                }
+                            }
+                        }
+                    }
+
+                    if (jioSaavnHits.isNotEmpty() && onPlayJioSaavnTrack != null) {
+                        item(key = "jiosaavn_search_section_header") {
+                            Text(
+                                text = "JIOSAAVN (${jioSaavnHits.size.coerceAtMost(6)} of ${jioSaavnHits.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF2BC5B4),
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(jioSaavnHits.filter { it.songId.isNotBlank() }.distinctBy { it.songId }.take(6), key = { idx, t -> "js_s_${idx}_${t.songId}" }) { _, jsTrack ->
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        dismissSearchDropdown()
+                                        onSeedJioSaavnPool?.invoke(jioSaavnHits)
+                                        onPlayJioSaavnTrack(jsTrack)
+                                    },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = jsTrack.artworkUrl,
+                                        contentDescription = jsTrack.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = jsTrack.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${jsTrack.artist} · JioSaavn",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LiquidColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                 }
             }
         }

@@ -562,28 +562,40 @@ fun JioSaavnHiddenEngines(
         }
     }
 
-    // Thermal optimization: pause Chromium timers/compositor whenever JioSaavn is inactive or paused
-    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.webViewAttachVersion) {
+    // Thermal optimization: pause Chromium timers/compositor whenever JioSaavn is inactive and not buffering/autoplaying
+    LaunchedEffect(
+        isActiveEngine,
+        controller.playbackState.isPlaying,
+        controller.playbackState.isBuffering,
+        controller.pendingAutoPlay,
+        controller.webViewAttachVersion
+    ) {
         val wv = controller.playbackWebView ?: return@LaunchedEffect
-        val shouldRun = isActiveEngine && (controller.playbackState.isPlaying || controller.pendingAutoPlay)
+        val shouldRun = (isActiveEngine || controller.pendingAutoPlay) &&
+            (controller.playbackState.isPlaying || controller.pendingAutoPlay || controller.playbackState.isBuffering)
         runCatching {
             if (shouldRun) wv.onResume() else wv.onPause()
         }
     }
 
-    // Lazy mount: only spin up Chromium WebView when a JioSaavn track is actually playing
+    // Lazy mount: only spin up Chromium WebView when a JioSaavn track is actually playing.
+    // Uses a real offscreen desktop viewport (390x640dp, alpha 0.01f) and desktop UA so JioSaavn
+    // serves its full HTML5 web player instead of the mobile "Open in App" interstitial.
     if (controller.playbackState.currentTrack != null) {
         Box(
             modifier = Modifier
                 .offset(x = (-10000).dp, y = (-10000).dp)
-                .size(1.dp)
-                .alpha(0f)
+                .size(width = 390.dp, height = 640.dp)
+                .alpha(0.01f)
         ) {
             AndroidView(
                 factory = { ctx ->
                     runCatching {
                     WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(240, 240)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         isFocusable = false
                         isFocusableInTouchMode = false
@@ -591,7 +603,20 @@ fun JioSaavnHiddenEngines(
                         isLongClickable = false
                         importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         WebSandboxHardener.applySandboxSettings(this)
+                        settings.userAgentString = JioSaavnDomBridge.DESKTOP_WEB_USER_AGENT
                         settings.mediaPlaybackRequiresUserGesture = false
+                        runCatching {
+                            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        }
+                        runCatching {
+                            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                                    this,
+                                    JioSaavnDomBridge.buildAudioHookScript(),
+                                    setOf("https://www.jiosaavn.com", "https://jiosaavn.com")
+                                )
+                            }
+                        }
                         webChromeClient = WebChromeClient()
                         webViewClient = HardenedSandboxWebViewClient(
                             filterEngine = controller.filterEngine,
@@ -604,6 +629,16 @@ fun JioSaavnHiddenEngines(
                                     val loadedUrl = url.orEmpty()
                                     if (loadedUrl.contains("jiosaavn.com", ignoreCase = true)) {
                                         controller.playbackEngineWarm = true
+                                        if (controller.pendingAutoPlay) {
+                                            postDelayed({
+                                                if (controller.pendingAutoPlay) {
+                                                    evaluateJavascript(
+                                                        JioSaavnDomBridge.buildPlaybackStateJs(autoPlayIfIdle = true),
+                                                        null
+                                                    )
+                                                }
+                                            }, 350L)
+                                        }
                                     }
                                 }
                             }
@@ -620,7 +655,7 @@ fun JioSaavnHiddenEngines(
                     }
                     }.getOrElse { android.view.View(ctx) }
                 },
-                modifier = Modifier.size(1.dp)
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

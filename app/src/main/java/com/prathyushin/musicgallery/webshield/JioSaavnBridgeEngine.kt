@@ -112,6 +112,8 @@ object JioSaavnDomBridge {
     private const val API_BASE = "https://www.jiosaavn.com/api.php"
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    const val DESKTOP_WEB_USER_AGENT =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private val permaUrlCache = ConcurrentHashMap<String, String>()
 
     internal fun rememberPermaUrl(songId: String, permaUrl: String) {
@@ -521,13 +523,76 @@ object JioSaavnDomBridge {
 
     // --- Brave-Shielded JioSaavn WebView Playback DOM Bridge ---
 
+    /**
+     * Document-start hook that tracks detached `new Audio()` / `HTMLMediaElement` instances
+     * created by JioSaavn's web player (even when never appended to `document.body`).
+     */
+    fun buildAudioHookScript(): String = """
+        (function() {
+          try {
+            if (window.__mgJioAudioHooked) return;
+            window.__mgJioAudioHooked = true;
+            window.__mgAudioList = window.__mgAudioList || [];
+            function trackAudio(el) {
+              if (!el) return;
+              if (window.__mgAudioList.indexOf(el) === -1) {
+                window.__mgAudioList.push(el);
+                if (window.__mgAudioList.length > 12) window.__mgAudioList.shift();
+              }
+              window.__mgActiveAudio = el;
+            }
+            var origPlay = HTMLMediaElement && HTMLMediaElement.prototype && HTMLMediaElement.prototype.play;
+            if (typeof origPlay === 'function') {
+              HTMLMediaElement.prototype.play = function() {
+                trackAudio(this);
+                return origPlay.apply(this, arguments);
+              };
+            }
+            var OrigAudio = window.Audio;
+            if (typeof OrigAudio === 'function') {
+              window.Audio = function(src) {
+                var inst = src !== undefined ? new OrigAudio(src) : new OrigAudio();
+                trackAudio(inst);
+                return inst;
+              };
+              window.Audio.prototype = OrigAudio.prototype;
+            }
+          } catch(e){}
+        })();
+    """.trimIndent()
+
     fun buildPlaybackStateJs(autoPlayIfIdle: Boolean): String = """
         (function() {
           try {
-            var media = document.querySelector('audio') || document.querySelector('video');
+            if (!window.__mgJioAudioHooked) {
+              ${buildAudioHookScript()}
+            }
+            function findMedia() {
+              var list = [];
+              if (window.__mgActiveAudio) list.push(window.__mgActiveAudio);
+              if (Array.isArray(window.__mgAudioList)) {
+                for (var k = window.__mgAudioList.length - 1; k >= 0; k--) {
+                  if (list.indexOf(window.__mgAudioList[k]) === -1) list.push(window.__mgAudioList[k]);
+                }
+              }
+              var domList = document.querySelectorAll('audio, video');
+              for (var d = 0; d < domList.length; d++) {
+                if (list.indexOf(domList[d]) === -1) list.push(domList[d]);
+              }
+              for (var a = 0; a < list.length; a++) {
+                var m = list[a];
+                if (m && !m.paused && !m.ended) return m;
+              }
+              for (var b = 0; b < list.length; b++) {
+                var m2 = list[b];
+                if (m2 && (m2.currentSrc || m2.src || m2.readyState >= 1)) return m2;
+              }
+              return list.length > 0 ? list[0] : null;
+            }
+            var media = findMedia();
             if ($autoPlayIfIdle) {
               if (!media || (media.paused && (media.currentTime || 0) < 0.5)) {
-                if (media && media.paused && media.readyState >= 1) {
+                if (media && media.paused && (media.readyState >= 1 || media.currentSrc || media.src)) {
                   try {
                     media.muted = false;
                     var p = media.play();
@@ -536,12 +601,16 @@ object JioSaavnDomBridge {
                 }
                 var playSelectors = [
                   '[data-testid="play-button"]',
+                  'button.c-btn--primary',
                   'a.c-btn--primary',
+                  '#player_play_pause',
                   'button[aria-label*="Play" i]',
+                  'a[title*="Play" i]',
                   'button[title*="Play" i]',
                   '.o-icon-play',
-                  '#player_play_pause',
-                  '.c-btn--primary'
+                  '.c-btn--primary',
+                  'figure button',
+                  'main button'
                 ];
                 var now = Date.now();
                 if (!window.__mgJioClickAt || (now - window.__mgJioClickAt) > 1500) {
@@ -550,11 +619,10 @@ object JioSaavnDomBridge {
                     var clicked = false;
                     for (var j = 0; j < btns.length; j++) {
                       var btn = btns[j];
-                      if (!btn || typeof btn.click !== 'function') continue;
-                      var txt = (btn.innerText || btn.getAttribute('aria-label') || '').toLowerCase();
-                      if (txt.indexOf('download') >= 0 || txt.indexOf('app') >= 0 || txt.indexOf('pro') >= 0) continue;
-                      var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
-                      if (rect && rect.width === 0 && rect.height === 0) continue;
+                      if (!btn || typeof btn.click !== 'function' || btn.disabled) continue;
+                      var txt = (btn.innerText || btn.textContent || btn.getAttribute('aria-label') || btn.getAttribute('title') || '').trim().toLowerCase();
+                      if (txt.indexOf('download') >= 0 || txt.indexOf('app') >= 0 || txt.indexOf('pro') >= 0 || txt.indexOf('login') >= 0 || txt.indexOf('sign') >= 0 || txt.indexOf('pause') >= 0) continue;
+                      if (playSelectors[i] === 'main button' && txt !== 'play' && txt !== 'play now') continue;
                       window.__mgJioClickAt = now;
                       btn.click();
                       clicked = true;
@@ -565,6 +633,7 @@ object JioSaavnDomBridge {
                 }
               }
             }
+            media = findMedia();
             if (!media) {
               return JSON.stringify({ playing: false, buffering: $autoPlayIfIdle, currentTime: 0, duration: 0 });
             }
@@ -610,9 +679,14 @@ object JioSaavnDomBridge {
     fun buildPlayJs(): String = """
         (function(){
           try {
-            var m = document.querySelector('audio') || document.querySelector('video');
-            if (m) { m.muted = false; m.play(); return 'ok'; }
-            var btn = document.querySelector('[data-testid="play-button"], a.c-btn--primary, button[aria-label*="Play"]');
+            var m = window.__mgActiveAudio || document.querySelector('audio') || document.querySelector('video');
+            if (m) {
+              m.muted = false;
+              var p = m.play();
+              if (p && typeof p.catch === 'function') { p.catch(function(){}); }
+              return 'ok';
+            }
+            var btn = document.querySelector('[data-testid="play-button"], button.c-btn--primary, a.c-btn--primary, #player_play_pause, button[aria-label*="Play" i]');
             if (btn) btn.click();
           } catch(e){}
         })();
@@ -621,6 +695,12 @@ object JioSaavnDomBridge {
     fun buildPauseJs(): String = """
         (function(){
           try {
+            if (window.__mgActiveAudio && !window.__mgActiveAudio.paused) {
+              window.__mgActiveAudio.pause();
+            }
+            if (Array.isArray(window.__mgAudioList)) {
+              window.__mgAudioList.forEach(function(m){ if (m && !m.paused) m.pause(); });
+            }
             document.querySelectorAll('audio, video').forEach(function(m){
               if (!m.paused) m.pause();
             });
@@ -631,7 +711,7 @@ object JioSaavnDomBridge {
     fun buildSeekToJs(targetSec: Double): String = """
         (function(){
           try {
-            var m = document.querySelector('audio') || document.querySelector('video');
+            var m = window.__mgActiveAudio || document.querySelector('audio') || document.querySelector('video');
             if (m) m.currentTime = $targetSec;
           } catch(e){}
         })();

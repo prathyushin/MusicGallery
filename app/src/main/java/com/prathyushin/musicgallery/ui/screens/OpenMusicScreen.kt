@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -249,7 +250,7 @@ fun OpenMusicScreen(
     var featuredAlbums by remember { mutableStateOf<List<OpenAlbumRelease>>(emptyList()) }
     var selectedAlbumDialog by remember { mutableStateOf<OpenAlbumRelease?>(null) }
     val localJioController = if (externalJioSaavnController == null) rememberJioSaavnController() else null
-    val jioSaavnController = externalJioSaavnController ?: localJioController!!
+    val jioSaavnController = externalJioSaavnController ?: localJioController ?: remember { JioSaavnController() }
     var selectedJioPlaylist by remember { mutableStateOf<JioSaavnPlaylist?>(null) }
     var selectedJioPlaylistTracks by remember { mutableStateOf<List<JioSaavnTrack>>(emptyList()) }
     var selectedJioPlaylistLoading by remember { mutableStateOf(false) }
@@ -337,24 +338,7 @@ fun OpenMusicScreen(
         }
     }
 
-    LaunchedEffect(chartRegion) {
-        chartsLoading = true
-        try {
-            val res = PublicMusicChartsClient.fetchTopCharts(chartRegion, limit = 25)
-            res.onSuccess { list ->
-                chartEntries = list
-                chartVelocityBadges = runCatching {
-                    DynamicExploreEngine.computeVelocityBadges(context, chartRegion, list)
-                }.getOrDefault(emptyMap())
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            // Non-fatal: keep existing charts
-        } finally {
-            chartsLoading = false
-        }
-    }
+    // PublicChartsShelf is retired in favor of Unified Top Charts; skip unused chart fetch on Explore open.
 
     suspend fun fetchDirectPage(
         provider: OpenCatalogProvider,
@@ -781,7 +765,11 @@ fun OpenMusicScreen(
     LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery) {
         loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
     }
-    LaunchedEffect(activeQuery) {
+    var unifiedChip by remember { mutableStateOf("All") }
+    var showMoreSources by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeQuery, selectedProvider, unifiedChip) {
+        if (selectedProvider != OpenCatalogProvider.SONGS || unifiedChip != "Open") return@LaunchedEffect
         featuredAlbums = try {
             OpenAlbumAssembler.fetchFeaturedOpenAlbums(activeQuery, limit = 8)
                 .getOrNull()
@@ -794,20 +782,28 @@ fun OpenMusicScreen(
     }
 
     // Endless scroll trigger: automatically load more tracks as user approaches the bottom
-    LaunchedEffect(listState, feedSessionId) {
-        snapshotFlow {
-            val layout = listState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val total = layout.totalItemsCount
-            lastVisible to total
-        }
-            .distinctUntilChanged()
-            .collect { (lastVisible, total) ->
-                val hasItems = if (selectedProvider == OpenCatalogProvider.ARCHIVE) items.isNotEmpty() else directTracks.isNotEmpty()
-                if (hasItems && total > 4 && lastVisible >= total - 5 && !loading && !loadingMore) {
-                    loadMoreCatalog()
-                }
+    LaunchedEffect(listState, feedSessionId, selectedProvider, unifiedChip) {
+        if (selectedProvider == OpenCatalogProvider.SONGS && unifiedChip != "Open") return@LaunchedEffect
+        if (selectedProvider == OpenCatalogProvider.YT_CLIENT || selectedProvider == OpenCatalogProvider.JIO_SAAVN) return@LaunchedEffect
+        try {
+            snapshotFlow {
+                val layout = listState.layoutInfo
+                val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val total = layout.totalItemsCount
+                lastVisible to total
             }
+                .distinctUntilChanged()
+                .collect { (lastVisible, total) ->
+                    val hasItems = if (selectedProvider == OpenCatalogProvider.ARCHIVE) items.isNotEmpty() else directTracks.isNotEmpty()
+                    if (hasItems && total > 4 && lastVisible >= total - 5 && !loading && !loadingMore) {
+                        loadMoreCatalog()
+                    }
+                }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal
+        }
     }
 
     selectedPublicPlaylist?.let { playlist ->
@@ -820,7 +816,7 @@ fun OpenMusicScreen(
             onDismiss = { selectedPublicPlaylist = null },
             onPlayAll = {
                 if (resolvingPlaylistTrackRank != null || selectedPublicPlaylistTracks.isEmpty()) return@PublicPlaylistDetailDialog
-                val first = selectedPublicPlaylistTracks.first()
+                val first = selectedPublicPlaylistTracks.firstOrNull() ?: return@PublicPlaylistDetailDialog
                 resolvingPlaylistTrackRank = first.rank
                 scope.launch {
                     try {
@@ -834,7 +830,7 @@ fun OpenMusicScreen(
                         }
                         if (resolved.isNotEmpty()) {
                             if (onPlayStreamQueue != null) onPlayStreamQueue(resolved, 0)
-                            else onPlayStreamTrack(resolved.first())
+                            else resolved.firstOrNull()?.let { onPlayStreamTrack(it) }
                             selectedPublicPlaylist = null
                         } else {
                             searchInput = playlist.title
@@ -884,7 +880,7 @@ fun OpenMusicScreen(
             onPlayAll = { list ->
                 if (list.isNotEmpty()) {
                     jioSaavnController.mergeTracks(list, prioritizeIncoming = true)
-                    jioSaavnController.playTrack(list.first())
+                    list.firstOrNull()?.let { jioSaavnController.playTrack(it) }
                 }
                 selectedJioPlaylist = null
             }
@@ -1119,7 +1115,7 @@ fun OpenMusicScreen(
     }
 
     val localYtController = if (externalYtClientController == null) rememberYtClientController() else null
-    val ytClientController = externalYtClientController ?: localYtController!!
+    val ytClientController = externalYtClientController ?: localYtController ?: remember { YtClientController() }
     val isYtHostedExternally = externalYtClientController != null
 
     var ytCatalogResult by remember { mutableStateOf(YoutubeCatalogFetchResult()) }
@@ -1141,16 +1137,18 @@ fun OpenMusicScreen(
         exploreKeyboard?.hide()
     }
     val searchHistoryPrefs = remember(context) {
-        context.getSharedPreferences("streaming_world_search_history", android.content.Context.MODE_PRIVATE)
+        runCatching { context.getSharedPreferences("streaming_world_search_history", android.content.Context.MODE_PRIVATE) }.getOrNull()
     }
     var ytRecentSearches by remember {
         mutableStateOf(
-            searchHistoryPrefs.getString("recent_queries", "")
-                .orEmpty()
-                .split("|")
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .take(8)
+            runCatching {
+                searchHistoryPrefs?.getString("recent_queries", "")
+                    .orEmpty()
+                    .split("|")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .take(8)
+            }.getOrDefault(emptyList())
         )
     }
 
@@ -1159,7 +1157,7 @@ fun OpenMusicScreen(
         if (clean.length < 2) return
         val updated = (listOf(clean) + ytRecentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
         ytRecentSearches = updated
-        searchHistoryPrefs.edit().putString("recent_queries", updated.joinToString("|")).apply()
+        runCatching { searchHistoryPrefs?.edit()?.putString("recent_queries", updated.joinToString("|"))?.apply() }
     }
 
     fun loadMoreYtTracks() {
@@ -1404,9 +1402,6 @@ fun OpenMusicScreen(
         )
     }
 
-    var unifiedChip by remember { mutableStateOf("All") }
-    var showMoreSources by remember { mutableStateOf(false) }
-
     Box(modifier = modifier.fillMaxSize()) {
 
     LazyColumn(
@@ -1602,7 +1597,7 @@ fun OpenMusicScreen(
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(primaryChips.distinct(), key = { "uchip_$it" }) { chip ->
+                itemsIndexed(primaryChips.distinct(), key = { idx, c -> "uchip_${idx}_$c" }) { _, chip ->
                     val isMoreChip = chip == "More"
                     val selected = if (isMoreChip) showMoreSources else (unifiedChip == chip && activeQuery.isBlank())
                     val chipBg by animateColorAsState(
@@ -1696,7 +1691,7 @@ fun OpenMusicScreen(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(extraProviders.distinctBy { it.name }, key = { "extra_${it.name}" }) { prov ->
+                    itemsIndexed(extraProviders.distinctBy { it.name }, key = { idx, p -> "extra_${idx}_${p.name}" }) { _, prov ->
                         val selected = prov == selectedProvider
                         Box(
                             modifier = Modifier
@@ -1868,7 +1863,7 @@ fun OpenMusicScreen(
                 for (i in 0 until maxLen) {
                     val localItem = matchingLocal.getOrNull(i)
                     if (localItem != null) {
-                        item(key = "unified_local_${localItem.id}") {
+                        item(key = "unified_local_${i}_${localItem.id}") {
                             UnifiedMixedTrackRow(
                                 title = localItem.title,
                                 artist = localItem.artist,
@@ -1882,7 +1877,7 @@ fun OpenMusicScreen(
                     }
                     val ytItem = mixedYt.getOrNull(i)
                     if (ytItem != null) {
-                        item(key = "unified_yt_${ytItem.videoId}") {
+                        item(key = "unified_yt_${i}_${ytItem.videoId}") {
                             val activeVid = ytClientController.playbackState.currentTrack?.videoId
                             UnifiedMixedTrackRow(
                                 title = ytItem.title,
@@ -1897,7 +1892,7 @@ fun OpenMusicScreen(
                     }
                     val jioItem = mixedJio.getOrNull(i)
                     if (jioItem != null) {
-                        item(key = "unified_jio_${jioItem.songId}") {
+                        item(key = "unified_jio_${i}_${jioItem.songId}") {
                             val activeJioId = jioSaavnController.playbackState.currentTrack?.songId
                             UnifiedMixedTrackRow(
                                 title = jioItem.title,
@@ -1912,7 +1907,7 @@ fun OpenMusicScreen(
                     }
                     val openItem = mixedOpen.getOrNull(i)
                     if (openItem != null) {
-                        item(key = "unified_open_${openItem.provider}_${openItem.id}") {
+                        item(key = "unified_open_${i}_${openItem.provider}_${openItem.id}") {
                             val openTrackModel = remember(openItem.provider, openItem.id) { openItem.toTrack() }
                             UnifiedMixedTrackRow(
                                 title = openItem.title,
@@ -2015,7 +2010,7 @@ fun OpenMusicScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
-                items(displayJioTracks.distinctBy { it.songId }, key = { "js_row_${it.songId}" }) { jsTrack ->
+                itemsIndexed(displayJioTracks.distinctBy { it.songId }, key = { idx, t -> "js_row_${idx}_${t.songId}" }) { _, jsTrack ->
                     val activeSid = jioSaavnController.playbackState.currentTrack?.songId
                     val trackModel = remember(jsTrack.songId) { jsTrack.toTrack() }
                     JioSaavnTrackRowCard(
@@ -2033,9 +2028,7 @@ fun OpenMusicScreen(
                     )
                 }
             }
-        }
-
-                if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
+        } else if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
             item(key = "yt_client_status_header") {
                 YtClientStatusHeader(
                     blockedCount = ytClientController.blockedCount,
@@ -2072,7 +2065,7 @@ fun OpenMusicScreen(
                         onPlayTrack = { ytTrack -> ytClientController.playTrack(ytTrack) }
                     )
                 }
-                items(displayYtTracks.distinctBy { it.videoId }, key = { "yt_row_${it.videoId}" }) { ytTrack ->
+                itemsIndexed(displayYtTracks.distinctBy { it.videoId }, key = { idx, t -> "yt_row_${idx}_${t.videoId}" }) { _, ytTrack ->
                     val activeVid = ytClientController.playbackState.currentTrack?.videoId
                     val trackModel = remember(ytTrack.videoId) { ytTrack.toTrack() }
                     YtClientTrackRowCard(
@@ -2143,7 +2136,7 @@ fun OpenMusicScreen(
                     }
                 }
             } else if (ytCatalogResult.chartFallbackItems.isNotEmpty()) {
-                items(ytCatalogResult.chartFallbackItems.distinctBy { "${it.rank}_${it.title}" }, key = { "yt_chart_${it.rank}_${it.title}" }) { entry ->
+                itemsIndexed(ytCatalogResult.chartFallbackItems.distinctBy { "${it.rank}_${it.title}" }, key = { idx, e -> "yt_chart_${idx}_${e.rank}_${e.title}" }) { _, entry ->
                     CalmSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2298,7 +2291,7 @@ fun OpenMusicScreen(
             selectedProvider == OpenCatalogProvider.SOUNDCLOUD ||
             selectedProvider == OpenCatalogProvider.PLUGINS
         ) {
-            items(registryTracks.distinctBy { it.resolvedStableKey() }, key = { it.resolvedStableKey() }) { rTrack ->
+            itemsIndexed(registryTracks.distinctBy { it.resolvedStableKey() }, key = { idx, t -> "reg_${idx}_${t.resolvedStableKey()}" }) { _, rTrack ->
                 val isPlayingThis = currentTrackId == rTrack.id
                 val durationLabel = remember(rTrack.durationMs) { formatCatalogDuration(rTrack.durationMs) }
                 CalmSurfaceCard(
@@ -2375,7 +2368,7 @@ fun OpenMusicScreen(
             if (activeDownloads.isNotEmpty()) {
                 item(key = "open_active_downloads_banner") {
                     val currentDl = activeDownloads.firstOrNull { it.status == OfflineDownloadStatus.DOWNLOADING }
-                        ?: activeDownloads.first()
+                        ?: activeDownloads.firstOrNull() ?: return@item
                     CalmSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2430,7 +2423,7 @@ fun OpenMusicScreen(
                 if (availableSources.size > 2) {
                     item(key = "open_source_filter_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(availableSources.distinct(), key = { "src_filter_$it" }) { srcLabel ->
+                            itemsIndexed(availableSources.distinct(), key = { idx, s -> "src_filter_${idx}_$s" }) { _, srcLabel ->
                                 val selected = selectedSourceBadgeFilter == srcLabel
                                 Box(
                                     modifier = Modifier
@@ -2487,7 +2480,7 @@ fun OpenMusicScreen(
                 }
                 item(key = "open_full_albums_rail") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(featuredAlbums.distinctBy { it.albumId }, key = { "open_album_${it.albumId}" }) { album ->
+                        itemsIndexed(featuredAlbums.distinctBy { it.albumId }, key = { idx, a -> "open_album_${idx}_${a.albumId}" }) { _, album ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .width(164.dp)
@@ -2558,7 +2551,7 @@ fun OpenMusicScreen(
                 }
             }
             val clusteredDirect = OriginalTrackVerifier.clusterByOriginal(visibleDirectTracks)
-            items(clusteredDirect.distinctBy { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }, key = { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }) { cluster ->
+            itemsIndexed(clusteredDirect.distinctBy { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }, key = { idx, c -> "dir_${idx}_${c.primaryTrack.provider}_${c.primaryTrack.id}" }) { _, cluster ->
                 val catTrack = cluster.primaryTrack
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
@@ -2811,7 +2804,7 @@ fun OpenMusicScreen(
                 }
             }
         } else {
-            items(items.distinctBy { it.identifier }, key = { it.identifier }) { item ->
+            itemsIndexed(items.distinctBy { it.identifier }, key = { idx, it -> "arc_${idx}_${it.identifier}" }) { _, item ->
                 val expectedId = remember(item.identifier) { OpenMusicCatalog.deterministicStreamId(item.identifier) }
                 val isPlayingThis = currentTrackId == expectedId
                 val isResolving = resolvingId == item.identifier
@@ -3106,7 +3099,7 @@ private fun PublicChartsShelf(
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(orderedRegions, key = { it.name }) { region ->
+            itemsIndexed(orderedRegions, key = { idx, r -> "regn_${idx}_${r.name}" }) { _, region ->
                 val selected = region == selectedRegion
                 val chipBg by animateColorAsState(
                     targetValue = if (selected) accentColor else Color(0x1EFFFFFF),
@@ -3150,7 +3143,7 @@ private fun PublicChartsShelf(
             }
         } else if (enrichedEntries.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(enrichedEntries.distinctBy { "${it.entry.rank}_${it.entry.title}" }, key = { "${selectedRegion.name}_${it.entry.rank}_${it.entry.title}" }) { item ->
+                itemsIndexed(enrichedEntries.distinctBy { "${it.entry.rank}_${it.entry.title}" }, key = { idx, e -> "enr_${idx}_${selectedRegion.name}_${e.entry.rank}" }) { _, item ->
                     val entry = item.entry
                     val isResolving = resolvingRank == entry.rank
                     CalmSurfaceCard(
@@ -3521,7 +3514,7 @@ private fun PublicPlaylistsShelf(
             }
         } else if (playlists.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(playlists.distinctBy { it.id }, key = { "pubpl_${it.id}" }) { playlist ->
+                itemsIndexed(playlists.distinctBy { it.id }, key = { idx, p -> "pubpl_${idx}_${p.id}" }) { _, playlist ->
                     CalmSurfaceCard(
                         modifier = Modifier
                             .width(156.dp)
@@ -3701,7 +3694,7 @@ private fun PublicPlaylistDetailDialog(
                         .height(320.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(tracks.distinctBy { "${it.rank}_${it.title}" }, key = { "pltrk_${it.rank}_${it.title}" }) { entry ->
+                    itemsIndexed(tracks.distinctBy { "${it.rank}_${it.title}" }, key = { idx, e -> "pltrk_${idx}_${e.rank}_${e.title}" }) { _, entry ->
                         val isResolving = resolvingRank == entry.rank
                         Row(
                             modifier = Modifier
