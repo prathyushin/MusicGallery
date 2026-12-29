@@ -509,7 +509,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(sessionCommands)
-                    .setMediaButtonPreferences(buildMediaButtonPreferences(session.player))
+                    .setMediaButtonPreferences(runCatching { buildMediaButtonPreferences(session.player) }.getOrElse { ImmutableList.of() })
                     .build()
             }
 

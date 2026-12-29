@@ -234,7 +234,8 @@ object YtPodcastLocalStore {
  */
 object YtPodcastIntroSkipEngine {
 
-    private val segmentCache = ConcurrentHashMap<String, IntroSkipSegment?>()
+    private data class CachedIntroResult(val segment: IntroSkipSegment?)
+    private val segmentCache = ConcurrentHashMap<String, CachedIntroResult>()
 
     /**
      * Resolves the exact number of seconds to skip at the start of a YT podcast episode.
@@ -265,7 +266,7 @@ object YtPodcastIntroSkipEngine {
     suspend fun fetchLeadingIntroSegment(videoId: String): IntroSkipSegment? = withContext(Dispatchers.IO) {
         val cleanId = videoId.trim()
         if (cleanId.isEmpty()) return@withContext null
-        if (segmentCache.containsKey(cleanId)) return@withContext segmentCache[cleanId]
+        segmentCache[cleanId]?.let { return@withContext it.segment }
 
         val parsed = runCatching {
             val encodedId = URLEncoder.encode(cleanId, "UTF-8")
@@ -289,7 +290,7 @@ object YtPodcastIntroSkipEngine {
             }
         }.getOrNull()
 
-        segmentCache[cleanId] = parsed
+        segmentCache[cleanId] = CachedIntroResult(parsed)
         parsed
     }
 

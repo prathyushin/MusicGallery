@@ -420,7 +420,10 @@ class PlaybackController(
     }
 
     fun playPodcastEpisode(episode: PodcastEpisode, showTitle: String, startPositionMs: Long = 0L) {
-        val audioUrl = episode.audioUrl ?: return
+        val audioUrl = episode.audioUrl?.trim()?.takeIf { it.isNotBlank() } ?: return
+        val safeArtworkUri = episode.artworkUrl?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()
+        }
         val item = MediaItem.Builder()
             .setMediaId("podcast:${episode.id}")
             .setUri(audioUrl)
@@ -428,7 +431,7 @@ class PlaybackController(
                 MediaMetadata.Builder()
                     .setTitle(episode.title)
                     .setArtist(showTitle)
-                    .setArtworkUri(episode.artworkUrl?.let(Uri::parse))
+                    .setArtworkUri(safeArtworkUri)
                     .build()
             )
             .build()

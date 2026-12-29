@@ -2400,6 +2400,10 @@ fun MusicGalleryApp(
                                 durationMs = episode.durationMs,
                                 isYtPodcast = false
                             )
+                            ytClientController.pause()
+                            jioSaavnController.pause()
+                            pauseWebSandboxNow()
+                            activeAudioEngine = 0
                             controller.playPodcastEpisode(episode, showTitle, startPosMs)
                         },
                         onPlayPause = { if (playing) controller.pause() else controller.resume() },

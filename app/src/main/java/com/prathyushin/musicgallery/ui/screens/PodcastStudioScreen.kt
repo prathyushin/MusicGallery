@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -357,6 +358,7 @@ fun PodcastStudioScreen(
         val skipMode = YtPodcastLocalStore.getCreatorIntroSkipMode(context, ytEp.artist)
         if (skipMode != IntroSkipMode.OFF) {
             scope.launch {
+                runCatching {
                 val skipSec = YtPodcastIntroSkipEngine.resolveIntroSkipSeconds(
                     videoId = ytEp.videoId,
                     mode = skipMode,
@@ -376,6 +378,7 @@ fun PodcastStudioScreen(
                         }
                         delay(350L)
                     }
+                }
                 }
             }
         }
@@ -535,8 +538,11 @@ fun PodcastStudioScreen(
             )
         }
 
-        if (showPodcastPlayer && activeEpisode != null) {
-            val (episode, showTitle) = activeEpisode!!
+        val currentActiveEpisode = activeEpisode
+        val currentCreatorName = selectedYtCreatorName
+        val currentSelectedFeed = selectedFeed
+        if (showPodcastPlayer && currentActiveEpisode != null) {
+            val (episode, showTitle) = currentActiveEpisode
             val isYtEp = episode.id.startsWith("ytpod_")
             val ytState = ytClientController?.playbackState
             val epPlaying = if (isYtEp) {
@@ -627,8 +633,8 @@ fun PodcastStudioScreen(
                     }
                 } else null
             )
-        } else if (selectedYtCreatorName != null) {
-            val creatorName = selectedYtCreatorName!!
+        } else if (currentCreatorName != null) {
+            val creatorName = currentCreatorName
             val creatorKey = YtPodcastLocalStore.normalizeCreatorKey(creatorName)
             val isCreatorFollowed = followedYtCreators.any { it.creatorKey == creatorKey }
             var creatorIntroMode by remember(creatorKey) {
@@ -659,8 +665,8 @@ fun PodcastStudioScreen(
                 },
                 onToggleSaveEpisode = { ep -> toggleSaveYtEpisode(ep) }
             )
-        } else if (selectedFeed != null) {
-            val feed = selectedFeed!!
+        } else if (currentSelectedFeed != null) {
+            val feed = currentSelectedFeed
             val isFollowed = feedUrls.any { it.equals(feed.show.feedUrl, ignoreCase = true) }
             PodcastShowDetail(
                 feed = feed,
@@ -848,7 +854,7 @@ fun PodcastStudioScreen(
                                             color = LiquidColors.TextPrimary
                                         )
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            items(recentPodcasts, key = { it.episodeId }) { rec ->
+                                            itemsIndexed(recentPodcasts, key = { idx, it -> "rec_${it.episodeId}_$idx" }) { _, rec ->
                                                 Column(
                                                     modifier = Modifier
                                                         .width(156.dp)
@@ -980,7 +986,7 @@ fun PodcastStudioScreen(
                                             )
                                         }
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            items(continueEpisodes.take(8), key = { it.first.id }) { (episode, showTitle) ->
+                                            itemsIndexed(continueEpisodes.take(8), key = { idx, it -> "cont_${it.first.id}_$idx" }) { _, (episode, showTitle) ->
                                                 val savedPos = sessionStore.getEpisodeProgress(episode.id)
                                                 val frac = if (episode.durationMs > 0L) {
                                                     (savedPos.toFloat() / episode.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -1055,7 +1061,7 @@ fun PodcastStudioScreen(
                                                     color = LiquidColors.TextPrimary
                                                 )
                                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    items(matchingCreators, key = { "cr_${it.first.artist}" }) { (sample, epCount) ->
+                                                    itemsIndexed(matchingCreators, key = { idx, it -> "cr_${it.first.artist}_$idx" }) { _, (sample, epCount) ->
                                                         val cKey = YtPodcastLocalStore.normalizeCreatorKey(sample.artist)
                                                         val cFollowed = followedYtCreators.any { it.creatorKey == cKey }
                                                         Column(
@@ -1112,7 +1118,7 @@ fun PodcastStudioScreen(
                                         }
                                     }
                                 }
-                                items(ytPodcastEpisodes, key = { "yt_pod_${it.videoId}" }) { ytEp ->
+                                itemsIndexed(ytPodcastEpisodes, key = { idx, it -> "yt_pod_${it.videoId}_$idx" }) { _, ytEp ->
                                     val isCurrentYt = ytClientController?.playbackState?.currentTrack?.videoId == ytEp.videoId
                                     val isPlayingYt = isCurrentYt && ytClientController?.playbackState?.isPlaying == true
                                     val isSavedYt = savedYtEpisodes.any { it.videoId == ytEp.videoId }
@@ -1274,7 +1280,7 @@ fun PodcastStudioScreen(
                                 )
                             }
                         } else {
-                            items(directoryShows, key = { it.id }) { item ->
+                            itemsIndexed(directoryShows, key = { idx, it -> "dir_${it.id}_$idx" }) { _, item ->
                                 val isFollowed = feedUrls.any { it.equals(item.feedUrl, ignoreCase = true) }
                                 DirectoryShowGlassCard(
                                     item = item,
@@ -1310,7 +1316,7 @@ fun PodcastStudioScreen(
                                         color = LiquidColors.TextPrimary
                                     )
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        items(followedYtCreators, key = { "fyt_${it.creatorKey}" }) { creator ->
+                                        itemsIndexed(followedYtCreators, key = { idx, it -> "fyt_${it.creatorKey}_$idx" }) { _, creator ->
                                             Box(
                                                 modifier = Modifier
                                                     .width(142.dp)
@@ -1360,7 +1366,7 @@ fun PodcastStudioScreen(
                         } else if (feeds.isNotEmpty()) {
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(feeds, key = { it.show.id }) { feed ->
+                                    itemsIndexed(feeds, key = { idx, it -> "feed_${it.show.id}_$idx" }) { _, feed ->
                                         Box(
                                             modifier = Modifier
                                                 .width(142.dp)
@@ -1400,7 +1406,7 @@ fun PodcastStudioScreen(
                                         color = LiquidColors.TextPrimary
                                     )
                                 }
-                                items(continueEpisodes, key = { "fol_${it.first.id}" }) { (episode, showTitle) ->
+                                itemsIndexed(continueEpisodes, key = { idx, it -> "fol_${it.first.id}_$idx" }) { _, (episode, showTitle) ->
                                     val savedPos = sessionStore.getEpisodeProgress(episode.id)
                                     EpisodeCard(
                                         episode = episode,
@@ -1437,7 +1443,7 @@ fun PodcastStudioScreen(
                                     color = LiquidColors.TextPrimary
                                 )
                             }
-                            items(savedYtEpisodes, key = { "syt_${it.videoId}" }) { saved ->
+                            itemsIndexed(savedYtEpisodes, key = { idx, it -> "syt_${it.videoId}_$idx" }) { _, saved ->
                                 val ytTrack = saved.toYtClientTrack()
                                 Row(
                                     modifier = Modifier
@@ -1486,7 +1492,7 @@ fun PodcastStudioScreen(
                                 )
                             }
                         } else if (offlineEpisodes.isNotEmpty()) {
-                            items(offlineEpisodes, key = { "dl_${it.first.id}" }) { (episode, showTitle) ->
+                            itemsIndexed(offlineEpisodes, key = { idx, it -> "dl_${it.first.id}_$idx" }) { _, (episode, showTitle) ->
                                 val savedPos = sessionStore.getEpisodeProgress(episode.id)
                                 EpisodeCard(
                                     episode = episode,
@@ -1576,8 +1582,9 @@ fun PodcastStudioScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeEpisode != null) {
-                    val (ep, showTitle) = activeEpisode!!
+                val miniEpPair = activeEpisode
+                if (miniEpPair != null) {
+                    val (ep, showTitle) = miniEpPair
                     val isYtMini = ep.id.startsWith("ytpod_")
                     val miniPlaying = if (isYtMini) {
                         ytClientController?.playbackState?.isPlaying == true
@@ -2159,7 +2166,7 @@ private fun PodcastShowDetail(
                     color = LiquidColors.TextPrimary
                 )
             }
-            items(feed.episodes, key = { it.id }) { episode ->
+            itemsIndexed(feed.episodes, key = { idx, it -> "ep_${it.id}_$idx" }) { _, episode ->
                 val savedPos = sessionStore.getEpisodeProgress(episode.id)
                 EpisodeCard(
                     episode = episode,
@@ -2800,7 +2807,7 @@ private fun YtPodcastCreatorProfileView(
                 )
             }
         } else {
-            items(episodes, key = { "cp_${it.videoId}" }) { ep ->
+            itemsIndexed(episodes, key = { idx, it -> "cp_${it.videoId}_$idx" }) { _, ep ->
                 val isCurrent = currentYtVideoId == ep.videoId
                 val isSaved = ep.videoId in savedEpisodeIds
                 Row(
