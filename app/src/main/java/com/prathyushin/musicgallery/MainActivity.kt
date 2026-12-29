@@ -608,6 +608,7 @@ fun MusicGalleryApp(
     var libraryTab by remember { mutableStateOf(LibraryTab.PLAYLISTS) }
     LaunchedEffect(Unit) {
         OfflineDownloadManager.initialize(context.applicationContext)
+        com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.hydrateKnownPodcastIds(context.applicationContext)
     }
     var activeDetail by remember { mutableStateOf<CollectionDetail?>(null) }
     var isBottomChromeCollapsed by remember { mutableStateOf(false) }
@@ -1027,51 +1028,103 @@ fun MusicGalleryApp(
             }
         }
         ytClientController.onTrackActivated = { ytTrack ->
+            val isPod = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isKnownPodcastId(ytTrack.videoId)
             val asTrack = ytTrack.toTrack()
-            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            if (!isPod) {
+                streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            }
             activeAudioEngine = 1
             controller.pause()
             jioSaavnController.pause()
             pauseWebSandboxNow()
-            runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
-
-            // Build a Vibe-Locked Mixed Queue (YT + Local + Open) if this track isn't already in Master Queue
-            val currentMaster = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
-            val alreadyInMaster = currentMaster.entries.any { it.track.id == asTrack.id }
-            if (!alreadyInMaster) {
-                val ytPool = ytClientController.tracks.map { it.toTrack() }
-                val openPool = streamTracksById.values.filter {
-                    HybridEndlessQueueEngine.isOnlineTrack(it) &&
-                        !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it)
+            if (isPod) {
+                com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.recordEpisodeStarted(
+                    context = activity.applicationContext,
+                    episodeId = ytTrack.videoId,
+                    title = ytTrack.title,
+                    creator = ytTrack.artist,
+                    artworkUrl = ytTrack.artworkUrl,
+                    durationMs = ytTrack.durationSec * 1000L,
+                    isYtPodcast = true
+                )
+            } else {
+                runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
+                val currentMaster = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+                val alreadyInMaster = currentMaster.entries.any { it.track.id == asTrack.id }
+                if (!alreadyInMaster) {
+                    val ytPool = ytClientController.tracks.map { it.toTrack() }
+                    val openPool = streamTracksById.values.filter {
+                        HybridEndlessQueueEngine.isOnlineTrack(it) &&
+                            !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it)
+                    }
+                    val initialMixed = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                        seed = asTrack,
+                        localPool = tracks,
+                        openPool = openPool,
+                        ytPool = ytPool,
+                        jioSaavnPool = jioSaavnController.tracks.map { it.toTrack() },
+                        favoriteIds = favorites,
+                        outputCategory = activeAudioOutput.category,
+                        limit = 24
+                    )
+                    com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                        tracks = initialMixed,
+                        activeIndex = 0,
+                        route = com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER,
+                        seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
+                        upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+                    )
                 }
-                val initialMixed = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
-                    seed = asTrack,
-                    localPool = tracks,
-                    openPool = openPool,
-                    ytPool = ytPool,
-                    jioSaavnPool = jioSaavnController.tracks.map { it.toTrack() },
-                    favoriteIds = favorites,
-                    outputCategory = activeAudioOutput.category,
-                    limit = 24
-                )
-                com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
-                    tracks = initialMixed,
-                    activeIndex = 0,
-                    route = com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER,
-                    seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
-                    upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
-                )
             }
         }
         ytClientController.onListeningTimeDelta = { ytTrack, deltaMs ->
-            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+            if (com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isKnownPodcastId(ytTrack.videoId)) {
+                val posMs = (ytClientController.playbackState.currentSec * 1000.0).toLong().coerceAtLeast(0L)
+                val durMs = (ytClientController.playbackState.durationSec * 1000.0).toLong()
+                    .coerceAtLeast(ytTrack.durationSec * 1000L)
+                com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.recordListeningEvent(
+                    context = activity.applicationContext,
+                    event = com.prathyushin.musicgallery.podcast.PodcastListeningEvent(
+                        episodeId = ytTrack.videoId,
+                        title = ytTrack.title,
+                        creator = ytTrack.artist,
+                        topicTags = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.inferTopics(ytTrack.title, ytTrack.artist),
+                        language = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.inferLanguage(ytTrack.title, ytTrack.artist),
+                        durationMs = durMs,
+                        playedMs = deltaMs,
+                        positionMs = posMs,
+                        isCompleted = durMs > 0L && posMs >= (durMs * 0.90).toLong(),
+                        isEarlySkip = false,
+                        isYtPodcast = true,
+                        artworkUrl = ytTrack.artworkUrl
+                    )
+                )
+            } else if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
                 val asTrack = ytTrack.toTrack(liveDurationSec = ytClientController.playbackState.durationSec)
                 streamTracksById = streamTracksById + (asTrack.id to asTrack)
                 libraryViewModel.recordListeningTime(asTrack, deltaMs)
             }
         }
         ytClientController.onTrackCompletedOrSwitched = { ytTrack, playedMs, durMs, isCompleted, isEarlySkip ->
-            if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
+            if (com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isKnownPodcastId(ytTrack.videoId)) {
+                com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.recordListeningEvent(
+                    context = activity.applicationContext,
+                    event = com.prathyushin.musicgallery.podcast.PodcastListeningEvent(
+                        episodeId = ytTrack.videoId,
+                        title = ytTrack.title,
+                        creator = ytTrack.artist,
+                        topicTags = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.inferTopics(ytTrack.title, ytTrack.artist),
+                        language = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.inferLanguage(ytTrack.title, ytTrack.artist),
+                        durationMs = durMs,
+                        playedMs = playedMs,
+                        positionMs = playedMs,
+                        isCompleted = isCompleted,
+                        isEarlySkip = isEarlySkip,
+                        isYtPodcast = true,
+                        artworkUrl = ytTrack.artworkUrl
+                    )
+                )
+            } else if (YoutubeSandboxBridge.isStatsSyncEnabled(context)) {
                 val asTrack = ytTrack.toTrack(liveDurationSec = durMs / 1000.0)
                 streamTracksById = streamTracksById + (asTrack.id to asTrack)
                 libraryViewModel.recordYtClientAlgorithmSignal(
@@ -2149,7 +2202,18 @@ fun MusicGalleryApp(
                         durationMs = durationMs,
                         playbackSpeed = playbackSpeed,
                         onSwitchToMusic = { switchMode(false) },
-                        onPlayEpisode = controller::playPodcastEpisode,
+                        onPlayEpisode = { episode, showTitle, startPosMs ->
+                            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.recordEpisodeStarted(
+                                context = activity.applicationContext,
+                                episodeId = episode.id,
+                                title = episode.title,
+                                creator = showTitle,
+                                artworkUrl = episode.artworkUrl.orEmpty(),
+                                durationMs = episode.durationMs,
+                                isYtPodcast = false
+                            )
+                            controller.playPodcastEpisode(episode, showTitle, startPosMs)
+                        },
                         onPlayPause = { if (playing) controller.pause() else controller.resume() },
                         onSeekTo = controller::seekTo,
                         onSeekBy = controller::seekBy,
@@ -2157,7 +2221,21 @@ fun MusicGalleryApp(
                         showYtPodcasts = youtubeExplorerEnabled,
                         ytClientController = ytClientController,
                         onPlayYtPodcast = { ytEp ->
+                            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.registerPodcastVideoId(
+                                ytEp.videoId,
+                                activity.applicationContext
+                            )
+                            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.recordEpisodeStarted(
+                                context = activity.applicationContext,
+                                episodeId = ytEp.videoId,
+                                title = ytEp.title,
+                                creator = ytEp.artist,
+                                artworkUrl = ytEp.artworkUrl,
+                                durationMs = ytEp.durationSec * 1000L,
+                                isYtPodcast = true
+                            )
                             controller.pause()
+                            jioSaavnController.pause()
                             activeAudioEngine = 1
                             ytClientController.playTrack(ytEp)
                         }
@@ -2465,7 +2543,9 @@ fun MusicGalleryApp(
                                             }.distinctBy { it.id }
                                         }
                                         val effectiveRecentlyPlayed = remember(recentlyPlayed, sandboxPool) {
-                                            (sandboxPool.take(6) + recentlyPlayed).distinctBy { it.id }
+                                            (sandboxPool.take(6) + recentlyPlayed)
+                                                .filterNot { com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(it) }
+                                                .distinctBy { it.id }
                                         }
                                         val effectiveDaylistMix = remember(daylistMix, sandboxPool) {
                                             val base = daylistMix

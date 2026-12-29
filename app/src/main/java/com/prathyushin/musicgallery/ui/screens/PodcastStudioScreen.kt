@@ -411,7 +411,18 @@ fun PodcastStudioScreen(
             continuationToken = null,
             pageIndex = 1
         )
-        ytPodcastEpisodes = page.tracks
+        val followedSet = followedYtCreators.map { it.name }.toSet()
+        val podFp = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.buildFingerprint(context, followedSet)
+        val candidates = page.tracks.map {
+            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.fromYtPodcastTrack(it, selectedCategory.label)
+        }
+        val rankedIds = if (q.isNotEmpty()) {
+            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.rankSearchResults(q, candidates, podFp, followedSet)
+        } else {
+            com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.rankEpisodes(candidates, podFp, followedSet)
+        }.map { it.candidate.episodeId }
+        val byId = page.tracks.associateBy { it.videoId }
+        ytPodcastEpisodes = rankedIds.mapNotNull { byId[it] }.ifEmpty { page.tracks }
         ytPodcastContinuation = page.continuationToken
         if (page.tracks.isNotEmpty()) {
             ytClientController?.mergeTracks(page.tracks, prioritizeIncoming = false)
@@ -799,6 +810,62 @@ fun PodcastStudioScreen(
                                         }
                                     }
                                 )
+                            }
+
+                            // 1.5 Dedicated Podcast Recently Played (strictly isolated from Music Recently Played)
+                            val recentPodcasts = com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.getRecentlyPlayedPodcasts(context, limit = 10)
+                            if (recentPodcasts.isNotEmpty()) {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = "Recently Played Podcasts",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = LiquidColors.TextPrimary
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            items(recentPodcasts, key = { it.episodeId }) { rec ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .width(156.dp)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(glassCardColor())
+                                                        .border(0.8.dp, glassBorderColor(), RoundedCornerShape(16.dp))
+                                                        .clickable {
+                                                            if (rec.isYtPodcast && onPlayYtPodcast != null) {
+                                                                val ytTrack = YtClientTrack(
+                                                                    videoId = rec.episodeId,
+                                                                    title = rec.title,
+                                                                    artist = rec.creator,
+                                                                    durationText = "",
+                                                                    durationSec = (rec.durationMs / 1000L).toInt(),
+                                                                    artworkUrl = rec.artworkUrl
+                                                                )
+                                                                activeYtPodcast = ytTrack
+                                                                onPlayYtPodcast(ytTrack)
+                                                            }
+                                                        }
+                                                        .padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = rec.title,
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = LiquidColors.TextPrimary,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = rec.creator,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = LiquidColors.TextSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             // 2. Circular Icon Category Row (reference philosophy in Liquid Glass)

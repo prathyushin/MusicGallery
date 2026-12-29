@@ -361,6 +361,8 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
 
     fun recordListeningTime(track: Track, listenedMs: Long) {
         if (listenedMs < com.prathyushin.musicgallery.playback.ListeningTimeTracker.MIN_LOGGABLE_MS) return
+        // Strict Music <-> Podcast separation: never pollute Music Recently Played or Stats with Podcasts
+        if (com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(track)) return
         viewModelScope.launch(Dispatchers.IO) {
             db.recordPlay(track, listenedMs)
             refreshUserData(_tracks.value)
@@ -387,6 +389,7 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         sessionId: String? = null
     ) {
         if (playedMs < 3_000L && !isEarlySkip) return
+        if (com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(track)) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 com.prathyushin.musicgallery.recommendation.ondevice.ListeningEventCollector.record(
@@ -770,7 +773,9 @@ class RealLibraryViewModel(application: Application) : AndroidViewModel(applicat
         _playlists.value = db.getPlaylists()
         _weeklyStats.value = db.getWeeklyStats(byId)
         _mostPlayed.value = db.getMostPlayedTrackIds().mapNotNull { byId[it] }
+            .filterNot { com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(it) }
         _recentlyPlayed.value = db.getRecentlyPlayedTrackIds().mapNotNull { byId[it] }
+            .filterNot { com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(it) }
 
         val (yearStart, yearEnd) = RecapEngine.yearRangeMs(currentYear)
         val yearEvents = db.getPlayEventsInRange(yearStart, yearEnd)
