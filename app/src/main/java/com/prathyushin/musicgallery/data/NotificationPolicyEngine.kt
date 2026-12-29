@@ -1,5 +1,6 @@
 package com.prathyushin.musicgallery.data
 
+import com.prathyushin.musicgallery.recommendation.policy.RecommendationPolicy
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -191,6 +192,14 @@ data class ProactivePolicyLedgerSnapshot(
  * and timezone-aware quiet hours.
  */
 object NotificationPolicyEngine {
+
+    /**
+     * Blocks song-specific proactive recommendation notifications from restricted providers
+     * (e.g. JioSaavn without explicit personalization authorization) without adding extra channels.
+     */
+    fun isSourceEligibleForSongRecommendation(sourceProviderId: String?): Boolean {
+        return !RecommendationPolicy.isProviderSourceRestricted(sourceProviderId)
+    }
     const val DEFAULT_GLOBAL_WEEKLY_BUDGET = 2
     const val HARD_MAX_GLOBAL_WEEKLY_BUDGET = 3
     const val GLOBAL_BUDGET_WINDOW_MS = 7L * 24L * 3600L * 1000L

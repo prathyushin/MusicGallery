@@ -81,6 +81,17 @@ data class PlaybackCapabilities(
             canPublishSystemSession = false,
             supportsAudioEffects = false
         )
+
+        /** External app handoff: never advertise controls or fake MediaSession ownership. */
+        val EXTERNAL_HANDOFF_DEFAULT = PlaybackCapabilities(
+            canSeek = false,
+            canQueue = false,
+            canShuffle = false,
+            canRepeat = false,
+            canBackgroundPlay = false,
+            canPublishSystemSession = false,
+            supportsAudioEffects = false
+        )
     }
 }
 

@@ -1,6 +1,8 @@
 package com.prathyushin.musicgallery.recommendation.policy
 
 import com.prathyushin.musicgallery.data.LibraryAudioFilter
+import com.prathyushin.musicgallery.data.sources.JioSaavnSourceAdapter
+import com.prathyushin.musicgallery.model.Track
 
 /**
  * Policy layer enforcing recommendation eligibility, duration rules, availability,
@@ -32,6 +34,25 @@ object RecommendationPolicy {
      */
     fun isDurationEligible(durationMs: Long, durationIsVerified: Boolean = true): Boolean {
         return durationIsVerified && durationMs >= MIN_VERIFIED_DURATION_MS
+    }
+
+    /**
+     * Enforces provider data-isolation boundaries (e.g. JioSaavn API Policy Section E.6:
+     * no ML/AI ingestion or profiling without explicit written authorization).
+     */
+    fun isProviderSourceRestricted(sourceProviderId: String?): Boolean {
+        val normalized = sourceProviderId?.trim()?.lowercase().orEmpty()
+        if (normalized == JioSaavnSourceAdapter.SOURCE_ID || normalized == "saavn") {
+            return !JioSaavnSourceAdapter.isPersonalizationSignalPermitted()
+        }
+        return false
+    }
+
+    fun isTrackEligibleForPersonalization(track: Track): Boolean {
+        if (JioSaavnSourceAdapter.isJioSaavnTrack(track)) {
+            return JioSaavnSourceAdapter.isPersonalizationSignalPermitted()
+        }
+        return true
     }
 
     /**

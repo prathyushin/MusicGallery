@@ -238,6 +238,7 @@ object MusicSourceRegistry {
         register(MusopenSourceProvider)
         register(LibriVoxSourceProvider)
         register(RadioBrowserSourceProvider)
+        register(JioSaavnSourceAdapter)
     }
 
     fun register(provider: MusicSourceProvider) {

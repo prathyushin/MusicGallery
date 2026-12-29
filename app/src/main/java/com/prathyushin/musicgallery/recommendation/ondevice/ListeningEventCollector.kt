@@ -5,6 +5,7 @@ import com.prathyushin.musicgallery.playback.UnifiedPlaybackCoordinator
 import com.prathyushin.musicgallery.radio.HybridEndlessQueueEngine
 import com.prathyushin.musicgallery.radio.RadioEventType
 import com.prathyushin.musicgallery.radio.SmartQueueDatabase
+import com.prathyushin.musicgallery.recommendation.policy.RecommendationPolicy
 import java.util.Calendar
 
 /**
@@ -44,6 +45,10 @@ object ListeningEventCollector {
         scorer: Scorer = defaultScorer
     ): RecordedSignalResult {
         val stableKey = track.resolvedStableKey()
+        // Enforce provider policy boundary: never ingest restricted provider content into ML/taste models
+        if (!RecommendationPolicy.isTrackEligibleForPersonalization(track)) {
+            return RecordedSignalResult(false, 0.0, stableKey, emptyList())
+        }
         if (playedMs < 3_000L && !isEarlySkip) {
             return RecordedSignalResult(false, 0.0, stableKey, emptyList())
         }

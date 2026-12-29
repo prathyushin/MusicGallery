@@ -128,6 +128,62 @@ object UnifiedQueueRepository {
     }
 
     /**
+     * Replaces the active seed/context queue on a source switch while preserving any
+     * upcoming [QueueOrigin.MANUAL] entries immediately after the new active track.
+     */
+    @Synchronized
+    fun setQueuePreservingManual(
+        tracks: List<Track>,
+        activeIndex: Int = 0,
+        route: PlaybackRoute = _state.value.activeRoute,
+        seedOrigin: QueueOrigin = QueueOrigin.SEED,
+        upcomingOrigin: QueueOrigin = QueueOrigin.CONTEXT
+    ): Long {
+        if (tracks.isEmpty()) return _state.value.queueGeneration
+        val prev = _state.value
+        val preservedManual = if (prev.activeIndex >= 0) {
+            prev.entries.drop(prev.activeIndex + 1).filter { it.origin == QueueOrigin.MANUAL }
+        } else {
+            prev.entries.filter { it.origin == QueueOrigin.MANUAL }
+        }
+        val deduped = LinkedHashMap<String, Track>(tracks.size)
+        tracks.forEach { t -> deduped.putIfAbsent(t.resolvedStableKey(), t) }
+        val cleanTracks = deduped.values.toList()
+        val requestedKey = tracks.getOrNull(activeIndex)?.resolvedStableKey()
+        val resolvedIndex = if (requestedKey != null) {
+            cleanTracks.indexOfFirst { it.resolvedStableKey() == requestedKey }.coerceAtLeast(0)
+        } else {
+            activeIndex.coerceIn(0, cleanTracks.lastIndex)
+        }
+        val now = System.currentTimeMillis()
+        val baseEntries = cleanTracks.mapIndexed { idx, track ->
+            QueueEntry(
+                track = track,
+                origin = if (idx == resolvedIndex) seedOrigin else upcomingOrigin,
+                addedAtMs = now
+            )
+        }
+        val existingKeys = baseEntries.map { it.stableKey }.toHashSet()
+        val manualToInsert = preservedManual.filter { existingKeys.add(it.stableKey) }
+        val mergedEntries = buildList(baseEntries.size + manualToInsert.size) {
+            addAll(baseEntries.take(resolvedIndex + 1))
+            addAll(manualToInsert)
+            addAll(baseEntries.drop(resolvedIndex + 1))
+        }
+        val nextGen = generationCounter.incrementAndGet()
+        val updated = UnifiedQueueState(
+            entries = mergedEntries,
+            activeIndex = resolvedIndex,
+            queueGeneration = nextGen,
+            activeRoute = route
+        )
+        _state.value = updated
+        publishCoordinatorTransition(updated)
+        persistSnapshot(updated)
+        return nextGen
+    }
+
+    /**
      * Appends algorithm-recommended candidates only if [expectedGeneration] still matches the
      * authoritative queue generation. Returns the exact tracks actually added (deduplicated).
      */
@@ -483,7 +539,7 @@ object UnifiedQueueRepository {
         val caps = when (state.activeRoute) {
             PlaybackRoute.MEDIA3_NATIVE -> PlaybackCapabilities.MEDIA3_DEFAULT
             PlaybackRoute.YOUTUBE_VISIBLE_PLAYER -> PlaybackCapabilities.YOUTUBE_VISIBLE_DEFAULT.copy(canQueue = true)
-            PlaybackRoute.EXTERNAL_APP -> PlaybackCapabilities.YOUTUBE_VISIBLE_DEFAULT
+            PlaybackRoute.EXTERNAL_APP -> PlaybackCapabilities.EXTERNAL_HANDOFF_DEFAULT
         }
         UnifiedPlaybackCoordinator.beginRouteTransition(
             route = state.activeRoute,
