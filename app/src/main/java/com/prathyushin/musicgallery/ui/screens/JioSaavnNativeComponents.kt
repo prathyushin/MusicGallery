@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.MidTrackStallTracker
+import com.prathyushin.musicgallery.playback.OfflineResilienceEngine
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.motion.tactilePress
@@ -122,6 +124,7 @@ class JioSaavnController {
     var isFavoriteTrackProvider: ((Long) -> Boolean)? = null
     var onRequestNextFromConductor: ((Boolean) -> Boolean)? = null
     var onRequestPreviousFromConductor: (() -> Boolean)? = null
+    var onOfflineBufferStalled: ((JioSaavnTrack, Long) -> Unit)? = null
 
     internal var playbackWebView: WebView? = null
     internal var currentTrackAccumulatedPlayMs: Long = 0L
@@ -393,6 +396,7 @@ fun JioSaavnHiddenEngines(
     // Auto-populate JioSaavn Up Next radio queue whenever a new song starts
     LaunchedEffect(controller.playbackState.currentTrack?.songId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
         val related = JioSaavnDomBridge.fetchNextUpTracks(activeTrack.songId)
         if (related.isNotEmpty()) {
             controller.mergeTracks(related, prioritizeIncoming = false)
@@ -402,6 +406,7 @@ fun JioSaavnHiddenEngines(
     // Live 650ms playback polling + Stats/Algorithm flush + LockScreen/Notification/Widget sync
     LaunchedEffect(controller.playbackState.currentTrack?.songId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        val stallTracker = MidTrackStallTracker()
         var lastTickAt = System.currentTimeMillis()
         while (controller.playbackState.currentTrack?.songId == activeTrack.songId) {
             delay(650L)
@@ -454,6 +459,19 @@ fun JioSaavnHiddenEngines(
                         isFavorite = isFav,
                         upNextTitles = upNext
                     )
+                }
+
+                // Forest / dead-zone mid-track buffer exhaustion watchdog
+                if (currentIsActiveEngine && stallTracker.onPoll(
+                        trackKey = activeTrack.songId,
+                        currentSec = updated.currentSec,
+                        isPlaying = updated.isPlaying,
+                        isOnline = OfflineResilienceEngine.isOnlineNow(context),
+                        userPaused = controller.userPausedAtMs > 0L
+                    )
+                ) {
+                    controller.onOfflineBufferStalled?.invoke(activeTrack, (updated.currentSec * 1000.0).toLong())
+                    return@evaluateJavascript
                 }
 
                 // Natural track completion -> Vibe-Locked Master Queue advance

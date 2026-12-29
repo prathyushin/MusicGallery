@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.MidTrackStallTracker
+import com.prathyushin.musicgallery.playback.OfflineResilienceEngine
 import com.prathyushin.musicgallery.webshield.YtClientExternalControlBus
 import com.prathyushin.musicgallery.webshield.YtClientMediaNotificationBridge
 import coil.compose.AsyncImage
@@ -112,6 +114,7 @@ class YtClientController {
     var onRequestNextFromConductor: ((Boolean) -> Boolean)? = null
     var onRequestPreviousFromConductor: (() -> Boolean)? = null
     var onRelatedTracksFetched: ((YtClientTrack, List<YtClientTrack>) -> Unit)? = null
+    var onOfflineBufferStalled: ((YtClientTrack, Long) -> Unit)? = null
 
     internal var playbackWebView: WebView? = null
     internal var lastCatalogUrl: String = ""
@@ -448,6 +451,7 @@ fun YtClientHiddenEngines(
     // Auto-populate Up Next radio queue via pure JSON whenever a new track starts playing
     LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
         val related = YtClientDomBridge.fetchNextUpTracks(activeTrack.videoId)
         if (related.isNotEmpty()) {
             controller.mergeTracks(related, prioritizeIncoming = false)
@@ -458,6 +462,7 @@ fun YtClientHiddenEngines(
     // Live playback polling + Stats/Algorithm listening-time flush + Notification/LockScreen/Widget sync
     LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        val stallTracker = MidTrackStallTracker()
         var lastTickAt = System.currentTimeMillis()
         while (controller.playbackState.currentTrack?.videoId == activeTrack.videoId) {
             delay(650L)
@@ -518,9 +523,24 @@ fun YtClientHiddenEngines(
                     )
                 }
 
-                // 6-second silent-stall watchdog: fall back once to full watch URL if loadVideoById stalls
+                val isOnlineNow = OfflineResilienceEngine.isOnlineNow(context)
+                // Forest / dead-zone mid-track buffer exhaustion watchdog
+                if (currentIsActiveEngine && stallTracker.onPoll(
+                        trackKey = activeTrack.videoId,
+                        currentSec = updated.currentSec,
+                        isPlaying = updated.isPlaying,
+                        isOnline = isOnlineNow,
+                        userPaused = controller.userPausedAtMs > 0L
+                    )
+                ) {
+                    controller.onOfflineBufferStalled?.invoke(activeTrack, (updated.currentSec * 1000.0).toLong())
+                    return@evaluateJavascript
+                }
+
+                // 6-second silent-stall watchdog (only when online — never hammer dead-zone reloads)
                 val elapsedSinceStart = System.currentTimeMillis() - controller.playbackStartedAtMs
-                if (controller.pendingAutoPlay &&
+                if (isOnlineNow &&
+                    controller.pendingAutoPlay &&
                     !updated.isPlaying &&
                     updated.currentSec < 0.5 &&
                     elapsedSinceStart > 6_000L &&

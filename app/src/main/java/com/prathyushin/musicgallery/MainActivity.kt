@@ -157,6 +157,8 @@ import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.media.AudioManager
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.playback.OfflineResilienceEngine
+import com.prathyushin.musicgallery.playback.OfflineResumeBookmark
 import com.prathyushin.musicgallery.playback.SmartAudioOutputEngine
 import com.prathyushin.musicgallery.playback.ShakeDetector
 import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
@@ -886,6 +888,11 @@ fun MusicGalleryApp(
     val activeAudioOutputProfile = remember(activeAudioOutput.deviceKey, audioOutputProfileVersion) {
         SmartAudioOutputEngine.getDeviceProfile(context, activeAudioOutput.deviceKey)
     }
+    val isNetworkOnline by remember(context) {
+        OfflineResilienceEngine.observeOnlineStatus(context)
+    }.collectAsState(initial = remember(context) { OfflineResilienceEngine.isOnlineNow(context) })
+    var offlineResumeBookmark by remember { mutableStateOf<OfflineResumeBookmark?>(null) }
+    var offlineFailoverActive by remember { mutableStateOf(false) }
 
     // Feature 3: Becoming-Noisy disconnect guard across BOTH YT Client and Media3
     DisposableEffect(context, ytClientController, jioSaavnController, controller) {
@@ -961,15 +968,57 @@ fun MusicGalleryApp(
         ytClientController.isFavoriteTrackProvider = { id -> id in favorites }
     }
 
+    fun triggerOfflineFailover(seedTrack: Track, stalledPositionMs: Long = 0L) {
+        offlineResumeBookmark = OfflineResumeBookmark(
+            track = seedTrack,
+            positionMs = stalledPositionMs.coerceAtLeast(0L)
+        )
+        val plan = OfflineResilienceEngine.buildOfflineFailoverPlan(
+            seed = seedTrack,
+            localLibrary = tracks,
+            favoriteIds = favorites,
+            outputCategory = activeAudioOutput.category,
+            limit = 20
+        )
+        ytClientController.pause()
+        jioSaavnController.pause()
+        pauseWebSandboxNow()
+        if (plan.tracks.isNotEmpty()) {
+            offlineFailoverActive = true
+            activeAudioEngine = 0
+            com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                tracks = plan.tracks,
+                activeIndex = 0,
+                route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE,
+                seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED,
+                upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+            )
+            controller.playQueue(plan.tracks, 0)
+        } else {
+            offlineFailoverActive = true
+            controller.pause()
+        }
+    }
+
     fun playMasterQueueTrack(target: Track) {
-        val route = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.routeForTrack(target)
+        val onlineNow = OfflineResilienceEngine.isOnlineNow(context)
+        if (!onlineNow && OfflineResilienceEngine.requiresNetwork(target)) {
+            triggerOfflineFailover(seedTrack = target, stalledPositionMs = 0L)
+            return
+        }
+        val effectiveTarget = if (!onlineNow) {
+            OfflineResilienceEngine.resolveOfflinePlayableTrack(target) ?: target
+        } else {
+            target
+        }
+        val route = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.routeForTrack(effectiveTarget)
         com.prathyushin.musicgallery.playback.UnifiedQueueRepository.syncActiveTrackFromEngine(
-            trackId = target.id,
-            stableKey = target.resolvedStableKey(),
+            trackId = effectiveTarget.id,
+            stableKey = effectiveTarget.resolvedStableKey(),
             route = route
         )
-        if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(target)) {
-            val ytTarget = YtClientDomBridge.fromTrack(target)
+        if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(effectiveTarget)) {
+            val ytTarget = YtClientDomBridge.fromTrack(effectiveTarget)
             if (ytTarget != null) {
                 controller.pause()
                 jioSaavnController.pause()
@@ -977,8 +1026,8 @@ fun MusicGalleryApp(
                 activeAudioEngine = 1
                 ytClientController.playTrack(ytTarget)
             }
-        } else if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(target)) {
-            val jsTarget = JioSaavnDomBridge.fromTrack(target)
+        } else if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(effectiveTarget)) {
+            val jsTarget = JioSaavnDomBridge.fromTrack(effectiveTarget)
             if (jsTarget != null) {
                 controller.pause()
                 ytClientController.pause()
@@ -991,24 +1040,45 @@ fun MusicGalleryApp(
             jioSaavnController.pause()
             pauseWebSandboxNow()
             activeAudioEngine = 0
-            if (HybridEndlessQueueEngine.isOnlineTrack(target)) {
-                streamTracksById = streamTracksById + (target.id to target)
+            if (HybridEndlessQueueEngine.isOnlineTrack(effectiveTarget)) {
+                streamTracksById = streamTracksById + (effectiveTarget.id to effectiveTarget)
             }
-            controller.playQueue(listOf(target), 0)
+            controller.playQueue(listOf(effectiveTarget), 0)
         }
     }
 
     fun advanceMasterQueue(delta: Int): Boolean {
         val uState = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
-        if (uState.entries.size <= 1 || uState.activeIndex < 0) return false
-        val nextIdx = uState.activeIndex + delta
-        if (nextIdx !in uState.entries.indices) return false
-        val target = uState.entries[nextIdx].track
-        playMasterQueueTrack(target)
-        return true
+        val onlineNow = OfflineResilienceEngine.isOnlineNow(context)
+        if (uState.entries.size > 1 && uState.activeIndex >= 0) {
+            val nextIdx = OfflineResilienceEngine.findNextPlayableIndex(
+                queue = uState.entries.map { it.track },
+                startIndex = uState.activeIndex,
+                delta = delta,
+                isOnline = onlineNow
+            )
+            if (nextIdx in uState.entries.indices) {
+                playMasterQueueTrack(uState.entries[nextIdx].track)
+                return true
+            }
+        }
+        if (!onlineNow) {
+            val seed = uState.entries.getOrNull(uState.activeIndex)?.track
+                ?: ytClientController.currentAsTrack
+                ?: jioSaavnController.currentAsTrack
+                ?: currentMediaId?.toLongOrNull()?.let { cid -> tracks.firstOrNull { it.id == cid } }
+            if (seed != null) {
+                triggerOfflineFailover(seedTrack = seed, stalledPositionMs = 0L)
+                return true
+            }
+        }
+        return false
     }
 
     LaunchedEffect(ytClientController) {
+        ytClientController.onOfflineBufferStalled = { ytTrack, posMs ->
+            triggerOfflineFailover(ytTrack.toTrack(), stalledPositionMs = posMs)
+        }
         ytClientController.onRequestNextFromConductor = { _ ->
             if (isPodcastMode) {
                 val curMs = (ytClientController.playbackState.currentSec * 1000.0).toLong()
@@ -1178,6 +1248,9 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(jioSaavnController) {
+        jioSaavnController.onOfflineBufferStalled = { jsTrack, posMs ->
+            triggerOfflineFailover(jsTrack.toTrack(), stalledPositionMs = posMs)
+        }
         jioSaavnController.onRequestNextFromConductor = { _ -> advanceMasterQueue(+1) }
         jioSaavnController.onRequestPreviousFromConductor = { advanceMasterQueue(-1) }
         jioSaavnController.onTrackActivated = { jsTrack ->
@@ -1350,6 +1423,57 @@ fun MusicGalleryApp(
         activeEngineIsJioSaavn -> jioSaavnController.currentAsTrack
         else -> media3CurrentTrack
     }
+    // Forest / Dead-Zone Recovery: debounced signal restoration without interrupting active local playback
+    LaunchedEffect(isNetworkOnline) {
+        if (!isNetworkOnline) return@LaunchedEffect
+        if (!offlineFailoverActive && offlineResumeBookmark == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(OfflineResilienceEngine.SIGNAL_RESTORE_DEBOUNCE_MS)
+        if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
+        val bookmark = offlineResumeBookmark
+        offlineFailoverActive = false
+        val currentlyPlayingLocal = activeAudioEngine == 0 && media3Playing && media3CurrentTrack != null
+        if (currentlyPlayingLocal) {
+            // Never cut off the currently playing local song — silently re-blend online tracks into Up Next
+            val curLocal = media3CurrentTrack ?: return@LaunchedEffect
+            val ytPool = ytClientController.tracks.map { it.toTrack() }
+            val jsPool = jioSaavnController.tracks.map { it.toTrack() }
+            val openPool = streamTracksById.values.filter {
+                HybridEndlessQueueEngine.isOnlineTrack(it) &&
+                    !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it) &&
+                    !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(it)
+            }
+            val restoredMix = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                seed = curLocal,
+                localPool = tracks,
+                openPool = openPool,
+                ytPool = ytPool,
+                jioSaavnPool = jsPool,
+                favoriteIds = favorites,
+                outputCategory = activeAudioOutput.category,
+                limit = 24
+            )
+            com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                tracks = restoredMix,
+                activeIndex = 0,
+                route = com.prathyushin.musicgallery.playback.PlaybackRoute.MEDIA3_NATIVE,
+                seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
+                upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+            )
+            offlineResumeBookmark = null
+        } else if (!playing && bookmark != null) {
+            // Device had 0 local tracks and paused in the dead zone -> auto-resume bookmarked online song
+            offlineResumeBookmark = null
+            playMasterQueueTrack(bookmark.track)
+            if (bookmark.positionMs > 2_000L) {
+                kotlinx.coroutines.delay(1_200L)
+                when (activeAudioEngine) {
+                    1 -> ytClientController.seekTo(bookmark.positionMs)
+                    3 -> jioSaavnController.seekTo(bookmark.positionMs)
+                }
+            }
+        }
+    }
+
     // Feature 2 & 3: Auto-apply per-device EQ & optional Auto-Resume when an external device connects
     var previousAudioOutputKey by remember { mutableStateOf<String?>(null) }
     var previousAudioWasExternal by remember { mutableStateOf(activeAudioOutput.category.isExternal) }
