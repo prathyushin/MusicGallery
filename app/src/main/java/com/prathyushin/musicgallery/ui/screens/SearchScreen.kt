@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import com.prathyushin.musicgallery.data.ElasticFuzzySearchEngine
 import com.prathyushin.musicgallery.data.FreeMusicMegaAggregator
 import com.prathyushin.musicgallery.data.LegalCatalogTrack
 import com.prathyushin.musicgallery.data.plugins.PluginStore
@@ -196,12 +197,16 @@ fun SearchScreen(
         ytStreamHits = emptyList()
         ytContinuationToken = null
         ytPageIndex = 1
+        // Elasticsearch-style typo recovery for online providers (e.g. "veliever" -> "Believer")
+        val onlineQuery = smartSearchResult.didYouMean
+            ?.takeIf { it.isNotBlank() && !it.equals(effectiveQuery, ignoreCase = true) }
+            ?: effectiveQuery
         coroutineScope {
             // Stream each online source into the UI as soon as IT finishes (no waiting for the slowest server)
             val radioJob = async {
                 if (selectedScope == SearchScope.ALL || selectedScope == SearchScope.LIVE_RADIO) {
                     val hits = withTimeoutOrNull(3_200L) {
-                        RadioBrowserClient.searchStations(query = effectiveQuery, limit = 6)
+                        RadioBrowserClient.searchStations(query = onlineQuery, limit = 6)
                             .getOrDefault(emptyList())
                     }.orEmpty()
                     onlineRadioHits = hits
@@ -211,7 +216,7 @@ fun SearchScreen(
                 when (selectedScope) {
                     SearchScope.ALL, SearchScope.STREAMING -> {
                         FreeMusicMegaAggregator.fetchUnifiedPageProgressive(
-                            query = effectiveQuery,
+                            query = onlineQuery,
                             pageIndex = 1,
                             limitPerSource = 6,
                             onPartial = { partial ->
@@ -221,7 +226,7 @@ fun SearchScreen(
                     }
                     SearchScope.AUDIOBOOKS -> {
                         onlineOpenHits = withTimeoutOrNull(3_500L) {
-                            LibriVoxCatalogClient.searchAudiobooks(effectiveQuery, limit = 8)
+                            LibriVoxCatalogClient.searchAudiobooks(onlineQuery, limit = 8)
                                 .getOrDefault(emptyList())
                         }.orEmpty()
                     }
@@ -246,7 +251,7 @@ fun SearchScreen(
                     val hits = providers.map { provider ->
                         async {
                             withTimeoutOrNull(3_000L) {
-                                provider.search(context, effectiveQuery, limitEach).getOrNull().orEmpty()
+                                provider.search(context, onlineQuery, limitEach).getOrNull().orEmpty()
                             }.orEmpty()
                         }
                     }.awaitAll().flatten().distinctBy { it.resolvedStableKey() }
@@ -257,7 +262,7 @@ fun SearchScreen(
                 if (showYtClientCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
                     val page = withTimeoutOrNull(6_500L) {
                         YtClientDomBridge.fetchCatalogPage(
-                            query = effectiveQuery,
+                            query = onlineQuery,
                             quickFilterLabel = "",
                             continuationToken = null,
                             pageIndex = 1
@@ -272,7 +277,7 @@ fun SearchScreen(
             val jioJob = async {
                 if (showJioSaavnCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
                     val fetched = withTimeoutOrNull(6_500L) {
-                        JioSaavnDomBridge.fetchSearchTracks(query = effectiveQuery, quickFilterLabel = "")
+                        JioSaavnDomBridge.fetchSearchTracks(query = onlineQuery, quickFilterLabel = "")
                     }
                     if (fetched != null) {
                         jioSaavnHits = fetched
@@ -329,12 +334,23 @@ fun SearchScreen(
         if (effectiveQuery.isBlank() || (selectedScope != SearchScope.ALL && selectedScope != SearchScope.LOCAL)) {
             emptyList()
         } else {
-            onSearchTracks?.invoke(effectiveQuery) ?: tracks.filter {
+            val exactHits = onSearchTracks?.invoke(effectiveQuery) ?: tracks.filter {
                 it.title.contains(effectiveQuery, ignoreCase = true) ||
                     it.artist.contains(effectiveQuery, ignoreCase = true) ||
                     it.album.contains(effectiveQuery, ignoreCase = true) ||
                     it.folderName.contains(effectiveQuery, ignoreCase = true)
             }
+            val fuzzyHits = if (effectiveQuery.length >= 3) {
+                ElasticFuzzySearchEngine.searchTracks(
+                    rawQuery = effectiveQuery,
+                    tracks = tracks,
+                    minScore = 0.56,
+                    limit = 80
+                )
+            } else {
+                emptyList()
+            }
+            if (fuzzyHits.isEmpty()) exactHits else (exactHits + fuzzyHits).distinctBy { it.id }
         }
     }
 
@@ -450,6 +466,33 @@ fun SearchScreen(
                 }
             )
         }
+        val correctionBanner = smartSearchResult.didYouMean
+            ?.takeIf { it.isNotBlank() && !it.equals(query.trim(), ignoreCase = true) }
+        if (dropdownDismissed && correctionBanner != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LiquidColors.Accent.copy(alpha = 0.14f))
+                    .clickable {
+                        onQueryChange(correctionBanner)
+                        dropdownDismissed = true
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = LiquidColors.Accent, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "Did you mean: $correctionBanner",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         when {
@@ -460,12 +503,28 @@ fun SearchScreen(
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
-            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && registryStreamHits.isEmpty() && ytStreamHits.isEmpty() && !loadingOnline -> {
+            localResults.isEmpty() && lyricHits.isEmpty() && onlineRadioHits.isEmpty() && onlineOpenHits.isEmpty() && registryStreamHits.isEmpty() && ytStreamHits.isEmpty() && jioSaavnHits.isEmpty() && !loadingOnline -> {
                 Box(Modifier.fillMaxWidth().padding(vertical = 72.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.SearchOff, null, tint = LiquidColors.TextSecondary, modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(12.dp))
                         Text("No matches found", color = LiquidColors.TextPrimary, fontWeight = FontWeight.Bold)
+                        if (correctionBanner != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(LiquidColors.Accent.copy(alpha = 0.22f))
+                                    .clickable { onQueryChange(correctionBanner) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Search for “$correctionBanner” instead",
+                                    color = LiquidColors.Accent,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
                     }
                 }
             }

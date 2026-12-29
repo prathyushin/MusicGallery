@@ -106,7 +106,16 @@ object SmartSearchSuggestionEngine {
         "hubermann" to "Huberman Lab",
         "lex friedman" to "Lex Fridman Podcast",
         "ranveer" to "The Ranveer Show",
-        "raj shamani" to "Figuring Out with Raj Shamani"
+        "raj shamani" to "Figuring Out with Raj Shamani",
+        "beliver" to "Believer",
+        "beleiver" to "Believer",
+        "veliever" to "Believer",
+        "bliever" to "Believer",
+        "neliever" to "Believer",
+        "phaded" to "Faded",
+        "kesaria" to "Kesariya",
+        "despasito" to "Despacito",
+        "natu natu" to "Naatu Naatu"
     )
 
     private val POPULAR_MUSIC_LEXICON: List<String> = listOf(
@@ -147,7 +156,41 @@ object SmartSearchSuggestionEngine {
         "Lofi Chill Beats",
         "Acoustic Indie",
         "Late Night Drive",
-        "Workout Phonk"
+        "Workout Phonk",
+        "Believer",
+        "Believer Imagine Dragons",
+        "Imagine Dragons",
+        "Imagine Dragons Thunder",
+        "Imagine Dragons Bones",
+        "Shape of You Ed Sheeran",
+        "Perfect Ed Sheeran",
+        "Faded Alan Walker",
+        "Despacito Luis Fonsi",
+        "Starboy The Weeknd",
+        "Die With A Smile",
+        "APT. Rosé Bruno Mars",
+        "Bohemian Rhapsody Queen",
+        "Numb Linkin Park",
+        "In The End Linkin Park",
+        "See You Again",
+        "Sunflower Post Malone",
+        "Mockingbird Eminem",
+        "Lose Yourself Eminem",
+        "Kesariya Arijit Singh",
+        "Tum Hi Ho Arijit Singh",
+        "Channa Mereya",
+        "Naatu Naatu",
+        "Malare Premam",
+        "Uyire",
+        "Vennilave",
+        "Munbe Vaa",
+        "Why This Kolaveri Di",
+        "Kuthanthram",
+        "Aaradhike",
+        "Manasilaayo",
+        "Vaathi Coming",
+        "Arabic Kuthu",
+        "Hukum Jailer"
     )
 
     private val POPULAR_PODCAST_LEXICON: List<String> = listOf(
@@ -221,7 +264,7 @@ object SmartSearchSuggestionEngine {
                 addAll(podcastTitles)
             } else {
                 addAll(POPULAR_MUSIC_LEXICON)
-                localTracks.take(400).forEach { t ->
+                localTracks.forEach { t ->
                     if (t.title.isNotBlank()) add(t.title)
                     if (t.artist.isNotBlank() && !t.artist.equals("Unknown Artist", true)) add(t.artist)
                     if (t.album.isNotBlank() && !t.album.equals("Unknown Album", true)) add(t.album)
@@ -312,12 +355,12 @@ object SmartSearchSuggestionEngine {
                     )
                 }
 
-            localTracks.take(500)
-                .map { t -> t to maxOf(fuzzyMatchScore(qLower, t.title.lowercase()), fuzzyMatchScore(qLower, "${t.artist} ${t.title}".lowercase())) }
-                .filter { it.second > 0.55 }
-                .sortedByDescending { it.second }
-                .take(3)
-                .forEach { (t, _) ->
+            ElasticFuzzySearchEngine.searchTracks(
+                rawQuery = q,
+                tracks = localTracks,
+                minScore = 0.56,
+                limit = 4
+            ).forEach { t ->
                     val label = if (t.artist.isNotBlank() && !t.artist.equals("Unknown Artist", true)) "${t.title} · ${t.artist}" else t.title
                     results.putIfAbsent(
                         t.title.lowercase(),
@@ -419,15 +462,16 @@ object SmartSearchSuggestionEngine {
 
         // If online returned a strong first completion that is a close typo fix of q, surface it as didYouMean
         val inferredDidYouMean = local.didYouMean ?: liveRaw.firstOrNull()?.let { top ->
-            val firstWordTop = top.trim().split(' ').firstOrNull().orEmpty().lowercase()
+            val topClean = top.trim()
+            val firstWordTop = topClean.split(' ').firstOrNull().orEmpty().lowercase()
             val firstWordQ = q.lowercase().split(' ').firstOrNull().orEmpty()
-            if (firstWordQ.length >= 3 && firstWordTop.isNotBlank() && firstWordQ != firstWordTop &&
-                damerauLevenshtein(firstWordQ, firstWordTop) == 1
-            ) {
-                top.trim()
-            } else {
-                null
-            }
+            val closeFirstWord = firstWordQ.length >= 3 && firstWordTop.isNotBlank() &&
+                firstWordQ != firstWordTop &&
+                !firstWordTop.startsWith(firstWordQ) &&
+                ElasticFuzzySearchEngine.tokenSimilarity(firstWordQ, firstWordTop) >= 0.65
+            val closePhrase = q.length >= 4 && !topClean.lowercase().startsWith(q.lowercase()) &&
+                ElasticFuzzySearchEngine.phraseSimilarity(q, topClean) >= 0.68
+            if (closeFirstWord || closePhrase) topClean else null
         }
 
         SmartSearchResult(
@@ -451,71 +495,15 @@ object SmartSearchSuggestionEngine {
             }
         }
 
-        // 2. Fuzzy edit-distance match against corpus (only when NOT already an exact prefix)
-        val exactPrefixExists = corpus.any { it.lowercase().startsWith(q) }
-        if (exactPrefixExists) return null
-
-        var bestCandidate: String? = null
-        var bestDist = Int.MAX_VALUE
-        val maxAllowedDist = when {
-            q.length <= 4 -> 1
-            q.length <= 8 -> 2
-            else -> 3
-        }
-
-        for (candidate in corpus) {
-            val cLower = candidate.lowercase().trim()
-            if (cLower.isBlank() || cLower == q) continue
-            val firstToken = cLower.substringBefore(' ')
-            val distFull = damerauLevenshtein(q, cLower)
-            val distFirst = if (tokens.size == 1 && firstToken.length >= 3) {
-                damerauLevenshtein(q, firstToken)
-            } else {
-                Int.MAX_VALUE
-            }
-            val dist = min(distFull, distFirst)
-            if (dist in 1..maxAllowedDist && dist < bestDist) {
-                bestDist = dist
-                bestCandidate = candidate
-            }
-        }
-        return bestCandidate
+        // 2. Elasticsearch-style multi-signal fuzzy match across ALL tokens (tolerates first-letter & phonetic typos)
+        return ElasticFuzzySearchEngine.findBestAutocorrect(rawQuery, corpus)
     }
 
     internal fun fuzzyMatchScore(queryLower: String, targetLower: String): Double {
         if (queryLower.isBlank() || targetLower.isBlank()) return 0.0
-        if (targetLower == queryLower) return 1.0
-        if (targetLower.startsWith(queryLower)) return 0.94
-        if (targetLower.contains(" $queryLower")) return 0.86
-        if (targetLower.contains(queryLower)) return 0.78
-
-        // Check phonetic alias expansion (e.g. "due" -> "dua lipa")
         val alias = PHONETIC_CORRECTIONS[queryLower]?.lowercase()
-        if (alias != null && targetLower.contains(alias)) return 0.92
-
-        // Token-level edit distance for typo tolerance
-        val qTokens = queryLower.split(' ').filter { it.isNotBlank() }
-        val tTokens = targetLower.split(' ').filter { it.isNotBlank() }
-        if (qTokens.isEmpty() || tTokens.isEmpty()) return 0.0
-
-        var matched = 0.0
-        for (qt in qTokens) {
-            var bestTokenSim = 0.0
-            for (tt in tTokens) {
-                if (tt.startsWith(qt)) {
-                    bestTokenSim = maxOf(bestTokenSim, 0.92)
-                } else {
-                    val dist = damerauLevenshtein(qt, tt)
-                    val maxLen = maxOf(qt.length, tt.length).coerceAtLeast(1)
-                    val sim = 1.0 - (dist.toDouble() / maxLen.toDouble())
-                    if (dist <= 2 && sim > bestTokenSim) {
-                        bestTokenSim = sim
-                    }
-                }
-            }
-            matched += bestTokenSim
-        }
-        return matched / qTokens.size.toDouble()
+        val aliasScore = if (alias != null && targetLower.contains(alias)) 0.93 else 0.0
+        return maxOf(aliasScore, ElasticFuzzySearchEngine.phraseSimilarity(queryLower, targetLower))
     }
 
     internal fun damerauLevenshtein(a: String, b: String): Int {
