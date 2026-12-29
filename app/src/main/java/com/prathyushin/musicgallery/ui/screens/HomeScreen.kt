@@ -87,6 +87,9 @@ import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.radio.FestivalCalendarEngine
 import com.prathyushin.musicgallery.ui.components.rememberHomeGreetingState
 import com.prathyushin.musicgallery.ui.components.rememberCurrentHourOfDay
+import com.prathyushin.musicgallery.webshield.JioSaavnTrack
+import com.prathyushin.musicgallery.webshield.YtClientTrack
+import androidx.compose.material3.CircularProgressIndicator
 
 private enum class HomeFilterChip(val label: String) {
     ALL("All"),
@@ -144,6 +147,12 @@ fun HomeScreen(
     onOpenExplore: () -> Unit = {},
     onOpenPodcasts: (() -> Unit)? = null,
     savedStreamTracks: List<Track> = emptyList(),
+    ytClientTracks: List<YtClientTrack> = emptyList(),
+    jioSaavnTracks: List<JioSaavnTrack> = emptyList(),
+    isStreamingCatalogLoading: Boolean = false,
+    onPlayYtClientTrack: ((YtClientTrack) -> Unit)? = null,
+    onPlayJioSaavnTrack: ((JioSaavnTrack) -> Unit)? = null,
+    onPlayStreamTrack: ((Track) -> Unit)? = null,
     onScrollCollapseChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -186,11 +195,17 @@ fun HomeScreen(
     val isPurePlayer = mode == ExperienceMode.PURE_PLAYER
     val isFullStudio = mode == ExperienceMode.FULL_STUDIO
     var homeOnlinePicks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
+    var homeOnlineLoading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        homeOnlinePicks = FreeMusicMegaAggregator.fetchHomeFeaturedStreamingTracks(limit = 16)
-            .getOrNull()
-            .orEmpty()
+        homeOnlineLoading = true
+        homeOnlinePicks = runCatching {
+            FreeMusicMegaAggregator.fetchHomeFeaturedStreamingTracks(limit = 16)
+                .getOrNull()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+        homeOnlineLoading = false
     }
+    val hasAnyStreamingHomeContent = jioSaavnTracks.isNotEmpty() || ytClientTracks.isNotEmpty() || homeOnlinePicks.isNotEmpty()
     val quickPicks = remember(favoriteTracks, recentlyAdded, tracks) {
         (favoriteTracks + recentlyAdded + tracks)
             .distinctBy { it.id }
@@ -289,7 +304,27 @@ fun HomeScreen(
             }
 
             if (tracks.isEmpty()) {
-                item { EmptyLibraryState() }
+                if (hasAnyStreamingHomeContent) {
+                    item(key = "gs_home_streaming_shelves") {
+                        HomeLiveStreamingShelves(
+                            jioSaavnTracks = jioSaavnTracks,
+                            ytClientTracks = ytClientTracks,
+                            homeOnlinePicks = homeOnlinePicks,
+                            accentColor = accentColor,
+                            cornerRadius = customization.cornerStyle.cardRadius,
+                            onPlayJioSaavnTrack = onPlayJioSaavnTrack,
+                            onPlayYtClientTrack = onPlayYtClientTrack,
+                            onPlayStreamTrack = onPlayStreamTrack,
+                            onPlayTracks = onPlayTracks
+                        )
+                    }
+                } else if (homeOnlineLoading || isStreamingCatalogLoading) {
+                    item(key = "gs_home_streaming_loading") {
+                        HomeStreamingLoadingCard(accentColor = accentColor)
+                    }
+                } else {
+                    item { EmptyLibraryState() }
+                }
             } else {
                 if (listenNowRecents.isNotEmpty()) {
                     item {
@@ -427,7 +462,11 @@ fun HomeScreen(
         // Hybrid Poetic 2-Word Vibe Headline + Once-a-Day Session-Aware Greeting
         item {
             val subtextLine = if (tracks.isEmpty()) {
-                "Scanning audio stored on your device."
+                when {
+                    hasAnyStreamingHomeContent -> "Live picks from JioSaavn, YT & Streaming World"
+                    homeOnlineLoading || isStreamingCatalogLoading -> "Loading live streaming picks…"
+                    else -> homeGreeting.firstOpenSubtext ?: "Ready to stream from Explore"
+                }
             } else {
                 homeGreeting.firstOpenSubtext
             }
@@ -590,7 +629,32 @@ fun HomeScreen(
         }
 
         if (tracks.isEmpty()) {
-            item { EmptyLibraryState() }
+            if (hasAnyStreamingHomeContent) {
+                item(key = "home_live_streaming_shelves") {
+                    HomeLiveStreamingShelves(
+                        jioSaavnTracks = jioSaavnTracks,
+                        ytClientTracks = ytClientTracks,
+                        homeOnlinePicks = homeOnlinePicks,
+                        accentColor = accentColor,
+                        cornerRadius = customization.cornerStyle.cardRadius,
+                        onPlayJioSaavnTrack = onPlayJioSaavnTrack,
+                        onPlayYtClientTrack = onPlayYtClientTrack,
+                        onPlayStreamTrack = onPlayStreamTrack,
+                        onPlayTracks = onPlayTracks
+                    )
+                }
+            } else if (homeOnlineLoading || isStreamingCatalogLoading) {
+                item(key = "home_live_streaming_loading") {
+                    HomeStreamingLoadingCard(accentColor = accentColor)
+                }
+            } else {
+                item {
+                    EmptyLibraryState(
+                        title = "No local music yet",
+                        subtitle = "Grant storage access for local files, or tap Explore to stream online."
+                    )
+                }
+            }
         } else if (selectedFilter == HomeFilterChip.ROMANCE ||
             selectedFilter == HomeFilterChip.SAD ||
             selectedFilter == HomeFilterChip.PARTY
@@ -1759,6 +1823,229 @@ private fun ListenAgainCard(
                 text = track.artist,
                 color = LiquidColors.TextSecondary.copy(alpha = 0.82f),
                 style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun HomeStreamingLoadingCard(accentColor: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CircularProgressIndicator(
+            color = accentColor,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Loading Streaming World, YT & JioSaavn…",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = LiquidColors.TextPrimary
+            )
+            Text(
+                text = "No storage permission needed to stream live music",
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeLiveStreamingShelves(
+    jioSaavnTracks: List<JioSaavnTrack>,
+    ytClientTracks: List<YtClientTrack>,
+    homeOnlinePicks: List<LegalCatalogTrack>,
+    accentColor: Color,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    onPlayJioSaavnTrack: ((JioSaavnTrack) -> Unit)?,
+    onPlayYtClientTrack: ((YtClientTrack) -> Unit)?,
+    onPlayStreamTrack: ((Track) -> Unit)?,
+    onPlayTracks: (List<Track>, Int) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        if (jioSaavnTracks.isNotEmpty() && onPlayJioSaavnTrack != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "JioSaavn Top Hits",
+                    subtitle = "Trending Indian & regional hits · instant playback"
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(
+                        items = jioSaavnTracks.filter { it.songId.isNotBlank() }.distinctBy { it.songId }.take(14),
+                        key = { "home_jio_${it.songId}" }
+                    ) { jsTrack ->
+                        HomeStreamArtworkCard(
+                            title = jsTrack.title,
+                            artist = jsTrack.artist,
+                            artworkUrl = jsTrack.artworkUrl,
+                            badgeText = "JioSaavn",
+                            badgeColor = Color(0xFF2BC5B4),
+                            cornerRadius = cornerRadius,
+                            onClick = { onPlayJioSaavnTrack(jsTrack) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ytClientTracks.isNotEmpty() && onPlayYtClientTrack != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Streaming World · YT",
+                    subtitle = "Fresh trending tracks ready to play"
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(
+                        items = ytClientTracks.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.take(14),
+                        key = { "home_yt_${it.videoId}" }
+                    ) { ytTrack ->
+                        HomeStreamArtworkCard(
+                            title = ytTrack.title,
+                            artist = ytTrack.artist,
+                            artworkUrl = ytTrack.artworkUrl,
+                            badgeText = "YT",
+                            badgeColor = accentColor,
+                            cornerRadius = cornerRadius,
+                            onClick = { onPlayYtClientTrack(ytTrack) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (homeOnlinePicks.isNotEmpty()) {
+            val onlineTracks = remember(homeOnlinePicks) { homeOnlinePicks.map { it.toTrack() } }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "Open Catalog Picks",
+                    subtitle = "Free full-length tracks across Audius, Archive & Jamendo"
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(
+                        items = homeOnlinePicks.filter { it.id.isNotBlank() }.distinctBy { "${it.provider}_${it.id}" }.take(14),
+                        key = { "home_open_empty_${it.provider}_${it.id}" }
+                    ) { catTrack ->
+                        val sourceBadge = OfflineDownloadManager.normalizeSourceBadge(catTrack.provider)
+                        HomeStreamArtworkCard(
+                            title = catTrack.title,
+                            artist = catTrack.artist,
+                            artworkUrl = catTrack.artworkUrl.orEmpty(),
+                            badgeText = sourceBadge,
+                            badgeColor = accentColor,
+                            cornerRadius = cornerRadius,
+                            onClick = {
+                                if (onPlayStreamTrack != null) {
+                                    onPlayStreamTrack(catTrack.toTrack())
+                                } else {
+                                    val idx = homeOnlinePicks.indexOfFirst {
+                                        it.provider == catTrack.provider && it.id == catTrack.id
+                                    }.coerceAtLeast(0)
+                                    onPlayTracks(onlineTracks, idx)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeStreamArtworkCard(
+    title: String,
+    artist: String,
+    artworkUrl: String,
+    badgeText: String,
+    badgeColor: Color,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit
+) {
+    LiquidGlassContainer(
+        modifier = Modifier
+            .width(156.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(cornerRadius)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+            ) {
+                AsyncImage(
+                    model = artworkUrl.ifBlank { null },
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = badgeColor,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play $title",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = LiquidColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = artist.ifBlank { badgeText },
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

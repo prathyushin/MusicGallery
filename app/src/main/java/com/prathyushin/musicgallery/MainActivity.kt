@@ -2723,6 +2723,14 @@ fun MusicGalleryApp(
                             } else {
                                 when (targetDestination) {
                                     AppDestination.HOME -> {
+                                        LaunchedEffect(youtubeExplorerEnabled, jioSaavnExplorerEnabled, tracks.isEmpty()) {
+                                            if (youtubeExplorerEnabled && ytClientController.tracks.isEmpty()) {
+                                                ytClientController.catalogActive = true
+                                            }
+                                            if (jioSaavnExplorerEnabled && jioSaavnController.tracks.isEmpty()) {
+                                                jioSaavnController.catalogActive = true
+                                            }
+                                        }
                                         val sandboxPool = remember(streamTracksById, activeSandboxTrack, youtubeExplorerEnabled) {
                                             if (!youtubeExplorerEnabled) emptyList()
                                             else buildList {
@@ -2753,6 +2761,24 @@ fun MusicGalleryApp(
                                         }
                                         HomeScreen(
                                         savedStreamTracks = streamTracksById.values.toList(),
+                                        ytClientTracks = if (youtubeExplorerEnabled) ytClientController.tracks else emptyList(),
+                                        jioSaavnTracks = if (jioSaavnExplorerEnabled) jioSaavnController.tracks else emptyList(),
+                                        isStreamingCatalogLoading = ytClientController.loading || jioSaavnController.loading,
+                                        onPlayYtClientTrack = { ytTrack ->
+                                            controller.pause()
+                                            jioSaavnController.pause()
+                                            activeAudioEngine = 1
+                                            ytClientController.playTrack(ytTrack)
+                                        },
+                                        onPlayJioSaavnTrack = { jsTrack ->
+                                            controller.pause()
+                                            ytClientController.pause()
+                                            activeAudioEngine = 3
+                                            jioSaavnController.playTrack(jsTrack)
+                                        },
+                                        onPlayStreamTrack = { streamTrack ->
+                                            playStreamTrackWithAlgorithmQueue(streamTrack)
+                                        },
                                         tracks = tracks,
                                         recentlyAdded = recentlyAdded,
                                         mostPlayed = mostPlayed,
