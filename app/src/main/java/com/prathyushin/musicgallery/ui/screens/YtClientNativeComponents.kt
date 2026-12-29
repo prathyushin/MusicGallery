@@ -111,6 +111,7 @@ class YtClientController {
     var isFavoriteTrackProvider: ((Long) -> Boolean)? = null
     var onRequestNextFromConductor: ((Boolean) -> Boolean)? = null
     var onRequestPreviousFromConductor: (() -> Boolean)? = null
+    var onRelatedTracksFetched: ((YtClientTrack, List<YtClientTrack>) -> Unit)? = null
 
     internal var playbackWebView: WebView? = null
     internal var lastCatalogUrl: String = ""
@@ -450,6 +451,7 @@ fun YtClientHiddenEngines(
         val related = YtClientDomBridge.fetchNextUpTracks(activeTrack.videoId)
         if (related.isNotEmpty()) {
             controller.mergeTracks(related, prioritizeIncoming = false)
+            controller.onRelatedTracksFetched?.invoke(activeTrack, related)
         }
     }
 

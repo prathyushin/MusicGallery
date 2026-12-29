@@ -1145,6 +1145,32 @@ fun MusicGalleryApp(
                 ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
             }
         }
+        ytClientController.onRelatedTracksFetched = { seedYt, relatedList ->
+            if (!com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isKnownPodcastId(seedYt.videoId)) {
+                val seedTrack = seedYt.toTrack()
+                val relatedTracks = relatedList.map { it.toTrack() }
+                streamTracksById = streamTracksById + relatedTracks.associateBy { it.id }
+                val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
+                val topArtists = weeklyStats.topArtists.map { it.artist }
+                val vibeLocked = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                    seed = seedTrack,
+                    localPool = tracks,
+                    openPool = emptyList(),
+                    ytPool = relatedTracks,
+                    jioSaavnPool = emptyList(),
+                    favoriteIds = favorites,
+                    topArtistNames = topArtists,
+                    outputCategory = activeAudioOutput.category,
+                    limit = 20
+                ).drop(1)
+                if (vibeLocked.isNotEmpty()) {
+                    com.prathyushin.musicgallery.playback.UnifiedQueueRepository.replaceAutoTailPreservingManual(
+                        upcomingTracks = vibeLocked,
+                        expectedGeneration = expectedGen
+                    )
+                }
+            }
+        }
         ytClientController.onToggleFavoriteTrack = { favTrack ->
             streamTracksById = streamTracksById + (favTrack.id to favTrack)
             libraryViewModel.toggleFavorite(favTrack.id)

@@ -303,7 +303,8 @@ object HybridEndlessQueueEngine {
                 candidateCluster == MoodCluster.HIGH_ENERGY_HYPE
             MoodCluster.AMBIENT_SLEEP ->
                 candidateCluster == MoodCluster.HIGH_ENERGY_HYPE || candidateCluster == MoodCluster.UPBEAT_GROOVE
-            MoodCluster.CHILL_MELODIC -> false
+            MoodCluster.CHILL_MELODIC ->
+                candidateCluster == MoodCluster.HIGH_ENERGY_HYPE
         }
     }
 
@@ -388,6 +389,60 @@ object HybridEndlessQueueEngine {
      * Detects Indic & regional language families from Unicode scripts and metadata keywords
      * so Malayalam/Hindi/Tamil/Telugu/Kannada/Punjabi sessions maintain strong cultural cohesion.
      */
+    private val MALAYALAM_MARKERS = listOf(
+        "malayalam", "mollywood", "kerala", "sushin shyam", "dabzee", "vedan", "vijay yesudas",
+        "vineeth sreenivasan", "ks chithra", "k.s. chithra", "chithra", "yesudas", "job kurian",
+        "sithara", "shaan rahman", "gopi sundar", "hesham abdul wahab", "vishnu vijay",
+        "rex vijayan", "jakes bejoy", "deepak dev", "vidyasagar", "m jayachandran", "bijibal",
+        "sooraj santhosh", "fejo", "thirumali", "neeraj madhav", "muhsin parari", "thaikkudam",
+        "avial", "premam", "manjummel", "aavesham", "hridayam", "kumbalangi", "minnal murali",
+        "romancham", "bangalore days", "ustad hotel", "drishyam", "empuraan", "malare",
+        "aaradhike", "illuminati", "kuthanthram", "neela nilave", "darshana", "jimmiki",
+        "entammede", "mazha", "pranayam", "kanmani", "nilave", "poove", "manassin", "raave",
+        "kanna", "uyire", "muthuchippi", "pavizha", "pularikalo", "jeevamshamayi"
+    )
+    private val HINDI_MARKERS = listOf(
+        "hindi", "bollywood", "hindustani", "arijit singh", "pritam", "vishal mishra",
+        "atif aslam", "jubin nautiyal", "sonu nigam", "udit narayan", "alka yagnik",
+        "mohit chauhan", "shankar ehsaan loy", "amit trivedi", "sachin jigar", "tanishk bagchi",
+        "badshah", "honey singh", "neha kakkar", "sunidhi chauhan", "armaan malik",
+        "darshan raval", "sachet", "parampara", "anuv jain", "prateek kuhad", "mitraz",
+        "divine", "raftaar", "t-series", "zee music", "tum hi ho", "kesariya", "chaleya",
+        "apna bana le", "raatan lambiyan", "kabira", "channa mereya", "aashiqui",
+        "ishq", "pyaar", "mohabbat", "zindagi", "khwab", "yaad", "dilbar", "tere bina"
+    )
+    private val TAMIL_MARKERS = listOf(
+        "tamil", "kollywood", "carnatic", "anirudh", "yuvan shankar", "harris jayaraj",
+        "ilaiyaraaja", "ilayaraja", "santhosh narayanan", "gv prakash", "g.v. prakash",
+        "sid sriram", "pradeep kumar", "d imman", "hiphop tamizha", "chinmayi", "vijay antony",
+        "sai abhyankkar", "jailer", "vaaranam", "vinnaithaandi", "munbe vaa", "kolaveri",
+        "kaathalae", "kadhal", "kannamma", "nenjukkul", "vaseegara", "kanave", "po nee po"
+    )
+    private val TELUGU_MARKERS = listOf(
+        "telugu", "tollywood", "devi sri prasad", "thaman s", "keeravani", "mickey j meyer",
+        "mani sharma", "anup rubens", "ram miriyala", "mangli", "pushpa", "baahubali",
+        "arjun reddy", "butta bomma", "samajavaragamana", "inkem inkem", "srivalli", "naatu naatu"
+    )
+    private val KANNADA_MARKERS = listOf(
+        "kannada", "sandalwood", "vijay prakash", "sanjith hegde", "raghu dixit", "charan raj",
+        "ajaneesh loknath", "ravi basrur", "arjun janya", "kantara", "varaha roopam", "belageddu"
+    )
+    private val PUNJABI_MARKERS = listOf(
+        "punjabi", "bhangra", "sidhu moose", "karan aujla", "ap dhillon", "shubh",
+        "diljit dosanjh", "guru randhawa", "ammy virk", "parmish verma", "jass manak",
+        "hardy sandhu", "tauba tauba", "sohneya", "gabru"
+    )
+    private val ENGLISH_ARTIST_MARKERS = listOf(
+        "the weeknd", "taylor swift", "dua lipa", "sabrina carpenter", "billie eilish",
+        "drake", "kendrick lamar", "travis scott", "coldplay", "ed sheeran", "bruno mars",
+        "adele", "lana del rey", "arctic monkeys", "radiohead", "daft punk", "eminem",
+        "post malone", "sza", "frank ocean", "ariana grande", "justin bieber", "shawn mendes",
+        "imagine dragons", "linkin park", "pink floyd", "cigarettes after sex", "tame impala",
+        "fred again", "calvin harris", "david guetta", "martin garrix", "alan walker",
+        "avicii", "marshmello", "charlie puth", "harry styles", "olivia rodrigo", "chappell roan",
+        "benson boone", "teddy swims", "hozier", "noah kahan", "gracie abrams", "english"
+    )
+
     fun detectLanguageFamily(track: Track): String? {
         val text = "${track.title} ${track.artist} ${track.album} ${track.folderName}"
         for (ch in text) {
@@ -401,13 +456,18 @@ object HybridEndlessQueueEngine {
             }
         }
         val lower = text.lowercase()
+        fun hasAny(markers: List<String>): Boolean = markers.any { m ->
+            if (m.contains(' ')) lower.contains(m)
+            else Regex("\\b${Regex.escape(m)}\\b").containsMatchIn(lower)
+        }
         return when {
-            lower.contains("malayalam") || lower.contains("mollywood") || lower.contains("kerala") -> "malayalam"
-            lower.contains("hindi") || lower.contains("bollywood") || lower.contains("hindustani") -> "hindi"
-            lower.contains("tamil") || lower.contains("kollywood") || lower.contains("carnatic") -> "tamil"
-            lower.contains("telugu") || lower.contains("tollywood") -> "telugu"
-            lower.contains("kannada") || lower.contains("sandalwood") -> "kannada"
-            lower.contains("punjabi") || lower.contains("bhangra") -> "punjabi"
+            hasAny(MALAYALAM_MARKERS) -> "malayalam"
+            hasAny(TAMIL_MARKERS) -> "tamil"
+            hasAny(TELUGU_MARKERS) -> "telugu"
+            hasAny(KANNADA_MARKERS) -> "kannada"
+            hasAny(PUNJABI_MARKERS) -> "punjabi"
+            hasAny(HINDI_MARKERS) -> "hindi"
+            hasAny(ENGLISH_ARTIST_MARKERS) -> "english"
             else -> null
         }
     }

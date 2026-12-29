@@ -216,6 +216,41 @@ object UnifiedQueueRepository {
     }
 
     /**
+     * Replaces only the auto-recommended/context tail after [activeIndex] when live related
+     * tracks arrive, keeping the currently playing track and all [QueueOrigin.MANUAL] picks intact.
+     */
+    @Synchronized
+    fun replaceAutoTailPreservingManual(
+        upcomingTracks: List<Track>,
+        expectedGeneration: Long
+    ): Int {
+        val current = _state.value
+        if (expectedGeneration != current.queueGeneration) return 0
+        if (current.activeIndex < 0 || upcomingTracks.isEmpty()) return 0
+
+        val playedAndActive = current.entries.take(current.activeIndex + 1)
+        val manualUpcoming = current.entries.drop(current.activeIndex + 1)
+            .filter { it.origin == QueueOrigin.MANUAL }
+        val kept = playedAndActive + manualUpcoming
+        val existingKeys = kept.map { it.stableKey }.toHashSet()
+        val existingIds = kept.map { it.track.id }.toHashSet()
+        val now = System.currentTimeMillis()
+        val newAuto = ArrayList<QueueEntry>(upcomingTracks.size)
+        for (t in upcomingTracks) {
+            val k = t.resolvedStableKey()
+            if (k in existingKeys || t.id in existingIds) continue
+            existingKeys += k
+            existingIds += t.id
+            newAuto += QueueEntry(track = t, origin = QueueOrigin.AUTO_RECOMMENDED, addedAtMs = now)
+        }
+        if (newAuto.isEmpty()) return 0
+        val updated = current.copy(entries = kept + newAuto)
+        _state.value = updated
+        persistSnapshot(updated)
+        return newAuto.size
+    }
+
+    /**
      * Inserts a user-requested track immediately after the active track as [QueueOrigin.MANUAL].
      */
     @Synchronized

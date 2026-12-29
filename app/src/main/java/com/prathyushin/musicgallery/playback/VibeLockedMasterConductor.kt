@@ -10,10 +10,11 @@ import kotlin.math.abs
  */
 object VibeLockedMasterConductor {
 
-    private const val MAX_SEED_ENERGY_DELTA = 0.26
-    private const val MAX_STEP_ENERGY_DELTA = 0.24
-    private const val MAX_SEED_BPM_DELTA = 32
-    private const val MIN_CROSS_SOURCE_QUALITY_SCORE = 0.45
+    private const val MAX_SEED_ENERGY_DELTA = 0.24
+    private const val MAX_STEP_ENERGY_DELTA = 0.22
+    private const val MAX_SEED_BPM_DELTA = 28
+    private const val MIN_QUEUE_QUALITY_SCORE = 0.48
+    private const val MIN_CROSS_SOURCE_QUALITY_SCORE = 0.62
 
     fun isYtTrack(track: Track): Boolean {
         val uri = track.contentUri.orEmpty().trim()
@@ -56,6 +57,32 @@ object VibeLockedMasterConductor {
             return false
         }
 
+        return true
+    }
+
+    /**
+     * Hard Language & Identity Gate: ensures a Malayalam/Hindi/Tamil/Telugu/Kannada/Punjabi/English
+     * seed track is NEVER followed by a jarring mismatched-language or unknown-language cross-source track.
+     */
+    fun passesLanguageGate(
+        seed: Track,
+        candidate: Track,
+        seedSourceTag: String,
+        candidateSourceTag: String
+    ): Boolean {
+        val sameArtist = seed.artist.isNotBlank() &&
+            (seed.artist.equals(candidate.artist, ignoreCase = true) ||
+                candidate.artist.contains(seed.artist, ignoreCase = true))
+        if (sameArtist) return true
+        val seedLang = HybridEndlessQueueEngine.detectLanguageFamily(seed)
+        val candLang = HybridEndlessQueueEngine.detectLanguageFamily(candidate)
+        if (seedLang != null && candLang != null && seedLang != candLang) {
+            return false
+        }
+        // If seed has a known regional/language identity, never allow unknown-language tracks from other sources (e.g. random OpenCatalog)
+        if (seedLang != null && candLang == null && candidateSourceTag != seedSourceTag) {
+            return false
+        }
         return true
     }
 
@@ -106,11 +133,13 @@ object VibeLockedMasterConductor {
             val out = ArrayList<ScoredCandidate>()
             for (cand in pool) {
                 if (HybridEndlessQueueEngine.isLiveRadioTrack(cand)) continue
+                if (com.prathyushin.musicgallery.podcast.PodcastIntelligenceEngine.isPodcastTrack(cand)) continue
                 val key = cand.resolvedStableKey()
                 if (key in seenKeys) continue
                 val comp = HybridEndlessQueueEngine.canonicalCompositionKey(cand)
                 if (comp.isNotBlank() && comp in seenCompositions) continue
                 if (!passesHardVibeGate(seed, cand)) continue
+                if (!passesLanguageGate(seed, cand, seedSourceTag, tag)) continue
 
                 val candVibe = HybridEndlessQueueEngine.classifyTrackVibe(cand)
                 val candLang = HybridEndlessQueueEngine.detectLanguageFamily(cand)
@@ -134,8 +163,9 @@ object VibeLockedMasterConductor {
                 if (HybridEndlessQueueEngine.isDerivativeEdit(cand)) score -= 0.30
                 score += SmartAudioOutputEngine.outputVibeAffinityBoost(cand, outputCategory)
 
-                // Quality floor: cross-source inserts must genuinely match the vibe
-                if (tag != seedSourceTag && tag != "YT" && tag != "JIOSAAVN" && score < MIN_CROSS_SOURCE_QUALITY_SCORE) {
+                // Strict quality floor: reject weak/unrelated leftovers from ANY source
+                val minFloor = if (tag == seedSourceTag) MIN_QUEUE_QUALITY_SCORE else MIN_CROSS_SOURCE_QUALITY_SCORE
+                if (score < minFloor) {
                     continue
                 }
 
@@ -167,9 +197,9 @@ object VibeLockedMasterConductor {
             if (candidates.isEmpty()) break
 
             val chosen = candidates.maxByOrNull { (_, _, cand) ->
-                val smoothBonus = if (abs(cand.energy - lastEnergy) <= MAX_STEP_ENERGY_DELTA) 0.15 else -0.25
-                val varietyBonus = if (cand.sourceTag != lastSource) 0.12 else 0.0
-                cand.score + smoothBonus + varietyBonus
+                val smoothBonus = if (abs(cand.energy - lastEnergy) <= MAX_STEP_ENERGY_DELTA) 0.16 else -0.28
+                val cohesionBonus = if (cand.sourceTag == seedSourceTag) 0.10 else 0.0
+                cand.score + smoothBonus + cohesionBonus
             } ?: break
 
             chosen.first.removeAt(chosen.second)
