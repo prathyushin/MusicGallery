@@ -2,6 +2,8 @@ package com.prathyushin.musicgallery.podcast
 
 import com.prathyushin.musicgallery.data.InputSanitizer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -125,35 +127,73 @@ object PodcastDirectoryService {
             searchCache[cacheKey]?.let { (ts, cached) ->
                 if (now - ts < CACHE_TTL_MS && cached.isNotEmpty()) return@withContext cached
             }
-            runCatching {
-                val encoded = URLEncoder.encode(trimmed, "UTF-8")
-                val safeLimit = limit.coerceIn(1, 30)
-                val url = "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=$safeLimit&term=$encoded"
-                val conn = InputSanitizer.openSafePublicHttpsConnection(
-                    rawUrl = url,
-                    allowHttpStream = false,
-                    connectTimeoutMs = 4_500,
-                    readTimeoutMs = 5_500,
-                    headers = mapOf("User-Agent" to "MusicGallery/6.1")
-                )
-                try {
-                    if (conn.responseCode !in 200..299) return@runCatching emptyList()
-                    val body = conn.inputStream.use { input ->
-                        InputSanitizer.readBoundedUtf8(input, maxBytes = 2 * 1024 * 1024)
-                    }
-                    parseItunesSearchResponse(body).also { parsed ->
-                        if (parsed.isNotEmpty()) searchCache[cacheKey] = now to parsed
-                    }
-                } finally {
-                    conn.disconnect()
+            val encoded = URLEncoder.encode(trimmed, "UTF-8")
+            val safeLimit = limit.coerceIn(1, 30)
+            val (primaryHits, authorHits) = coroutineScope {
+                val pJob = async {
+                    fetchItunesEndpoint("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=$safeLimit&term=$encoded")
                 }
-            }.getOrDefault(emptyList())
+                val aJob = async {
+                    fetchItunesEndpoint("https://itunes.apple.com/search?media=podcast&entity=podcast&attribute=authorTerm&limit=${(safeLimit / 2).coerceAtLeast(8)}&term=$encoded")
+                }
+                pJob.await() to aJob.await()
+            }
+            val merged = LinkedHashMap<String, PodcastDirectoryItem>()
+            (authorHits + primaryHits).forEach { item ->
+                merged.putIfAbsent(item.feedUrl.lowercase(), item)
+            }
+            val ranked = rankSearchResults(trimmed, merged.values.toList()).take(safeLimit)
+            if (ranked.isNotEmpty()) searchCache[cacheKey] = now to ranked
+            ranked
         }
 
     /**
      * Pure-Kotlin JSON parser for iTunes Podcast Search responses (100% JVM unit-testable
      * without relying on Android's stubbed org.json.JSONObject).
      */
+    private fun fetchItunesEndpoint(url: String): List<PodcastDirectoryItem> = runCatching {
+        val conn = InputSanitizer.openSafePublicHttpsConnection(
+            rawUrl = url,
+            allowHttpStream = false,
+            connectTimeoutMs = 4_500,
+            readTimeoutMs = 5_500,
+            headers = mapOf("User-Agent" to "MusicGallery/6.1")
+        )
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching emptyList()
+            val body = conn.inputStream.use { input ->
+                InputSanitizer.readBoundedUtf8(input, maxBytes = 2 * 1024 * 1024)
+            }
+            parseItunesSearchResponse(body)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(emptyList())
+
+    internal fun rankSearchResults(
+        query: String,
+        items: List<PodcastDirectoryItem>
+    ): List<PodcastDirectoryItem> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty() || items.size <= 1) return items
+        val tokens = q.split(Regex("\\s+")).filter { it.length >= 2 }
+        return items.sortedByDescending { item ->
+            val title = item.title.lowercase()
+            val author = item.author.lowercase()
+            var score = 0
+            if (author == q) score += 120
+            if (title == q) score += 110
+            if (author.contains(q)) score += 75
+            if (title.contains(q)) score += 65
+            if (tokens.isNotEmpty()) {
+                val authorHits = tokens.count { author.contains(it) }
+                val titleHits = tokens.count { title.contains(it) }
+                score += authorHits * 20 + titleHits * 15
+            }
+            score
+        }
+    }
+
     internal fun parseItunesSearchResponse(rawJson: String): List<PodcastDirectoryItem> {
         val resultsIdx = rawJson.indexOf("\"results\"")
         if (resultsIdx < 0) return emptyList()

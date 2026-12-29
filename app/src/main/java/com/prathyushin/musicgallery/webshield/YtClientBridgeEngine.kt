@@ -900,23 +900,82 @@ object YtClientDomBridge {
             )
         }
 
-        // Initial page: run Broad YouTube Music + YouTube Web Search in parallel for maximum podcast availability
-        val (musicPage, webHits) = coroutineScope {
+        // Initial page: run Creator-Aware YouTube Music + YouTube Web Search in parallel
+        // When searching a specific person/host, also query their exact name so channels & interviews aren't missed.
+        val (musicPage, webHits, exactPersonHits) = coroutineScope {
             val mJob = async { postInnertubeSearch(query = effectiveQuery, params = null) }
             val wJob = async { fetchYoutubeWebSearchFallback(effectiveQuery) }
-            mJob.await() to wJob.await()
+            val pJob = async {
+                if (clean.isNotEmpty() && !clean.equals(effectiveQuery, ignoreCase = true)) {
+                    fetchYoutubeWebSearchFallback("$clean interview full episode")
+                } else {
+                    emptyList()
+                }
+            }
+            Triple(mJob.await(), wJob.await(), pJob.await())
         }
         val merged = LinkedHashMap<String, YtClientTrack>()
-        musicPage.tracks.filter { it.durationSec == 0 || it.durationSec >= 120 }
+        musicPage.tracks.filter { it.durationSec == 0 || it.durationSec >= 180 }
             .forEach { merged[it.videoId] = it }
-        webHits.filter { it.durationSec == 0 || it.durationSec >= 120 }
+        webHits.filter { it.durationSec == 0 || it.durationSec >= 180 }
+            .forEach { merged.putIfAbsent(it.videoId, it) }
+        exactPersonHits.filter { it.durationSec == 0 || it.durationSec >= 180 }
             .forEach { merged.putIfAbsent(it.videoId, it) }
 
+        val ranked = if (clean.isNotEmpty()) {
+            val qLow = clean.lowercase()
+            val qTokens = qLow.split(Regex("\\s+")).filter { it.length >= 2 }
+            merged.values.sortedByDescending { ep ->
+                val artistLow = ep.artist.lowercase()
+                val titleLow = ep.title.lowercase()
+                var score = 0
+                if (artistLow == qLow) score += 140
+                if (artistLow.contains(qLow)) score += 90
+                if (titleLow.contains(qLow)) score += 60
+                score += qTokens.count { artistLow.contains(it) } * 22
+                score += qTokens.count { titleLow.contains(it) } * 12
+                // Prefer full-length podcast episodes (>= 10 min) over short clips
+                if (ep.durationSec >= 600) score += 35 else if (ep.durationSec in 1..299) score -= 20
+                score
+            }
+        } else {
+            merged.values.toList()
+        }
+
         YtCatalogPage(
-            tracks = merged.values.take(80),
+            tracks = ranked.take(80),
             continuationToken = musicPage.continuationToken
         )
     }
+
+    /**
+     * Fetches full podcast episodes for a specific YouTube creator/channel profile.
+     */
+    suspend fun fetchCreatorPodcastEpisodes(creatorName: String): List<YtClientTrack> =
+        withContext(Dispatchers.IO) {
+            val clean = creatorName.trim()
+            if (clean.isEmpty()) return@withContext emptyList()
+            val (podHits, exactHits) = coroutineScope {
+                val a = async { fetchYoutubeWebSearchFallback("$clean podcast full episode") }
+                val b = async { postInnertubeSearch(query = "$clean podcast", params = null).tracks }
+                a.await() to b.await()
+            }
+            val merged = LinkedHashMap<String, YtClientTrack>()
+            (podHits + exactHits)
+                .filter { it.durationSec == 0 || it.durationSec >= 180 }
+                .forEach { merged.putIfAbsent(it.videoId, it) }
+            val qLow = clean.lowercase()
+            merged.values.sortedByDescending { ep ->
+                val artistLow = ep.artist.lowercase()
+                val titleLow = ep.title.lowercase()
+                var score = 0
+                if (artistLow == qLow) score += 150
+                if (artistLow.contains(qLow)) score += 100
+                if (titleLow.contains(qLow)) score += 40
+                if (ep.durationSec >= 600) score += 30
+                score
+            }.take(40)
+        }
 
     /**
      * Fetches live autocomplete search suggestions for instant song/artist discovery.

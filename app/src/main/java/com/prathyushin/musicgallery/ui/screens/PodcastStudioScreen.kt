@@ -61,6 +61,10 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -104,7 +108,12 @@ import com.prathyushin.musicgallery.podcast.PodcastCategory
 import com.prathyushin.musicgallery.podcast.PodcastDirectoryItem
 import com.prathyushin.musicgallery.podcast.PodcastDirectoryService
 import com.prathyushin.musicgallery.podcast.PodcastFeed
+import com.prathyushin.musicgallery.podcast.FollowedYtPodcastCreator
+import com.prathyushin.musicgallery.podcast.IntroSkipMode
 import com.prathyushin.musicgallery.podcast.PodcastFeedRepository
+import com.prathyushin.musicgallery.podcast.SavedYtPodcastEpisode
+import com.prathyushin.musicgallery.podcast.YtPodcastIntroSkipEngine
+import com.prathyushin.musicgallery.podcast.YtPodcastLocalStore
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
@@ -233,6 +242,47 @@ fun PodcastStudioScreen(
     var ytPodcastPageIndex by remember { mutableStateOf(1) }
     var ytPodcastSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var activeYtPodcast by remember { mutableStateOf<YtClientTrack?>(null) }
+    var followedYtCreators by remember { mutableStateOf(YtPodcastLocalStore.getFollowedCreators(context)) }
+    var savedYtEpisodes by remember { mutableStateOf(YtPodcastLocalStore.getSavedEpisodes(context)) }
+    var selectedYtCreatorName by remember { mutableStateOf<String?>(null) }
+    var selectedYtCreatorArtwork by remember { mutableStateOf<String?>(null) }
+    var creatorProfileEpisodes by remember { mutableStateOf<List<YtClientTrack>>(emptyList()) }
+    var creatorProfileLoading by remember { mutableStateOf(false) }
+    var introSkipBanner by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var appliedIntroSkipVideoId by remember { mutableStateOf<String?>(null) }
+
+    fun openYtCreatorProfile(name: String, artworkUrl: String?) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        selectedYtCreatorName = clean
+        selectedYtCreatorArtwork = artworkUrl
+        val seeded = ytPodcastEpisodes.filter { it.artist.equals(clean, ignoreCase = true) }
+        creatorProfileEpisodes = seeded
+        creatorProfileLoading = true
+        scope.launch {
+            val fetched = YtClientDomBridge.fetchCreatorPodcastEpisodes(clean)
+            if (selectedYtCreatorName == clean) {
+                val merged = LinkedHashMap<String, YtClientTrack>()
+                seeded.forEach { merged[it.videoId] = it }
+                fetched.forEach { merged.putIfAbsent(it.videoId, it) }
+                creatorProfileEpisodes = merged.values.toList()
+                if (selectedYtCreatorArtwork.isNullOrBlank()) {
+                    selectedYtCreatorArtwork = creatorProfileEpisodes.firstOrNull()?.artworkUrl
+                }
+                creatorProfileLoading = false
+            }
+        }
+    }
+
+    fun toggleFollowYtCreator(name: String, artworkUrl: String?) {
+        YtPodcastLocalStore.toggleFollowCreator(context, name, artworkUrl)
+        followedYtCreators = YtPodcastLocalStore.getFollowedCreators(context)
+    }
+
+    fun toggleSaveYtEpisode(track: YtClientTrack) {
+        YtPodcastLocalStore.toggleSaveEpisode(context, track)
+        savedYtEpisodes = YtPodcastLocalStore.getSavedEpisodes(context)
+    }
 
     fun loadMoreYtPodcasts() {
         if (!showYtPodcasts || ytPodcastLoadingMore || ytPodcastLoading) return
@@ -265,6 +315,8 @@ fun PodcastStudioScreen(
 
     fun playYtPodcastItem(ytEp: YtClientTrack) {
         activeYtPodcast = ytEp
+        introSkipBanner = null
+        appliedIntroSkipVideoId = null
         activeEpisode = PodcastEpisode(
             id = "ytpod_${ytEp.videoId}",
             showId = "ytpod_show_${ytEp.artist.lowercase().hashCode()}",
@@ -274,8 +326,40 @@ fun PodcastStudioScreen(
             description = "Streaming via YouTube Podcasts",
             artworkUrl = ytEp.artworkUrl
         ) to ytEp.artist
-        ytClientController?.mergeTracks(ytPodcastEpisodes, prioritizeIncoming = false)
+        val pool = if (creatorProfileEpisodes.isNotEmpty() && selectedYtCreatorName != null) {
+            creatorProfileEpisodes
+        } else {
+            ytPodcastEpisodes
+        }
+        ytClientController?.mergeTracks(pool, prioritizeIncoming = false)
         onPlayYtPodcast?.invoke(ytEp)
+
+        // Smart Intro Auto-Skip (SponsorBlock leading intro + per-creator local intro skip preference)
+        val skipMode = YtPodcastLocalStore.getCreatorIntroSkipMode(context, ytEp.artist)
+        if (skipMode != IntroSkipMode.OFF) {
+            scope.launch {
+                val skipSec = YtPodcastIntroSkipEngine.resolveIntroSkipSeconds(
+                    videoId = ytEp.videoId,
+                    mode = skipMode,
+                    durationSec = ytEp.durationSec
+                )
+                if (skipSec > 5 && appliedIntroSkipVideoId != ytEp.videoId) {
+                    // Wait briefly until the YT engine begins playing this video near the start
+                    for (attempt in 0 until 20) {
+                        val st = ytClientController?.playbackState
+                        if (st?.currentTrack?.videoId == ytEp.videoId && (st.isPlaying || st.currentSec > 0.2)) {
+                            if (st.currentSec < (skipSec - 2)) {
+                                ytClientController.seekTo(skipSec * 1000L)
+                                appliedIntroSkipVideoId = ytEp.videoId
+                                introSkipBanner = ytEp.videoId to skipSec
+                            }
+                            break
+                        }
+                        delay(350L)
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(feedUrls) {
@@ -424,6 +508,9 @@ fun PodcastStudioScreen(
             } else {
                 episode.durationMs
             }
+            val ytVideoId = if (isYtEp) episode.audioUrl?.removePrefix("ytclient://")?.trim() else null
+            val isSavedYt = isYtEp && savedYtEpisodes.any { it.videoId == ytVideoId }
+            val activeIntroSkippedSec = if (isYtEp && introSkipBanner?.first == ytVideoId) introSkipBanner?.second else null
             PodcastEditorialPlayer(
                 episode = episode,
                 showTitle = showTitle,
@@ -431,10 +518,24 @@ fun PodcastStudioScreen(
                 positionMs = epPositionMs,
                 durationMs = epDurationMs,
                 playbackSpeed = playbackSpeed,
-                isDownloaded = !isYtEp && episode.id in downloadedIds,
+                isDownloaded = if (isYtEp) isSavedYt else episode.id in downloadedIds,
                 isDownloading = !isYtEp && episode.id in downloadingIds,
                 onToggleDownload = {
-                    if (!isYtEp) toggleDownload(episode, showTitle)
+                    if (isYtEp) {
+                        val ytObj = activeYtPodcast?.takeIf { it.videoId == ytVideoId }
+                            ?: ytPodcastEpisodes.firstOrNull { it.videoId == ytVideoId }
+                            ?: YtClientTrack(
+                                videoId = ytVideoId.orEmpty(),
+                                title = episode.title,
+                                artist = showTitle,
+                                durationText = formatDuration(epDurationMs),
+                                durationSec = (epDurationMs / 1000L).toInt(),
+                                artworkUrl = episode.artworkUrl.orEmpty()
+                            )
+                        if (ytObj.videoId.isNotBlank()) toggleSaveYtEpisode(ytObj)
+                    } else {
+                        toggleDownload(episode, showTitle)
+                    }
                 },
                 onClose = { showPodcastPlayer = false },
                 onPlayPause = {
@@ -456,7 +557,57 @@ fun PodcastStudioScreen(
                         onSeekBy(deltaMs)
                     }
                 },
-                onChangeSpeed = onChangeSpeed
+                onChangeSpeed = onChangeSpeed,
+                introSkippedSec = activeIntroSkippedSec,
+                onUndoIntroSkip = if (isYtEp && activeIntroSkippedSec != null) {
+                    {
+                        ytClientController?.seekTo(0L)
+                        introSkipBanner = null
+                    }
+                } else null,
+                onSkipIntroNow = if (isYtEp) {
+                    {
+                        ytClientController?.seekTo((epPositionMs + 45_000L).coerceAtMost(epDurationMs.coerceAtLeast(45_000L)))
+                    }
+                } else null,
+                onOpenCreatorProfile = if (isYtEp && showTitle.isNotBlank()) {
+                    {
+                        showPodcastPlayer = false
+                        openYtCreatorProfile(showTitle, episode.artworkUrl)
+                    }
+                } else null
+            )
+        } else if (selectedYtCreatorName != null) {
+            val creatorName = selectedYtCreatorName!!
+            val creatorKey = YtPodcastLocalStore.normalizeCreatorKey(creatorName)
+            val isCreatorFollowed = followedYtCreators.any { it.creatorKey == creatorKey }
+            var creatorIntroMode by remember(creatorKey) {
+                mutableStateOf(YtPodcastLocalStore.getCreatorIntroSkipMode(context, creatorName))
+            }
+            YtPodcastCreatorProfileView(
+                creatorName = creatorName,
+                artworkUrl = selectedYtCreatorArtwork,
+                episodes = creatorProfileEpisodes,
+                loading = creatorProfileLoading,
+                isFollowed = isCreatorFollowed,
+                introSkipMode = creatorIntroMode,
+                savedEpisodeIds = savedYtEpisodes.map { it.videoId }.toSet(),
+                currentYtVideoId = ytClientController?.playbackState?.currentTrack?.videoId,
+                isPlayingYt = ytClientController?.playbackState?.isPlaying == true,
+                accent = accent,
+                onAccent = onAccent,
+                onBack = { selectedYtCreatorName = null },
+                onToggleFollow = { toggleFollowYtCreator(creatorName, selectedYtCreatorArtwork) },
+                onSelectIntroSkipMode = { mode ->
+                    creatorIntroMode = mode
+                    YtPodcastLocalStore.setCreatorIntroSkipMode(context, creatorName, mode)
+                    followedYtCreators = YtPodcastLocalStore.getFollowedCreators(context)
+                },
+                onPlayEpisode = { ep ->
+                    playYtPodcastItem(ep)
+                    showPodcastPlayer = true
+                },
+                onToggleSaveEpisode = { ep -> toggleSaveYtEpisode(ep) }
             )
         } else if (selectedFeed != null) {
             val feed = selectedFeed!!
@@ -781,9 +932,83 @@ fun PodcastStudioScreen(
                                 }
                             }
                             if (ytPodcastEpisodes.isNotEmpty()) {
+                                if (searchQuery.isNotBlank()) {
+                                    val matchingCreators = ytPodcastEpisodes
+                                        .filter { it.artist.isNotBlank() && !it.artist.equals("YouTube", ignoreCase = true) }
+                                        .groupBy { YtPodcastLocalStore.normalizeCreatorKey(it.artist) }
+                                        .values
+                                        .map { group -> group.first() to group.size }
+                                        .take(10)
+                                    if (matchingCreators.isNotEmpty()) {
+                                        item(key = "yt_matching_creators_row") {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = "Creators",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = LiquidColors.TextPrimary
+                                                )
+                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    items(matchingCreators, key = { "cr_${it.first.artist}" }) { (sample, epCount) ->
+                                                        val cKey = YtPodcastLocalStore.normalizeCreatorKey(sample.artist)
+                                                        val cFollowed = followedYtCreators.any { it.creatorKey == cKey }
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .width(148.dp)
+                                                                .clip(RoundedCornerShape(18.dp))
+                                                                .background(glassCardColor())
+                                                                .border(0.8.dp, glassBorderColor(), RoundedCornerShape(18.dp))
+                                                                .clickable { openYtCreatorProfile(sample.artist, sample.artworkUrl) }
+                                                                .padding(10.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                PodcastArtwork(sample.artworkUrl, 40.dp, 20.dp)
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = sample.artist,
+                                                                        color = LiquidColors.TextPrimary,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        style = MaterialTheme.typography.labelMedium,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                    Text(
+                                                                        text = "$epCount episodes",
+                                                                        color = LiquidColors.TextSecondary,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        maxLines = 1
+                                                                    )
+                                                                }
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(CircleShape)
+                                                                    .background(if (cFollowed) accent.copy(alpha = 0.2f) else accent)
+                                                                    .clickable { toggleFollowYtCreator(sample.artist, sample.artworkUrl) }
+                                                                    .padding(vertical = 5.dp),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Text(
+                                                                    text = if (cFollowed) "Following" else "Follow",
+                                                                    color = if (cFollowed) accent else onAccent,
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 items(ytPodcastEpisodes, key = { "yt_pod_${it.videoId}" }) { ytEp ->
                                     val isCurrentYt = ytClientController?.playbackState?.currentTrack?.videoId == ytEp.videoId
                                     val isPlayingYt = isCurrentYt && ytClientController?.playbackState?.isPlaying == true
+                                    val isSavedYt = savedYtEpisodes.any { it.videoId == ytEp.videoId }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -823,10 +1048,22 @@ fun PodcastStudioScreen(
                                                             append(ytEp.durationText)
                                                         }
                                                     },
-                                                    color = if (isCurrentYt) accent else LiquidColors.TextSecondary,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isCurrentYt) accent else accent.copy(alpha = 0.88f),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.clickable { openYtCreatorProfile(ytEp.artist, ytEp.artworkUrl) }
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { toggleSaveYtEpisode(ytEp) },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isSavedYt) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                    contentDescription = if (isSavedYt) "Remove saved episode" else "Save episode locally",
+                                                    tint = if (isSavedYt) accent else LiquidColors.TextSecondary,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
                                             Box(
@@ -952,10 +1189,53 @@ fun PodcastStudioScreen(
                     PodcastDockTab.FOLLOWING -> {
                         item {
                             Text(
-                                text = "Following (${feeds.size})",
+                                text = "Following (${feeds.size + followedYtCreators.size})",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
+                        }
+                        if (followedYtCreators.isNotEmpty()) {
+                            item(key = "followed_yt_creators_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "Followed Creators",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LiquidColors.TextPrimary
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        items(followedYtCreators, key = { "fyt_${it.creatorKey}" }) { creator ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(142.dp)
+                                                    .clip(RoundedCornerShape(24.dp))
+                                                    .background(glassCardColor())
+                                                    .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
+                                                    .clickable { openYtCreatorProfile(creator.name, creator.artworkUrl) }
+                                                    .padding(10.dp)
+                                            ) {
+                                                Column {
+                                                    PodcastArtwork(creator.artworkUrl, 122.dp, 16.dp)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(
+                                                        text = creator.name,
+                                                        color = LiquidColors.TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "Intro: ${creator.introSkipMode.label}",
+                                                        color = accent,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if (loading) {
                             item {
@@ -963,14 +1243,14 @@ fun PodcastStudioScreen(
                                     CircularProgressIndicator(color = accent)
                                 }
                             }
-                        } else if (feeds.isEmpty()) {
+                        } else if (feeds.isEmpty() && followedYtCreators.isEmpty()) {
                             item {
                                 GlassEmptyNotice(
                                     title = "No followed shows yet",
-                                    subtitle = "Tap Follow on any show in Discover to keep its latest episodes here."
+                                    subtitle = "Tap Follow on any creator or show in Discover to keep them saved locally here."
                                 )
                             }
-                        } else {
+                        } else if (feeds.isNotEmpty()) {
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(feeds, key = { it.show.id }) { feed ->
@@ -1037,19 +1317,68 @@ fun PodcastStudioScreen(
                     PodcastDockTab.DOWNLOADS -> {
                         item {
                             Text(
-                                text = "Offline Episodes (${offlineEpisodes.size})",
+                                text = "Saved & Offline (${offlineEpisodes.size + savedYtEpisodes.size})",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = LiquidColors.TextPrimary
                             )
                         }
-                        if (offlineEpisodes.isEmpty()) {
-                            item {
-                                GlassEmptyNotice(
-                                    title = "No downloaded episodes",
-                                    subtitle = "Tap the download icon on any episode to listen completely offline."
+                        if (savedYtEpisodes.isNotEmpty()) {
+                            item(key = "saved_yt_episodes_header") {
+                                Text(
+                                    text = "Saved Streaming Episodes (${savedYtEpisodes.size})",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LiquidColors.TextPrimary
                                 )
                             }
-                        } else {
+                            items(savedYtEpisodes, key = { "syt_${it.videoId}" }) { saved ->
+                                val ytTrack = saved.toYtClientTrack()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(glassCardColor())
+                                        .border(0.7.dp, glassBorderColor(), RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            playYtPodcastItem(ytTrack)
+                                            showPodcastPlayer = true
+                                        }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    PodcastArtwork(saved.artworkUrl, 52.dp, 12.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = saved.title,
+                                            color = LiquidColors.TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = saved.creatorName,
+                                            color = accent,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable { openYtCreatorProfile(saved.creatorName, saved.artworkUrl) }
+                                        )
+                                    }
+                                    IconButton(onClick = { toggleSaveYtEpisode(ytTrack) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove saved", tint = LiquidColors.TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        if (offlineEpisodes.isEmpty() && savedYtEpisodes.isEmpty()) {
+                            item {
+                                GlassEmptyNotice(
+                                    title = "No saved or downloaded episodes",
+                                    subtitle = "Download RSS episodes for offline listening or bookmark streaming episodes locally."
+                                )
+                            }
+                        } else if (offlineEpisodes.isNotEmpty()) {
                             items(offlineEpisodes, key = { "dl_${it.first.id}" }) { (episode, showTitle) ->
                                 val savedPos = sessionStore.getEpisodeProgress(episode.id)
                                 EpisodeCard(
@@ -1898,7 +2227,11 @@ private fun PodcastEditorialPlayer(
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
-    onChangeSpeed: (Float) -> Unit
+    onChangeSpeed: (Float) -> Unit,
+    introSkippedSec: Int? = null,
+    onUndoIntroSkip: (() -> Unit)? = null,
+    onSkipIntroNow: (() -> Unit)? = null,
+    onOpenCreatorProfile: (() -> Unit)? = null
 ) {
     val accent = LiquidColors.Accent
     val onAccent = LiquidColors.contentOnAccent(accent)
@@ -1941,11 +2274,53 @@ private fun PodcastEditorialPlayer(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = showTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = LiquidColors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (onOpenCreatorProfile != null) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = if (onOpenCreatorProfile != null) accent else LiquidColors.TextSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (onOpenCreatorProfile != null) Modifier.clickable(onClick = onOpenCreatorProfile) else Modifier
             )
+            if (introSkippedSec != null && onUndoIntroSkip != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(0.8.dp, accent.copy(alpha = 0.4f), CircleShape)
+                        .clickable(onClick = onUndoIntroSkip)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.FastForward, null, tint = accent, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Skipped ${introSkippedSec}s intro · Undo",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent
+                    )
+                }
+            } else if (onSkipIntroNow != null && positionMs < 180_000L) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(glassCardColor())
+                        .border(0.8.dp, glassBorderColor(), CircleShape)
+                        .clickable(onClick = onSkipIntroNow)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.FastForward, null, tint = accent, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Skip intro (+45s)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = LiquidColors.TextPrimary
+                    )
+                }
+            }
 
             Spacer(Modifier.height(24.dp))
 
@@ -2188,6 +2563,193 @@ private fun PodcastArtwork(
                 tint = accent,
                 modifier = Modifier.size(if (fillMax) 64.dp else (size * 0.42f))
             )
+        }
+    }
+}
+
+
+@Composable
+private fun YtPodcastCreatorProfileView(
+    creatorName: String,
+    artworkUrl: String?,
+    episodes: List<YtClientTrack>,
+    loading: Boolean,
+    isFollowed: Boolean,
+    introSkipMode: IntroSkipMode,
+    savedEpisodeIds: Set<String>,
+    currentYtVideoId: String?,
+    isPlayingYt: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onBack: () -> Unit,
+    onToggleFollow: () -> Unit,
+    onSelectIntroSkipMode: (IntroSkipMode) -> Unit,
+    onPlayEpisode: (YtClientTrack) -> Unit,
+    onToggleSaveEpisode: (YtClientTrack) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlassIconCircle(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = LiquidColors.TextPrimary,
+                    onClick = onBack
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (isFollowed) accent.copy(alpha = 0.18f) else accent)
+                        .border(0.8.dp, if (isFollowed) accent.copy(alpha = 0.5f) else Color.Transparent, CircleShape)
+                        .clickable(onClick = onToggleFollow)
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (isFollowed) "Following" else "Follow Creator",
+                        color = if (isFollowed) accent else onAccent,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(glassCardColor())
+                    .border(0.8.dp, glassBorderColor(), RoundedCornerShape(24.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                PodcastArtwork(artworkUrl, 72.dp, 36.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = creatorName,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (loading) "Loading episodes…" else "${episodes.size} podcast episodes · Saved locally",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LiquidColors.TextSecondary
+                    )
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Auto-Skip Intro (for $creatorName)",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = LiquidColors.TextPrimary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(IntroSkipMode.entries, key = { it.id }) { mode ->
+                        val active = mode == introSkipMode
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) accent else glassCardColor())
+                                .border(0.8.dp, if (active) Color.Transparent else glassBorderColor(), CircleShape)
+                                .clickable { onSelectIntroSkipMode(mode) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (active) onAccent else LiquidColors.TextPrimary,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (loading && episodes.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = accent)
+                }
+            }
+        } else if (episodes.isEmpty()) {
+            item {
+                GlassEmptyNotice(
+                    title = "No episodes found for $creatorName",
+                    subtitle = "Try searching another episode title or check your connection."
+                )
+            }
+        } else {
+            items(episodes, key = { "cp_${it.videoId}" }) { ep ->
+                val isCurrent = currentYtVideoId == ep.videoId
+                val isSaved = ep.videoId in savedEpisodeIds
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isCurrent) accent.copy(alpha = 0.16f) else glassCardColor())
+                        .border(0.8.dp, if (isCurrent) accent.copy(alpha = 0.55f) else glassBorderColor(), RoundedCornerShape(18.dp))
+                        .clickable { onPlayEpisode(ep) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PodcastArtwork(ep.artworkUrl, 54.dp, 12.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = ep.title,
+                            color = LiquidColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (ep.durationText.isNotBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = ep.durationText,
+                                color = LiquidColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onToggleSaveEpisode(ep) }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = if (isSaved) "Remove saved" else "Save locally",
+                            tint = if (isSaved) accent else LiquidColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (isCurrent) accent else accent.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrent && isPlayingYt) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = if (isCurrent) onAccent else accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
