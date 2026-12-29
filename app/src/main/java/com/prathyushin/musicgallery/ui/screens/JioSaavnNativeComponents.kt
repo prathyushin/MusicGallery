@@ -88,6 +88,7 @@ import com.prathyushin.musicgallery.webshield.ShieldSessionStats
 import com.prathyushin.musicgallery.webshield.WebSandboxHardener
 import com.prathyushin.musicgallery.webshield.YtClientExternalControlBus
 import com.prathyushin.musicgallery.webshield.YtClientMediaNotificationBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 private val JioSaavnTeal = Color(0xFF2BC5B4)
@@ -371,27 +372,34 @@ fun JioSaavnHiddenEngines(
     LaunchedEffect(active, searchQuery, quickFilterLabel, controller.catalogRefreshNonce) {
         if (!active) return@LaunchedEffect
         controller.loading = true
-        val feed = JioSaavnDomBridge.fetchExploreFeed(quickFilterLabel)
-        val searchTracks = if (searchQuery.isNotBlank()) {
-            JioSaavnDomBridge.fetchSearchTracks(searchQuery, quickFilterLabel)
-        } else if (feed.topHits.size < 8) {
-            JioSaavnDomBridge.fetchSearchTracks("", quickFilterLabel)
-        } else {
-            emptyList()
+        try {
+            val feed = JioSaavnDomBridge.fetchExploreFeed(quickFilterLabel)
+            val searchTracks = if (searchQuery.isNotBlank()) {
+                JioSaavnDomBridge.fetchSearchTracks(searchQuery, quickFilterLabel)
+            } else if (feed.topHits.size < 8) {
+                JioSaavnDomBridge.fetchSearchTracks("", quickFilterLabel)
+            } else {
+                emptyList()
+            }
+            val searchPlaylists = if (searchQuery.isNotBlank()) {
+                JioSaavnDomBridge.fetchSearchPlaylists(searchQuery, quickFilterLabel)
+            } else {
+                emptyList()
+            }
+            controller.exploreFeed = feed.copy(
+                editorialPlaylists = (searchPlaylists + feed.editorialPlaylists).distinctBy { it.playlistId }
+            )
+            val merged = (searchTracks + feed.topHits).filter { it.songId.isNotBlank() }.distinctBy { it.songId }
+            if (merged.isNotEmpty()) {
+                controller.mergeTracks(merged, prioritizeIncoming = searchQuery.isNotBlank())
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep existing JioSaavn feed safely
+        } finally {
+            controller.loading = false
         }
-        val searchPlaylists = if (searchQuery.isNotBlank()) {
-            JioSaavnDomBridge.fetchSearchPlaylists(searchQuery, quickFilterLabel)
-        } else {
-            emptyList()
-        }
-        controller.exploreFeed = feed.copy(
-            editorialPlaylists = (searchPlaylists + feed.editorialPlaylists).distinctBy { it.playlistId }
-        )
-        val merged = (searchTracks + feed.topHits).distinctBy { it.songId }
-        if (merged.isNotEmpty()) {
-            controller.mergeTracks(merged, prioritizeIncoming = searchQuery.isNotBlank())
-        }
-        controller.loading = false
     }
 
     // Auto-populate JioSaavn Up Next radio queue & Vibe-Locked Master Queue whenever a new song starts

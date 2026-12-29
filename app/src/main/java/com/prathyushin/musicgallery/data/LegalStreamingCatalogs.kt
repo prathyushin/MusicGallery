@@ -566,7 +566,7 @@ object FreeMusicMegaAggregator {
             val cleanQuery = InputSanitizer.sanitizeSearchQuery(query)
             val cacheKey = "${cleanQuery.lowercase()}|$safePage"
             getCachedPage(cleanQuery, safePage)?.let { cached ->
-                onPartial(cached)
+                withContext(Dispatchers.Main) { onPartial(cached) }
                 return@runCatching cached
             }
 
@@ -580,7 +580,9 @@ object FreeMusicMegaAggregator {
                     accumulated += batch
                     interleaveDeduplicated(accumulated.toList())
                 }
-                if (snapshot.isNotEmpty()) onPartial(snapshot)
+                if (snapshot.isNotEmpty()) {
+                    withContext(Dispatchers.Main) { onPartial(snapshot) }
+                }
             }
 
             coroutineScope {

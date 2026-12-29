@@ -137,6 +137,7 @@ import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.material.icons.rounded.Add
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -275,9 +276,15 @@ fun OpenMusicScreen(
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var attributionTrack by remember { mutableStateOf<LegalCatalogTrack?>(null) }
-    var regionalProfile by remember(context) { mutableStateOf(DynamicExploreEngine.detectOnDeviceProfile(context)) }
-    var pinnedFilters by remember(context) { mutableStateOf(DynamicExploreEngine.getPinnedFilters(context)) }
-    var chartRegion by remember { mutableStateOf(DynamicExploreEngine.defaultChartRegion(regionalProfile.countryCode)) }
+    var regionalProfile by remember(context) {
+        mutableStateOf(runCatching { DynamicExploreEngine.detectOnDeviceProfile(context) }.getOrElse { com.prathyushin.musicgallery.data.RegionalProfile("IN") })
+    }
+    var pinnedFilters by remember(context) {
+        mutableStateOf(runCatching { DynamicExploreEngine.getPinnedFilters(context) }.getOrDefault(emptySet()))
+    }
+    var chartRegion by remember {
+        mutableStateOf(runCatching { DynamicExploreEngine.defaultChartRegion(regionalProfile.countryCode) }.getOrElse { PublicChartRegion.INDIA })
+    }
     var userPickedChartRegion by remember { mutableStateOf(false) }
     var forYourVibeEnabled by remember { mutableStateOf(true) }
     var chartEntries by remember { mutableStateOf<List<PublicChartEntry>>(emptyList()) }
@@ -286,12 +293,14 @@ fun OpenMusicScreen(
     var resolvingChartRank by remember { mutableStateOf<Int?>(null) }
 
     val orderedFilters = remember(regionalProfile, localTracks.size, recoDao, pinnedFilters) {
-        DynamicExploreEngine.orderQuickFilters(
-            profile = regionalProfile,
-            localTracks = localTracks,
-            recoDao = recoDao,
-            pinned = pinnedFilters
-        )
+        runCatching {
+            DynamicExploreEngine.orderQuickFilters(
+                profile = regionalProfile,
+                localTracks = localTracks,
+                recoDao = recoDao,
+                pinned = pinnedFilters
+            )
+        }.getOrElse { listOf(OpenMusicQuickFilter.TRENDING, OpenMusicQuickFilter.MALAYALAM, OpenMusicQuickFilter.HINDI) }
     }
     val searchPlaceholder = remember(orderedFilters) {
         DynamicExploreEngine.buildSearchPlaceholder(orderedFilters)
@@ -309,23 +318,38 @@ fun OpenMusicScreen(
     }
 
     LaunchedEffect(Unit) {
-        val resolved = DynamicExploreEngine.resolveCoarseRegionHintIfNeeded(context)
-        if (resolved != regionalProfile) {
-            regionalProfile = resolved
-            if (!userPickedChartRegion) {
-                chartRegion = DynamicExploreEngine.defaultChartRegion(resolved.countryCode)
+        try {
+            val resolved = DynamicExploreEngine.resolveCoarseRegionHintIfNeeded(context)
+            if (resolved != regionalProfile) {
+                regionalProfile = resolved
+                if (!userPickedChartRegion) {
+                    chartRegion = DynamicExploreEngine.defaultChartRegion(resolved.countryCode)
+                }
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep on-device regional profile safely
         }
     }
 
     LaunchedEffect(chartRegion) {
         chartsLoading = true
-        val res = PublicMusicChartsClient.fetchTopCharts(chartRegion, limit = 25)
-        res.onSuccess { list ->
-            chartEntries = list
-            chartVelocityBadges = DynamicExploreEngine.computeVelocityBadges(context, chartRegion, list)
+        try {
+            val res = PublicMusicChartsClient.fetchTopCharts(chartRegion, limit = 25)
+            res.onSuccess { list ->
+                chartEntries = list
+                chartVelocityBadges = runCatching {
+                    DynamicExploreEngine.computeVelocityBadges(context, chartRegion, list)
+                }.getOrDefault(emptyMap())
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal: keep existing charts
+        } finally {
+            chartsLoading = false
         }
-        chartsLoading = false
     }
 
     suspend fun fetchDirectPage(
@@ -412,6 +436,7 @@ fun OpenMusicScreen(
         errorText = null
         setupCtaTab = null
         scope.launch {
+            try {
             if (provider == OpenCatalogProvider.SELF_HOSTED ||
                 provider == OpenCatalogProvider.SOUNDCLOUD ||
                 provider == OpenCatalogProvider.PLUGINS
@@ -632,6 +657,16 @@ fun OpenMusicScreen(
                     errorText = "Couldn't reach ${provider.label} (${err.message ?: "offline"}). Check connection and retry."
                 }
             }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (feedSessionId == session) {
+                    loading = false
+                    if (directTracks.isEmpty() && items.isEmpty() && registryTracks.isEmpty()) {
+                        errorText = "Couldn't load Explore right now. Tap refresh to try again."
+                    }
+                }
+            }
         }
     }
 
@@ -651,6 +686,7 @@ fun OpenMusicScreen(
         val currentRotation = rotationStep
 
         scope.launch {
+            try {
             if (provider == OpenCatalogProvider.ARCHIVE) {
                 val existingIds = items.map { it.identifier }.toSet()
                 val archiveCats = OpenMusicCategory.entries.filterNot { it == OpenMusicCategory.SHORT_BEATS }
@@ -728,6 +764,11 @@ fun OpenMusicScreen(
                     directTracks = directTracks + orderedMore
                     freshnessEngine.recordShownTop(orderedMore, limit = 8)
                 }
+                loadingMore = false
+            }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
                 loadingMore = false
             }
         }
@@ -1187,22 +1228,29 @@ fun OpenMusicScreen(
 
     // Fetch & persist public playlists for the Explore feed (region/taste or search-aware)
     LaunchedEffect(activeQuery, selectedQuickFilter, regionalProfile.countryCode, regionalProfile.regionName) {
-        val hint = activeQuery.trim().ifBlank {
-            if (selectedQuickFilter != OpenMusicQuickFilter.TRENDING) {
-                selectedQuickFilter.label
-            } else {
-                orderedFilters.firstOrNull { it != OpenMusicQuickFilter.TRENDING }?.label.orEmpty()
+        try {
+            val hint = activeQuery.trim().ifBlank {
+                if (selectedQuickFilter != OpenMusicQuickFilter.TRENDING) {
+                    selectedQuickFilter.label
+                } else {
+                    orderedFilters.firstOrNull { it != OpenMusicQuickFilter.TRENDING }?.label.orEmpty()
+                }
             }
+            val cacheKey = hint.trim().lowercase().ifBlank { "featured" }
+            val cached = runCatching { PublicPlaylistCatalogClient.loadCachedPlaylists(context, cacheKey) }.getOrDefault(emptyList())
+            if (cached.isNotEmpty() && publicPlaylists.isEmpty()) {
+                publicPlaylists = cached
+            }
+            publicPlaylistsLoading = true
+            PublicPlaylistCatalogClient.fetchExplorePlaylists(context = context, queryHint = hint, limit = 14)
+                .onSuccess { list -> if (list.isNotEmpty()) publicPlaylists = list }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal: keep cached or empty playlists
+        } finally {
+            publicPlaylistsLoading = false
         }
-        val cacheKey = hint.trim().lowercase().ifBlank { "featured" }
-        val cached = PublicPlaylistCatalogClient.loadCachedPlaylists(context, cacheKey)
-        if (cached.isNotEmpty() && publicPlaylists.isEmpty()) {
-            publicPlaylists = cached
-        }
-        publicPlaylistsLoading = true
-        PublicPlaylistCatalogClient.fetchExplorePlaylists(context = context, queryHint = hint, limit = 14)
-            .onSuccess { list -> if (list.isNotEmpty()) publicPlaylists = list }
-        publicPlaylistsLoading = false
     }
 
     LaunchedEffect(selectedPublicPlaylist?.id) {
@@ -1234,39 +1282,46 @@ fun OpenMusicScreen(
             ytLoadingMore = false
             ytPageIndex = 1
             ytContinuationToken = null
-            if (activeQuery.isNotBlank()) recordRecentSearch(activeQuery)
-            val directPage = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
-                query = activeQuery,
-                quickFilterLabel = selectedQuickFilter.label,
-                continuationToken = null,
-                pageIndex = 1
-            )
-            val directJsonTracks = directPage.tracks
-            val hasApiKey = YoutubeOfficialCatalogClient.getApiKey(context).isNotBlank()
-            val officialResult = if (hasApiKey || directJsonTracks.isEmpty()) {
-                YoutubeOfficialCatalogClient.fetchCatalog(
-                    context = context,
+            try {
+                if (activeQuery.isNotBlank()) recordRecentSearch(activeQuery)
+                val directPage = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
                     query = activeQuery,
                     quickFilterLabel = selectedQuickFilter.label,
-                    forceRefresh = ytReloadTick > 0
+                    continuationToken = null,
+                    pageIndex = 1
                 )
-            } else {
-                YoutubeCatalogFetchResult(tracks = directJsonTracks)
+                val directJsonTracks = directPage.tracks
+                val hasApiKey = YoutubeOfficialCatalogClient.getApiKey(context).isNotBlank()
+                val officialResult = if (hasApiKey || directJsonTracks.isEmpty()) {
+                    YoutubeOfficialCatalogClient.fetchCatalog(
+                        context = context,
+                        query = activeQuery,
+                        quickFilterLabel = selectedQuickFilter.label,
+                        forceRefresh = ytReloadTick > 0
+                    )
+                } else {
+                    YoutubeCatalogFetchResult(tracks = directJsonTracks)
+                }
+                val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
+                directJsonTracks.filter { it.videoId.isNotBlank() }.forEach { merged[it.videoId] = it }
+                officialResult.tracks.filter { it.videoId.isNotBlank() }.forEach { merged.putIfAbsent(it.videoId, it) }
+                val finalTracks = merged.values.take(120)
+                ytContinuationToken = directPage.continuationToken
+                ytCatalogResult = officialResult.copy(
+                    tracks = finalTracks,
+                    needsApiKey = false,
+                    errorMessage = if (finalTracks.isNotEmpty()) null else officialResult.errorMessage
+                )
+                if (finalTracks.isNotEmpty()) {
+                    ytClientController.mergeTracks(finalTracks, prioritizeIncoming = true)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Non-fatal: keep existing YT feed safely
+            } finally {
+                ytCatalogLoading = false
             }
-            val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
-            directJsonTracks.forEach { merged[it.videoId] = it }
-            officialResult.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
-            val finalTracks = merged.values.take(120)
-            ytContinuationToken = directPage.continuationToken
-            ytCatalogResult = officialResult.copy(
-                tracks = finalTracks,
-                needsApiKey = false,
-                errorMessage = if (finalTracks.isNotEmpty()) null else officialResult.errorMessage
-            )
-            if (finalTracks.isNotEmpty()) {
-                ytClientController.mergeTracks(finalTracks, prioritizeIncoming = true)
-            }
-            ytCatalogLoading = false
         }
     }
 
@@ -1755,9 +1810,10 @@ fun OpenMusicScreen(
             } else {
                 localTracks
             }).distinctBy { it.id }.take(3)
-            val mixedYt = ytCatalogResult.tracks.distinctBy { it.videoId }.drop(if (topYtHero != null) 1 else 0).take(8)
-            val mixedOpen = directTracks.distinctBy { "${it.provider}_${it.id}" }.drop(if (topOpenHero != null) 1 else 0).take(8)
-            val hasMixedRows = matchingLocal.isNotEmpty() || mixedYt.isNotEmpty() || mixedOpen.isNotEmpty()
+            val mixedYt = ytCatalogResult.tracks.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.drop(if (topYtHero != null) 1 else 0).take(8)
+            val mixedJio = if (showJioSaavnCatalog) jioSaavnController.tracks.filter { it.songId.isNotBlank() }.distinctBy { it.songId }.take(12) else emptyList()
+            val mixedOpen = directTracks.filter { it.id.isNotBlank() }.distinctBy { "${it.provider}_${it.id}" }.drop(if (topOpenHero != null) 1 else 0).take(8)
+            val hasMixedRows = matchingLocal.isNotEmpty() || mixedYt.isNotEmpty() || mixedJio.isNotEmpty() || mixedOpen.isNotEmpty()
 
             if (hasMixedRows) {
                 item(key = "unified_tracks_section_header") {
@@ -1768,8 +1824,6 @@ fun OpenMusicScreen(
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
-
-                val mixedJio = if (showJioSaavnCatalog) jioSaavnController.tracks.take(12) else emptyList()
                 // Interleave Local, YT, JioSaavn, and Open cleanly so everything lives in one system
                 val maxLen = maxOf(matchingLocal.size, mixedYt.size, mixedJio.size, mixedOpen.size)
                 for (i in 0 until maxLen) {
@@ -3608,7 +3662,7 @@ private fun PublicPlaylistDetailDialog(
                         .height(320.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(tracks, key = { "pltrk_${it.rank}_${it.title}" }) { entry ->
+                    items(tracks.distinctBy { "${it.rank}_${it.title}" }, key = { "pltrk_${it.rank}_${it.title}" }) { entry ->
                         val isResolving = resolvingRank == entry.rank
                         Row(
                             modifier = Modifier

@@ -79,6 +79,7 @@ import com.prathyushin.musicgallery.webshield.WebSandboxHardener
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import com.prathyushin.musicgallery.webshield.YtClientTrack
 import com.prathyushin.musicgallery.webshield.YtPlaybackState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
@@ -435,17 +436,24 @@ fun YtClientHiddenEngines(
     LaunchedEffect(active, searchQuery, quickFilterLabel, controller.catalogRefreshNonce) {
         if (!active) return@LaunchedEffect
         controller.loadCatalog(searchQuery, quickFilterLabel)
-        val fetched = YtClientDomBridge.fetchCatalogViaHttp(searchQuery, quickFilterLabel)
-        if (fetched.isNotEmpty()) {
-            val sandboxFirst = if (searchQuery.isBlank()) controller.sandboxSyncedTracks else emptyList()
-            val combined = LinkedHashMap<String, YtClientTrack>()
-            sandboxFirst.forEach { combined[it.videoId] = it }
-            fetched.forEach { combined.putIfAbsent(it.videoId, it) }
-            controller.tracks = combined.values.take(250)
-        } else if (controller.sandboxSyncedTracks.isNotEmpty()) {
-            controller.mergeTracks(controller.sandboxSyncedTracks, prioritizeIncoming = false)
+        try {
+            val fetched = YtClientDomBridge.fetchCatalogViaHttp(searchQuery, quickFilterLabel)
+            if (fetched.isNotEmpty()) {
+                val sandboxFirst = if (searchQuery.isBlank()) controller.sandboxSyncedTracks else emptyList()
+                val combined = LinkedHashMap<String, YtClientTrack>()
+                sandboxFirst.filter { it.videoId.isNotBlank() }.forEach { combined[it.videoId] = it }
+                fetched.filter { it.videoId.isNotBlank() }.forEach { combined.putIfAbsent(it.videoId, it) }
+                controller.tracks = combined.values.take(250)
+            } else if (controller.sandboxSyncedTracks.isNotEmpty()) {
+                controller.mergeTracks(controller.sandboxSyncedTracks, prioritizeIncoming = false)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep existing YT tracks safely
+        } finally {
+            controller.loading = false
         }
-        controller.loading = false
     }
 
     // Auto-populate Up Next radio queue via pure JSON whenever a new track starts playing

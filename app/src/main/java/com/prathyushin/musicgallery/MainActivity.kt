@@ -2940,7 +2940,7 @@ fun MusicGalleryApp(
                                         )
                                     }
 
-                                    AppDestination.DISCOVER -> Column(modifier = screenModifier) {
+                                    AppDestination.DISCOVER -> Column(modifier = screenModifier.fillMaxSize()) {
                                         OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
