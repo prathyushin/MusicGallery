@@ -73,6 +73,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.components.FindCleanOriginalSheet
+import com.prathyushin.musicgallery.data.SearchSection
+import com.prathyushin.musicgallery.data.SmartSearchResult
+import com.prathyushin.musicgallery.data.SmartSearchSuggestionEngine
+import com.prathyushin.musicgallery.ui.components.SmartSearchDropdown
 import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
@@ -88,6 +92,8 @@ private val SearchFlushOrange = Color(0xFFFF6D04)
 private enum class SearchScope(val label: String) {
     ALL("All"),
     LOCAL("Local"),
+    ALBUMS("Albums"),
+    PLAYLISTS("Playlists"),
     STREAMING("Streaming"),
     SERVERS("My Server"),
     PLUGINS("Plugins"),
@@ -128,6 +134,7 @@ fun SearchScreen(
     onSearchTracks: ((String) -> List<Track>)? = null,
     showYtClientCatalog: Boolean = false,
     onPlayYtClientTrack: ((YtClientTrack) -> Unit)? = null,
+    playlistNames: List<String> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -142,6 +149,8 @@ fun SearchScreen(
     var ytPageIndex by remember { mutableStateOf(1) }
     var ytLoadingMore by remember { mutableStateOf(false) }
     var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var smartSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
+    var dropdownDismissed by remember { mutableStateOf(false) }
     val searchScope = rememberCoroutineScope()
     var loadingOnline by remember { mutableStateOf(false) }
     var cleanOriginalTarget by remember { mutableStateOf<Track?>(null) }
@@ -260,14 +269,43 @@ fun SearchScreen(
         loadingOnline = false
     }
 
-    LaunchedEffect(query, showYtClientCatalog) {
+    LaunchedEffect(query, selectedScope, tracks.size, playlistNames.size) {
         val q = query.trim()
-        if (!showYtClientCatalog || q.length < 2) {
+        val section = when (selectedScope) {
+            SearchScope.ALBUMS -> SearchSection.ALBUM
+            SearchScope.PLAYLISTS -> SearchSection.PLAYLIST
+            else -> SearchSection.ALL
+        }
+        if (q.isEmpty()) {
+            smartSearchResult = SmartSearchResult(originalQuery = "")
             ytSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(220L)
-        ytSuggestions = YtClientDomBridge.fetchSearchSuggestions(q)
+        dropdownDismissed = false
+        val recents = SmartSearchSuggestionEngine.getRecentSearches(context, section)
+        val localAlbums = tracks.map { it.album }.filter { it.isNotBlank() && !it.equals("Unknown Album", true) }.distinct()
+        smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
+            rawQuery = q,
+            section = section,
+            localTracks = tracks,
+            localAlbums = localAlbums,
+            localPlaylists = playlistNames,
+            recentSearches = recents
+        )
+        if (q.length < 2) return@LaunchedEffect
+        delay(160L)
+        val merged = SmartSearchSuggestionEngine.suggestWithOnline(
+            rawQuery = q,
+            section = section,
+            localTracks = tracks,
+            localAlbums = localAlbums,
+            localPlaylists = playlistNames,
+            recentSearches = recents
+        )
+        if (query.trim() == q) {
+            smartSearchResult = merged
+            ytSuggestions = merged.suggestions.map { it.text }
+        }
     }
 
     val localResults = remember(effectiveQuery, tracks, selectedScope) {
@@ -373,33 +411,27 @@ fun SearchScreen(
                 }
             }
         }
-        if (showYtClientCatalog && ytSuggestions.isNotEmpty() && query.trim().length >= 2) {
+        if (!dropdownDismissed && query.trim().isNotEmpty() &&
+            (smartSearchResult.suggestions.isNotEmpty() || !smartSearchResult.didYouMean.isNullOrBlank())
+        ) {
             Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ytSuggestions.distinct(), key = { "search_sugg_$it" }) { suggestion ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(LiquidColors.Accent.copy(alpha = 0.16f))
-                            .clickable {
-                                onQueryChange(suggestion)
-                                ytSuggestions = emptyList()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Rounded.Search, null, tint = LiquidColors.Accent, modifier = Modifier.size(13.dp))
-                        Text(
-                            text = suggestion,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = LiquidColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            SmartSearchDropdown(
+                result = smartSearchResult,
+                accentColor = LiquidColors.Accent,
+                onSelectSuggestion = { chosen ->
+                    val section = when (selectedScope) {
+                        SearchScope.ALBUMS -> SearchSection.ALBUM
+                        SearchScope.PLAYLISTS -> SearchSection.PLAYLIST
+                        else -> SearchSection.ALL
                     }
+                    SmartSearchSuggestionEngine.recordRecentSearch(context, section, chosen)
+                    onQueryChange(chosen)
+                    dropdownDismissed = true
+                },
+                onFillQuery = { chosen ->
+                    onQueryChange(chosen)
                 }
-            }
+            )
         }
         Spacer(Modifier.height(12.dp))
 

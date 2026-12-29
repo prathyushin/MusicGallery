@@ -2555,6 +2555,7 @@ fun MusicGalleryApp(
 
                                     AppDestination.SEARCH -> SearchScreen(
                                         query = searchQuery,
+                                        playlistNames = playlists.map { it.name },
                                         onQueryChange = { searchQuery = it },
                                         tracks = tracks,
                                         onSearchTracks = libraryViewModel::searchTracksUnified,

@@ -1,5 +1,10 @@
 package com.prathyushin.musicgallery.ui.screens
 
+import com.prathyushin.musicgallery.data.SearchSection
+import com.prathyushin.musicgallery.data.SmartSearchResult
+import com.prathyushin.musicgallery.data.SmartSearchSuggestionEngine
+import com.prathyushin.musicgallery.ui.components.SmartSearchDropdown
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -241,6 +246,8 @@ fun PodcastStudioScreen(
     var ytPodcastContinuation by remember { mutableStateOf<String?>(null) }
     var ytPodcastPageIndex by remember { mutableStateOf(1) }
     var ytPodcastSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var smartPodcastSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
+    var podcastDropdownDismissed by remember { mutableStateOf(false) }
     var activeYtPodcast by remember { mutableStateOf<YtClientTrack?>(null) }
     var followedYtCreators by remember { mutableStateOf(YtPodcastLocalStore.getFollowedCreators(context)) }
     var savedYtEpisodes by remember { mutableStateOf(YtPodcastLocalStore.getSavedEpisodes(context)) }
@@ -412,14 +419,34 @@ fun PodcastStudioScreen(
         ytPodcastLoading = false
     }
 
-    LaunchedEffect(showYtPodcasts, searchQuery) {
+    LaunchedEffect(searchQuery, directoryShows.size, feeds.size) {
         val q = searchQuery.trim()
-        if (!showYtPodcasts || q.length < 2) {
+        if (q.isEmpty()) {
+            smartPodcastSearchResult = SmartSearchResult(originalQuery = "")
             ytPodcastSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(220L)
-        ytPodcastSuggestions = YtClientDomBridge.fetchSearchSuggestions("$q podcast")
+        podcastDropdownDismissed = false
+        val recents = SmartSearchSuggestionEngine.getRecentSearches(context, SearchSection.PODCAST)
+        val knownPodcasts = (directoryShows.map { it.title } + feeds.map { it.show.title }).distinct()
+        smartPodcastSearchResult = SmartSearchSuggestionEngine.suggestLocal(
+            rawQuery = q,
+            section = SearchSection.PODCAST,
+            podcastTitles = knownPodcasts,
+            recentSearches = recents
+        )
+        if (q.length < 2) return@LaunchedEffect
+        delay(160L)
+        val merged = SmartSearchSuggestionEngine.suggestWithOnline(
+            rawQuery = q,
+            section = SearchSection.PODCAST,
+            podcastTitles = knownPodcasts,
+            recentSearches = recents
+        )
+        if (searchQuery.trim() == q) {
+            smartPodcastSearchResult = merged
+            ytPodcastSuggestions = merged.suggestions.map { it.text }
+        }
     }
 
     LaunchedEffect(activeEpisode?.first?.id, positionMs) {
@@ -705,34 +732,22 @@ fun PodcastStudioScreen(
                     }
                 }
 
-                if (showYtPodcasts && ytPodcastSuggestions.isNotEmpty() && searchQuery.trim().length >= 2) {
-                    item(key = "yt_podcast_suggestions_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ytPodcastSuggestions, key = { "podsugg_$it" }) { suggestion ->
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(accent.copy(alpha = 0.16f))
-                                        .border(0.7.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                                        .clickable {
-                                            searchQuery = suggestion
-                                            ytPodcastSuggestions = emptyList()
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Search, null, tint = accent, modifier = Modifier.size(13.dp))
-                                    Text(
-                                        text = suggestion,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = LiquidColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                if (!podcastDropdownDismissed && searchQuery.trim().isNotEmpty() &&
+                    (smartPodcastSearchResult.suggestions.isNotEmpty() || !smartPodcastSearchResult.didYouMean.isNullOrBlank())
+                ) {
+                    item(key = "smart_podcast_search_dropdown") {
+                        SmartSearchDropdown(
+                            result = smartPodcastSearchResult,
+                            accentColor = accent,
+                            onSelectSuggestion = { chosen ->
+                                SmartSearchSuggestionEngine.recordRecentSearch(context, SearchSection.PODCAST, chosen)
+                                searchQuery = chosen
+                                podcastDropdownDismissed = true
+                            },
+                            onFillQuery = { chosen ->
+                                searchQuery = chosen
                             }
-                        }
+                        )
                     }
                 }
 

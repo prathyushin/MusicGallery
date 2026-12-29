@@ -100,6 +100,12 @@ import com.prathyushin.musicgallery.data.OpenMusicItem
 import com.prathyushin.musicgallery.data.PublicChartEntry
 import com.prathyushin.musicgallery.data.PublicChartRegion
 import com.prathyushin.musicgallery.data.DynamicExploreEngine
+import com.prathyushin.musicgallery.data.PublicPlaylistCatalogClient
+import com.prathyushin.musicgallery.data.PublicPlaylistSummary
+import com.prathyushin.musicgallery.data.SearchSection
+import com.prathyushin.musicgallery.data.SmartSearchResult
+import com.prathyushin.musicgallery.data.SmartSearchSuggestionEngine
+import com.prathyushin.musicgallery.ui.components.SmartSearchDropdown
 import com.prathyushin.musicgallery.data.EnrichedChartEntry
 import com.prathyushin.musicgallery.data.PublicMusicChartsClient
 import com.prathyushin.musicgallery.recommendation.ondevice.RecoDao
@@ -230,6 +236,12 @@ fun OpenMusicScreen(
     val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
     var featuredAlbums by remember { mutableStateOf<List<OpenAlbumRelease>>(emptyList()) }
     var selectedAlbumDialog by remember { mutableStateOf<OpenAlbumRelease?>(null) }
+    var publicPlaylists by remember { mutableStateOf<List<PublicPlaylistSummary>>(emptyList()) }
+    var publicPlaylistsLoading by remember { mutableStateOf(false) }
+    var selectedPublicPlaylist by remember { mutableStateOf<PublicPlaylistSummary?>(null) }
+    var selectedPublicPlaylistTracks by remember { mutableStateOf<List<PublicChartEntry>>(emptyList()) }
+    var selectedPublicPlaylistLoading by remember { mutableStateOf(false) }
+    var resolvingPlaylistTrackRank by remember { mutableStateOf<Int?>(null) }
     var versionsClusterDialog by remember { mutableStateOf<VerifiedTrackCluster?>(null) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
     var searchInput by remember { mutableStateOf("") }
@@ -732,6 +744,64 @@ fun OpenMusicScreen(
             }
     }
 
+    selectedPublicPlaylist?.let { playlist ->
+        PublicPlaylistDetailDialog(
+            playlist = playlist,
+            tracks = selectedPublicPlaylistTracks,
+            loading = selectedPublicPlaylistLoading,
+            resolvingRank = resolvingPlaylistTrackRank,
+            accentColor = accentColor,
+            onDismiss = { selectedPublicPlaylist = null },
+            onPlayAll = {
+                if (resolvingPlaylistTrackRank != null || selectedPublicPlaylistTracks.isEmpty()) return@PublicPlaylistDetailDialog
+                val first = selectedPublicPlaylistTracks.first()
+                resolvingPlaylistTrackRank = first.rank
+                scope.launch {
+                    try {
+                        val resolved = mutableListOf<Track>()
+                        for (entry in selectedPublicPlaylistTracks.take(8)) {
+                            when (val out = PublicMusicChartsClient.resolveToFullTrack(context, entry, localTracks)) {
+                                is ChartResolutionOutcome.ResolvedFullTrack -> resolved += out.track
+                                is ChartResolutionOutcome.ResolvedPreviewTrack -> resolved += out.track
+                                is ChartResolutionOutcome.FallbackSearchQuery -> Unit
+                            }
+                        }
+                        if (resolved.isNotEmpty()) {
+                            if (onPlayStreamQueue != null) onPlayStreamQueue(resolved, 0)
+                            else onPlayStreamTrack(resolved.first())
+                            selectedPublicPlaylist = null
+                        } else {
+                            searchInput = playlist.title
+                            activeQuery = playlist.title
+                            selectedPublicPlaylist = null
+                        }
+                    } finally {
+                        resolvingPlaylistTrackRank = null
+                    }
+                }
+            },
+            onTapTrack = { entry ->
+                if (resolvingPlaylistTrackRank != null) return@PublicPlaylistDetailDialog
+                resolvingPlaylistTrackRank = entry.rank
+                scope.launch {
+                    try {
+                        when (val outcome = PublicMusicChartsClient.resolveToFullTrack(context, entry, localTracks)) {
+                            is ChartResolutionOutcome.ResolvedFullTrack -> onPlayStreamTrack(outcome.track)
+                            is ChartResolutionOutcome.ResolvedPreviewTrack -> onPlayStreamTrack(outcome.track)
+                            is ChartResolutionOutcome.FallbackSearchQuery -> {
+                                searchInput = outcome.query
+                                activeQuery = outcome.query
+                                selectedPublicPlaylist = null
+                            }
+                        }
+                    } finally {
+                        resolvingPlaylistTrackRank = null
+                    }
+                }
+            }
+        )
+    }
+
     selectedAlbumDialog?.let { album ->
         AlertDialog(
             onDismissRequest = { selectedAlbumDialog = null },
@@ -972,6 +1042,8 @@ fun OpenMusicScreen(
     var showYtApiKeyDialog by remember { mutableStateOf(false) }
     var ytApiKeyDraft by remember { mutableStateOf(YoutubeOfficialCatalogClient.getApiKey(context)) }
     var ytSearchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var smartSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
+    var searchDropdownDismissed by remember { mutableStateOf(false) }
     val searchHistoryPrefs = remember(context) {
         context.getSharedPreferences("streaming_world_search_history", android.content.Context.MODE_PRIVATE)
     }
@@ -1024,21 +1096,77 @@ fun OpenMusicScreen(
         }
     }
 
-    // Live autocomplete suggestions + debounced auto-search when typing in Streaming World / YT Client
-    LaunchedEffect(searchInput, showYtClientCatalog, selectedProvider) {
+    // Google-style 0ms local fuzzy + autocorrect + live online autocomplete across Music, Albums, Playlists & Podcasts
+    LaunchedEffect(searchInput, showYtClientCatalog, selectedProvider, publicPlaylists.size, localTracks.size) {
         val q = searchInput.trim()
-        if (!showYtClientCatalog || q.length < 2) {
+        val section = when (selectedProvider) {
+            OpenCatalogProvider.PODCASTS -> SearchSection.PODCAST
+            else -> SearchSection.ALL
+        }
+        val recents = SmartSearchSuggestionEngine.getRecentSearches(context, section)
+        val playlistTitles = publicPlaylists.map { it.title }
+        if (q.isBlank()) {
+            smartSearchResult = SmartSearchResult(originalQuery = "")
             ytSearchSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(240L)
-        ytSearchSuggestions = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchSearchSuggestions(q)
-        if (selectedProvider == OpenCatalogProvider.YT_CLIENT && q != activeQuery) {
+        searchDropdownDismissed = false
+        // Instant 0ms local + fuzzy typo correction ("due" -> "Dua Lipa", "espreso" -> "Espresso")
+        smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
+            rawQuery = q,
+            section = section,
+            localTracks = localTracks,
+            localPlaylists = playlistTitles,
+            recentSearches = recents
+        )
+        if (q.length < 2) return@LaunchedEffect
+        delay(160L)
+        val onlineMerged = SmartSearchSuggestionEngine.suggestWithOnline(
+            rawQuery = q,
+            section = section,
+            localTracks = localTracks,
+            localPlaylists = playlistTitles,
+            recentSearches = recents
+        )
+        if (searchInput.trim() == q) {
+            smartSearchResult = onlineMerged
+            ytSearchSuggestions = onlineMerged.suggestions.map { it.text }
+        }
+        if (showYtClientCatalog && selectedProvider == OpenCatalogProvider.YT_CLIENT && q != activeQuery) {
             delay(360L)
             if (searchInput.trim() == q && q != activeQuery) {
                 activeQuery = q
             }
         }
+    }
+
+    // Fetch & persist public playlists for the Explore feed (region/taste or search-aware)
+    LaunchedEffect(activeQuery, selectedQuickFilter, regionalProfile.countryCode, regionalProfile.regionName) {
+        val hint = activeQuery.trim().ifBlank {
+            if (selectedQuickFilter != OpenMusicQuickFilter.TRENDING) {
+                selectedQuickFilter.label
+            } else {
+                orderedFilters.firstOrNull { it != OpenMusicQuickFilter.TRENDING }?.label.orEmpty()
+            }
+        }
+        val cacheKey = hint.trim().lowercase().ifBlank { "featured" }
+        val cached = PublicPlaylistCatalogClient.loadCachedPlaylists(context, cacheKey)
+        if (cached.isNotEmpty() && publicPlaylists.isEmpty()) {
+            publicPlaylists = cached
+        }
+        publicPlaylistsLoading = true
+        PublicPlaylistCatalogClient.fetchExplorePlaylists(context = context, queryHint = hint, limit = 14)
+            .onSuccess { list -> if (list.isNotEmpty()) publicPlaylists = list }
+        publicPlaylistsLoading = false
+    }
+
+    LaunchedEffect(selectedPublicPlaylist?.id) {
+        val pl = selectedPublicPlaylist ?: return@LaunchedEffect
+        selectedPublicPlaylistTracks = emptyList()
+        selectedPublicPlaylistLoading = true
+        PublicPlaylistCatalogClient.fetchPlaylistTracks(pl, limit = 35)
+            .onSuccess { tracksList -> selectedPublicPlaylistTracks = tracksList }
+        selectedPublicPlaylistLoading = false
     }
 
     LaunchedEffect(showYtClientCatalog, selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {
@@ -1272,41 +1400,25 @@ fun OpenMusicScreen(
             )
         }
 
-        // Live Autocomplete Suggestions (shown quietly only while actively typing)
-        if (showYtClientCatalog && searchInput.trim().length >= 2 && ytSearchSuggestions.isNotEmpty()) {
-            item(key = "yt_search_suggestions_row") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ytSearchSuggestions.distinct(), key = { "sugg_$it" }) { suggestion ->
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-                                .clickable {
-                                    searchInput = suggestion
-                                    activeQuery = suggestion
-                                    ytSearchSuggestions = emptyList()
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = LiquidColors.TextSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = suggestion,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LiquidColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+        // Google-style predictive search & typo autocorrect dropdown ("Did you mean" + completions)
+        if (!searchDropdownDismissed && searchInput.trim().isNotEmpty() &&
+            (smartSearchResult.suggestions.isNotEmpty() || !smartSearchResult.didYouMean.isNullOrBlank())
+        ) {
+            item(key = "smart_search_dropdown_explore") {
+                SmartSearchDropdown(
+                    result = smartSearchResult,
+                    accentColor = accentColor,
+                    onSelectSuggestion = { chosen ->
+                        val section = if (selectedProvider == OpenCatalogProvider.PODCASTS) SearchSection.PODCAST else SearchSection.ALL
+                        SmartSearchSuggestionEngine.recordRecentSearch(context, section, chosen)
+                        searchInput = chosen
+                        activeQuery = chosen
+                        searchDropdownDismissed = true
+                    },
+                    onFillQuery = { chosen ->
+                        searchInput = chosen
                     }
-                }
+                )
             }
         }
 
@@ -1468,6 +1580,18 @@ fun OpenMusicScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Public Playlists Shelf (live public playlists cached locally & dynamically matched to Explore)
+        if (selectedProvider == OpenCatalogProvider.SONGS && (publicPlaylists.isNotEmpty() || publicPlaylistsLoading)) {
+            item(key = "explore_public_playlists_shelf") {
+                PublicPlaylistsShelf(
+                    playlists = publicPlaylists,
+                    loading = publicPlaylistsLoading,
+                    accentColor = accentColor,
+                    onOpenPlaylist = { pl -> selectedPublicPlaylist = pl }
+                )
             }
         }
 
@@ -3048,4 +3172,309 @@ private fun UnifiedMixedTrackRow(
             )
         }
     }
+}
+
+
+@Composable
+private fun PublicPlaylistsShelf(
+    playlists: List<PublicPlaylistSummary>,
+    loading: Boolean,
+    accentColor: Color,
+    onOpenPlaylist: (PublicPlaylistSummary) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Public Playlists",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = LiquidColors.TextPrimary
+                )
+                Text(
+                    text = "Curated public collections · cached for instant playback",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (loading && playlists.isNotEmpty()) {
+                CircularProgressIndicator(
+                    color = accentColor,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        if (loading && playlists.isEmpty()) {
+            Row(
+                modifier = Modifier.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = accentColor,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Fetching public playlists…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+            }
+        } else if (playlists.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(playlists.distinctBy { it.id }, key = { "pubpl_${it.id}" }) { playlist ->
+                    CalmSurfaceCard(
+                        modifier = Modifier
+                            .width(156.dp)
+                            .tactilePress(pressedScale = 0.96f) { onOpenPlaylist(playlist) },
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(132.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x26FFFFFF))
+                            ) {
+                                if (playlist.artworkUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = playlist.artworkUrl,
+                                        contentDescription = playlist.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LibraryMusic,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    }
+                                }
+                                if (playlist.trackCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xB80A0F14))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${playlist.trackCount} tracks",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Open ${playlist.title}",
+                                        tint = LiquidColors.Background,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = playlist.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = playlist.curator,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicPlaylistDetailDialog(
+    playlist: PublicPlaylistSummary,
+    tracks: List<PublicChartEntry>,
+    loading: Boolean,
+    resolvingRank: Int?,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onPlayAll: () -> Unit,
+    onTapTrack: (PublicChartEntry) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x26FFFFFF))
+                ) {
+                    if (playlist.artworkUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = playlist.artworkUrl,
+                            contentDescription = playlist.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.LibraryMusic,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(24.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${playlist.curator} · ${if (tracks.isNotEmpty()) tracks.size else playlist.trackCount} tracks",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LiquidColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        text = {
+            if (loading && tracks.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(color = accentColor, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Loading playlist tracks…", style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (tracks.isEmpty()) {
+                Text(
+                    text = "No playable tracks loaded for this playlist right now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(tracks, key = { "pltrk_${it.rank}_${it.title}" }) { entry ->
+                        val isResolving = resolvingRank == entry.rank
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .clickable { onTapTrack(entry) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "${entry.rank}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LiquidColors.TextSecondary,
+                                modifier = Modifier.width(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LiquidColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = entry.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiquidColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isResolving) {
+                                CircularProgressIndicator(color = accentColor, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play ${entry.title}",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (tracks.isNotEmpty()) {
+                TextButton(onClick = onPlayAll) {
+                    Text("Play All", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }
