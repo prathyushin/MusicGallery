@@ -25,8 +25,40 @@ object VibeLockedMasterConductor {
 
     fun isJioSaavnTrack(track: Track): Boolean {
         val uri = track.contentUri.orEmpty().trim()
+        val key = track.stableTrackKey.orEmpty()
         return uri.startsWith("jiosaavn://", ignoreCase = true) ||
-            track.stableTrackKey?.startsWith("jiosaavn:", ignoreCase = true) == true
+            key.startsWith("jiosaavn:", ignoreCase = true) ||
+            key.startsWith("open:jiosaavn:", ignoreCase = true)
+    }
+
+    fun isSelfHostedTrack(track: Track): Boolean {
+        if (track.source is com.prathyushin.musicgallery.model.TrackSource.SelfHosted) return true
+        val key = track.stableTrackKey.orEmpty()
+        val uri = track.contentUri.orEmpty()
+        return key.startsWith("self_hosted:", ignoreCase = true) ||
+            key.startsWith("opensubsonic:", ignoreCase = true) ||
+            key.startsWith("jellyfin:", ignoreCase = true) ||
+            uri.startsWith("mg-stream://opensubsonic/", ignoreCase = true) ||
+            uri.startsWith("mg-stream://jellyfin/", ignoreCase = true)
+    }
+
+    /** Canonical source label across all 5 supported playback sources. */
+    fun sourceTagOf(track: Track): String = when {
+        isYtTrack(track) -> "YT"
+        isJioSaavnTrack(track) -> "JIOSAAVN"
+        isSelfHostedTrack(track) -> "SELF_HOSTED"
+        HybridEndlessQueueEngine.isOnlineTrack(track) -> "OPEN"
+        else -> "LOCAL"
+    }
+
+    /** Returns the per-source track counts inside any unified queue (e.g. YT=10, LOCAL=2, JIOSAAVN=5). */
+    fun queueSourceBreakdown(queue: List<Track>): Map<String, Int> {
+        val counts = LinkedHashMap<String, Int>()
+        for (t in queue) {
+            val tag = sourceTagOf(t)
+            counts[tag] = (counts[tag] ?: 0) + 1
+        }
+        return counts
     }
 
     fun routeForTrack(track: Track): PlaybackRoute =
@@ -98,6 +130,7 @@ object VibeLockedMasterConductor {
         openPool: List<Track>,
         ytPool: List<Track>,
         jioSaavnPool: List<Track> = emptyList(),
+        selfHostedPool: List<Track> = emptyList(),
         favoriteIds: Set<Long> = emptySet(),
         topArtistNames: List<String> = emptyList(),
         outputCategory: AudioOutputCategory = AudioOutputCategory.PHONE_SPEAKER,
@@ -122,12 +155,7 @@ object VibeLockedMasterConductor {
             val score: Double
         )
 
-        val seedSourceTag = when {
-            isYtTrack(seed) -> "YT"
-            isJioSaavnTrack(seed) -> "JIOSAAVN"
-            HybridEndlessQueueEngine.isOnlineTrack(seed) -> "OPEN"
-            else -> "LOCAL"
-        }
+        val seedSourceTag = sourceTagOf(seed)
 
         fun scorePool(pool: List<Track>, tag: String): List<ScoredCandidate> {
             val out = ArrayList<ScoredCandidate>()
@@ -180,6 +208,7 @@ object VibeLockedMasterConductor {
         val openScored = scorePool(openPool, "OPEN").toMutableList()
         val ytScored = scorePool(ytPool, "YT").toMutableList()
         val jioSaavnScored = scorePool(jioSaavnPool, "JIOSAAVN").toMutableList()
+        val selfHostedScored = scorePool(selfHostedPool, "SELF_HOSTED").toMutableList()
 
         val result = ArrayList<Track>(limit.coerceAtLeast(1))
         result += seed
@@ -187,7 +216,7 @@ object VibeLockedMasterConductor {
         var lastEnergy = seedVibe.energy
         var lastSource = seedSourceTag
 
-        val allPools = listOf(localScored, openScored, ytScored, jioSaavnScored)
+        val allPools = listOf(localScored, openScored, ytScored, jioSaavnScored, selfHostedScored)
         while (result.size < limit && allPools.any { it.isNotEmpty() }) {
             val candidates = allPools.mapNotNull { pool ->
                 val smoothIdx = pool.indexOfFirst { abs(it.energy - lastEnergy) <= MAX_STEP_ENERGY_DELTA }
