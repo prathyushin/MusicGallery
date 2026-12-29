@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 enum class JioSaavnPlaylistKind {
@@ -111,8 +112,56 @@ object JioSaavnDomBridge {
     private const val API_BASE = "https://www.jiosaavn.com/api.php"
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private val permaUrlCache = ConcurrentHashMap<String, String>()
 
-    fun buildSongUrl(track: JioSaavnTrack): String = track.watchUrl()
+    internal fun rememberPermaUrl(songId: String, permaUrl: String) {
+        val cleanId = songId.trim()
+        val cleanUrl = permaUrl.trim()
+        if (cleanId.isNotBlank() && cleanUrl.startsWith("https://", ignoreCase = true)) {
+            permaUrlCache[cleanId] = cleanUrl
+        }
+    }
+
+    fun buildSongUrl(track: JioSaavnTrack): String {
+        val cached = permaUrlCache[track.songId.trim()]
+        if (!cached.isNullOrBlank()) return cached
+        return track.watchUrl()
+    }
+
+    /**
+     * Resolves the canonical JioSaavn song page URL via song.getDetails when a track
+     * came from the unified queue without a cached perma_url.
+     */
+    suspend fun fetchSongPermaUrl(songId: String): String? = withContext(Dispatchers.IO) {
+        if (NuclearSwitch.isArmed()) return@withContext null
+        val cleanId = songId.trim()
+        if (cleanId.isBlank()) return@withContext null
+        permaUrlCache[cleanId]?.let { return@withContext it }
+        val encoded = URLEncoder.encode(cleanId, "UTF-8")
+        val url = "$API_BASE?__call=song.getDetails&pids=$encoded&_format=json&_marker=0&api_version=4&ctx=web6dot0"
+        val raw = httpGetJson(url) ?: return@withContext null
+        val resolved = parseSongPermaUrlFromDetails(raw, cleanId)
+        if (!resolved.isNullOrBlank()) {
+            rememberPermaUrl(cleanId, resolved)
+        }
+        resolved
+    }
+
+    internal fun parseSongPermaUrlFromDetails(rawJson: String, songId: String): String? {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        val songsArr = root.optJSONArray("songs")
+        if (songsArr != null) {
+            for (i in 0 until songsArr.length()) {
+                val obj = songsArr.optJSONObject(i) ?: continue
+                val pu = obj.optString("perma_url").trim()
+                if (pu.startsWith("https://", ignoreCase = true)) return pu
+            }
+        }
+        val keyed = root.optJSONObject(songId)
+        val keyedUrl = keyed?.optString("perma_url")?.trim().orEmpty()
+        if (keyedUrl.startsWith("https://", ignoreCase = true)) return keyedUrl
+        return null
+    }
 
     fun fromTrack(track: Track): JioSaavnTrack? {
         val uri = track.contentUri.orEmpty().trim()
@@ -132,7 +181,8 @@ object JioSaavnDomBridge {
             artworkUrl = track.artworkUri.orEmpty(),
             durationSec = durSec,
             durationText = formatDuration(durSec),
-            language = ""
+            language = "",
+            permaUrl = permaUrlCache[songId].orEmpty()
         )
     }
 
@@ -405,6 +455,9 @@ object JioSaavnDomBridge {
         val permaUrl = obj.optString("perma_url").trim()
         val playCount = obj.optString("play_count").trim()
 
+        if (permaUrl.startsWith("https://", ignoreCase = true)) {
+            rememberPermaUrl(id, permaUrl)
+        }
         return JioSaavnTrack(
             songId = id,
             title = title,
@@ -474,25 +527,41 @@ object JioSaavnDomBridge {
             var media = document.querySelector('audio') || document.querySelector('video');
             if ($autoPlayIfIdle) {
               if (!media || (media.paused && (media.currentTime || 0) < 0.5)) {
+                if (media && media.paused && media.readyState >= 1) {
+                  try {
+                    media.muted = false;
+                    var p = media.play();
+                    if (p && typeof p.catch === 'function') { p.catch(function(){}); }
+                  } catch(e){}
+                }
                 var playSelectors = [
                   '[data-testid="play-button"]',
                   'a.c-btn--primary',
-                  'button[aria-label*="Play"]',
+                  'button[aria-label*="Play" i]',
+                  'button[title*="Play" i]',
                   '.o-icon-play',
-                  '#player_play_pause'
+                  '#player_play_pause',
+                  '.c-btn--primary'
                 ];
-                for (var i = 0; i < playSelectors.length; i++) {
-                  var btn = document.querySelector(playSelectors[i]);
-                  if (btn && typeof btn.click === 'function') {
-                    if (!window.__mgJioClickAt || (Date.now() - window.__mgJioClickAt) > 1800) {
-                      window.__mgJioClickAt = Date.now();
+                var now = Date.now();
+                if (!window.__mgJioClickAt || (now - window.__mgJioClickAt) > 1500) {
+                  for (var i = 0; i < playSelectors.length; i++) {
+                    var btns = document.querySelectorAll(playSelectors[i]);
+                    var clicked = false;
+                    for (var j = 0; j < btns.length; j++) {
+                      var btn = btns[j];
+                      if (!btn || typeof btn.click !== 'function') continue;
+                      var txt = (btn.innerText || btn.getAttribute('aria-label') || '').toLowerCase();
+                      if (txt.indexOf('download') >= 0 || txt.indexOf('app') >= 0 || txt.indexOf('pro') >= 0) continue;
+                      var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
+                      if (rect && rect.width === 0 && rect.height === 0) continue;
+                      window.__mgJioClickAt = now;
                       btn.click();
+                      clicked = true;
+                      break;
                     }
-                    break;
+                    if (clicked) break;
                   }
-                }
-                if (media && media.paused) {
-                  try { media.muted = false; media.play(); } catch(e){}
                 }
               }
             }

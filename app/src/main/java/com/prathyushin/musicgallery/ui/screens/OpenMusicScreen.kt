@@ -138,6 +138,8 @@ import com.prathyushin.musicgallery.ui.motion.tactilePress
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.material.icons.rounded.Add
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -265,7 +267,7 @@ fun OpenMusicScreen(
     var directTracks by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var registryTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var setupCtaTab by remember { mutableStateOf<Int?>(null) }
-    var hiddenKeys by remember { mutableStateOf(reportStore.getHiddenIds()) }
+    var hiddenKeys by remember { mutableStateOf(runCatching { reportStore.getHiddenIds() }.getOrDefault(emptySet())) }
     val listState = rememberLazyListState()
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -303,18 +305,20 @@ fun OpenMusicScreen(
         }.getOrElse { listOf(OpenMusicQuickFilter.TRENDING, OpenMusicQuickFilter.MALAYALAM, OpenMusicQuickFilter.HINDI) }
     }
     val searchPlaceholder = remember(orderedFilters) {
-        DynamicExploreEngine.buildSearchPlaceholder(orderedFilters)
+        runCatching { DynamicExploreEngine.buildSearchPlaceholder(orderedFilters) }.getOrDefault("Search songs, artists…")
     }
     val orderedChartRegions = remember(regionalProfile.countryCode) {
-        DynamicExploreEngine.orderChartRegions(regionalProfile.countryCode)
+        runCatching { DynamicExploreEngine.orderChartRegions(regionalProfile.countryCode) }.getOrDefault(listOf(PublicChartRegion.INDIA, PublicChartRegion.GLOBAL))
     }
     val enrichedChartEntries = remember(chartEntries, chartVelocityBadges, recommendationEngine, forYourVibeEnabled) {
-        DynamicExploreEngine.enrichAndPredictChart(
-            entries = chartEntries,
-            recommendationEngine = recommendationEngine,
-            velocityBadges = chartVelocityBadges,
-            prioritizePersonalFit = forYourVibeEnabled
-        )
+        runCatching {
+            DynamicExploreEngine.enrichAndPredictChart(
+                entries = chartEntries,
+                recommendationEngine = recommendationEngine,
+                velocityBadges = chartVelocityBadges,
+                prioritizePersonalFit = forYourVibeEnabled
+            )
+        }.getOrDefault(emptyList())
     }
 
     LaunchedEffect(Unit) {
@@ -778,9 +782,15 @@ fun OpenMusicScreen(
         loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
     }
     LaunchedEffect(activeQuery) {
-        featuredAlbums = OpenAlbumAssembler.fetchFeaturedOpenAlbums(activeQuery, limit = 8)
-            .getOrNull()
-            .orEmpty()
+        featuredAlbums = try {
+            OpenAlbumAssembler.fetchFeaturedOpenAlbums(activeQuery, limit = 8)
+                .getOrNull()
+                .orEmpty()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     // Endless scroll trigger: automatically load more tracks as user approaches the bottom
@@ -1119,7 +1129,7 @@ fun OpenMusicScreen(
     var ytPageIndex by remember { mutableStateOf(1) }
     var ytReloadTick by remember { mutableStateOf(0) }
     var showYtApiKeyDialog by remember { mutableStateOf(false) }
-    var ytApiKeyDraft by remember { mutableStateOf(YoutubeOfficialCatalogClient.getApiKey(context)) }
+    var ytApiKeyDraft by remember { mutableStateOf(runCatching { YoutubeOfficialCatalogClient.getApiKey(context) }.getOrDefault("")) }
     var ytSearchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var smartSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
     var searchDropdownDismissed by remember { mutableStateOf(true) }
@@ -1160,25 +1170,32 @@ fun OpenMusicScreen(
         val qSnap = activeQuery
         val fSnap = selectedQuickFilter.label
         scope.launch {
-            val page = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
-                query = qSnap,
-                quickFilterLabel = fSnap,
-                continuationToken = tokenToUse,
-                pageIndex = nextPage
-            )
-            if (qSnap == activeQuery && fSnap == selectedQuickFilter.label) {
-                val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
-                ytCatalogResult.tracks.forEach { merged[it.videoId] = it }
-                page.tracks.forEach { merged.putIfAbsent(it.videoId, it) }
-                val updatedList = merged.values.take(250)
-                ytCatalogResult = ytCatalogResult.copy(tracks = updatedList)
-                ytContinuationToken = page.continuationToken
-                ytPageIndex = nextPage
-                if (page.tracks.isNotEmpty()) {
-                    ytClientController.mergeTracks(page.tracks, prioritizeIncoming = false)
+            try {
+                val page = com.prathyushin.musicgallery.webshield.YtClientDomBridge.fetchCatalogPage(
+                    query = qSnap,
+                    quickFilterLabel = fSnap,
+                    continuationToken = tokenToUse,
+                    pageIndex = nextPage
+                )
+                if (qSnap == activeQuery && fSnap == selectedQuickFilter.label) {
+                    val merged = LinkedHashMap<String, com.prathyushin.musicgallery.webshield.YtClientTrack>()
+                    ytCatalogResult.tracks.filter { it.videoId.isNotBlank() }.forEach { merged[it.videoId] = it }
+                    page.tracks.filter { it.videoId.isNotBlank() }.forEach { merged.putIfAbsent(it.videoId, it) }
+                    val updatedList = merged.values.take(250)
+                    ytCatalogResult = ytCatalogResult.copy(tracks = updatedList)
+                    ytContinuationToken = page.continuationToken
+                    ytPageIndex = nextPage
+                    if (page.tracks.isNotEmpty()) {
+                        ytClientController.mergeTracks(page.tracks, prioritizeIncoming = false)
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Non-fatal
+            } finally {
+                ytLoadingMore = false
             }
-            ytLoadingMore = false
         }
     }
 
@@ -1189,40 +1206,55 @@ fun OpenMusicScreen(
             OpenCatalogProvider.PODCASTS -> SearchSection.PODCAST
             else -> SearchSection.ALL
         }
-        val recents = SmartSearchSuggestionEngine.getRecentSearches(context, section)
-        val playlistTitles = publicPlaylists.map { it.title }
         if (q.isBlank()) {
             smartSearchResult = SmartSearchResult(originalQuery = "")
             ytSearchSuggestions = emptyList()
             searchDropdownDismissed = true
             return@LaunchedEffect
         }
-        // Instant 0ms local + fuzzy typo correction ("due" -> "Dua Lipa", "espreso" -> "Espresso")
-        smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
-            rawQuery = q,
-            section = section,
-            localTracks = localTracks,
-            localPlaylists = playlistTitles,
-            recentSearches = recents
-        )
-        if (q.length < 2) return@LaunchedEffect
-        delay(160L)
-        val onlineMerged = SmartSearchSuggestionEngine.suggestWithOnline(
-            rawQuery = q,
-            section = section,
-            localTracks = localTracks,
-            localPlaylists = playlistTitles,
-            recentSearches = recents
-        )
-        if (searchInput.trim() == q) {
-            smartSearchResult = onlineMerged
-            ytSearchSuggestions = onlineMerged.suggestions.map { it.text }
-        }
-        if (showYtClientCatalog && selectedProvider == OpenCatalogProvider.YT_CLIENT && q != activeQuery) {
-            delay(360L)
-            if (searchInput.trim() == q && q != activeQuery) {
-                activeQuery = q
+        delay(75L)
+        try {
+            val recents = withContext(Dispatchers.IO) {
+                SmartSearchSuggestionEngine.getRecentSearches(context, section)
             }
+            val playlistTitles = publicPlaylists.map { it.title }
+            val localSugg = withContext(Dispatchers.Default) {
+                SmartSearchSuggestionEngine.suggestLocal(
+                    rawQuery = q,
+                    section = section,
+                    localTracks = localTracks,
+                    localPlaylists = playlistTitles,
+                    recentSearches = recents
+                )
+            }
+            if (searchInput.trim() == q) {
+                smartSearchResult = localSugg
+            }
+            if (q.length < 2) return@LaunchedEffect
+            delay(180L)
+            val onlineMerged = withContext(Dispatchers.IO) {
+                SmartSearchSuggestionEngine.suggestWithOnline(
+                    rawQuery = q,
+                    section = section,
+                    localTracks = localTracks,
+                    localPlaylists = playlistTitles,
+                    recentSearches = recents
+                )
+            }
+            if (searchInput.trim() == q) {
+                smartSearchResult = onlineMerged
+                ytSearchSuggestions = onlineMerged.suggestions.map { it.text }
+            }
+            if (showYtClientCatalog && selectedProvider == OpenCatalogProvider.YT_CLIENT && q != activeQuery) {
+                delay(360L)
+                if (searchInput.trim() == q && q != activeQuery) {
+                    activeQuery = q
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal
         }
     }
 
@@ -1257,9 +1289,16 @@ fun OpenMusicScreen(
         val pl = selectedPublicPlaylist ?: return@LaunchedEffect
         selectedPublicPlaylistTracks = emptyList()
         selectedPublicPlaylistLoading = true
-        PublicPlaylistCatalogClient.fetchPlaylistTracks(pl, limit = 35)
-            .onSuccess { tracksList -> selectedPublicPlaylistTracks = tracksList }
-        selectedPublicPlaylistLoading = false
+        try {
+            PublicPlaylistCatalogClient.fetchPlaylistTracks(pl, limit = 35)
+                .onSuccess { tracksList -> selectedPublicPlaylistTracks = tracksList }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal
+        } finally {
+            selectedPublicPlaylistLoading = false
+        }
     }
 
     LaunchedEffect(showYtClientCatalog, selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {

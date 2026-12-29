@@ -129,12 +129,14 @@ class JioSaavnController {
     var onRelatedTracksFetched: ((JioSaavnTrack, List<JioSaavnTrack>) -> Unit)? = null
 
     internal var playbackWebView: WebView? = null
+    internal var webViewAttachVersion by mutableIntStateOf(0)
     internal var currentTrackAccumulatedPlayMs: Long = 0L
     internal var currentTrackUnflushedMs: Long = 0L
     @Volatile internal var stateEpoch: Long = 0L
     @Volatile internal var userPausedAtMs: Long = 0L
     @Volatile internal var playbackEngineWarm: Boolean = false
     @Volatile internal var playbackStartedAtMs: Long = 0L
+    @Volatile internal var stallFallbackAttemptedForId: String? = null
 
     val isActive: Boolean
         get() = playbackState.currentTrack != null
@@ -191,6 +193,7 @@ class JioSaavnController {
             tracks = listOf(track) + tracks
         }
         pendingAutoPlay = true
+        stallFallbackAttemptedForId = null
         playbackStartedAtMs = System.currentTimeMillis()
         playbackState = JioSaavnPlaybackState(
             currentTrack = track,
@@ -200,6 +203,7 @@ class JioSaavnController {
             durationSec = track.durationSec.toDouble()
         )
         onTrackActivated?.invoke(track)
+        runCatching { playbackWebView?.onResume() }
         playbackWebView?.loadUrl(JioSaavnDomBridge.buildSongUrl(track))
     }
 
@@ -228,6 +232,7 @@ class JioSaavnController {
         stateEpoch++
         userPausedAtMs = 0L
         pendingAutoPlay = true
+        runCatching { playbackWebView?.onResume() }
         playbackWebView?.evaluateJavascript(JioSaavnDomBridge.buildPlayJs(), null)
     }
 
@@ -406,6 +411,7 @@ fun JioSaavnHiddenEngines(
     LaunchedEffect(controller.playbackState.currentTrack?.songId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
         if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
+        try {
         val directRelated = JioSaavnDomBridge.fetchNextUpTracks(activeTrack.songId)
             .filter { it.songId != activeTrack.songId }
         val enriched = if (directRelated.size >= 6) {
@@ -437,6 +443,11 @@ fun JioSaavnHiddenEngines(
         if (enriched.isNotEmpty()) {
             controller.mergeTracks(enriched, prioritizeIncoming = false)
             controller.onRelatedTracksFetched?.invoke(activeTrack, enriched)
+        }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal: keep existing queue
         }
     }
 
@@ -511,6 +522,20 @@ fun JioSaavnHiddenEngines(
                     return@evaluateJavascript
                 }
 
+                // 6-second silent-stall watchdog: resume WebView & reload canonical song URL once if stuck
+                val elapsedSinceStart = System.currentTimeMillis() - controller.playbackStartedAtMs
+                if (OfflineResilienceEngine.isOnlineNow(context) &&
+                    controller.pendingAutoPlay &&
+                    !updated.isPlaying &&
+                    updated.currentSec < 0.5 &&
+                    elapsedSinceStart > 6_000L &&
+                    controller.stallFallbackAttemptedForId != activeTrack.songId
+                ) {
+                    controller.stallFallbackAttemptedForId = activeTrack.songId
+                    runCatching { wv.onResume() }
+                    wv.loadUrl(JioSaavnDomBridge.buildSongUrl(activeTrack))
+                }
+
                 // Natural track completion -> Vibe-Locked Master Queue advance
                 if (!updated.isPlaying && !updated.isBuffering &&
                     updated.durationSec > 15.0 &&
@@ -523,8 +548,22 @@ fun JioSaavnHiddenEngines(
         }
     }
 
+    // Resolve canonical JioSaavn perma_url when a track came from UnifiedQueue without one
+    LaunchedEffect(controller.playbackState.currentTrack?.songId, controller.webViewAttachVersion) {
+        val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
+        if (activeTrack.permaUrl.startsWith("https://", ignoreCase = true)) return@LaunchedEffect
+        val resolved = runCatching { JioSaavnDomBridge.fetchSongPermaUrl(activeTrack.songId) }.getOrNull()
+        if (!resolved.isNullOrBlank() &&
+            controller.playbackState.currentTrack?.songId == activeTrack.songId &&
+            !controller.playbackState.isPlaying
+        ) {
+            runCatching { controller.playbackWebView?.onResume() }
+            controller.playbackWebView?.loadUrl(resolved)
+        }
+    }
+
     // Thermal optimization: pause Chromium timers/compositor whenever JioSaavn is inactive or paused
-    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.playbackWebView) {
+    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.webViewAttachVersion) {
         val wv = controller.playbackWebView ?: return@LaunchedEffect
         val shouldRun = isActiveEngine && (controller.playbackState.isPlaying || controller.pendingAutoPlay)
         runCatching {
@@ -570,6 +609,8 @@ fun JioSaavnHiddenEngines(
                             }
                         )
                         controller.playbackWebView = this
+                        controller.webViewAttachVersion += 1
+                        runCatching { onResume() }
                         val pending = controller.playbackState.currentTrack
                         if (pending != null) {
                             loadUrl(JioSaavnDomBridge.buildSongUrl(pending))
@@ -734,7 +775,7 @@ fun JioSaavnPlaylistShelf(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            itemsIndexed(playlists.take(15), key = { _, p -> "${title}_${p.playlistId}" }) { _, playlist ->
+            itemsIndexed(playlists.filter { it.playlistId.isNotBlank() }.distinctBy { it.playlistId }.take(15), key = { idx, p -> "${title}_${idx}_${p.playlistId}" }) { _, playlist ->
                 CalmSurfaceCard(
                     modifier = Modifier
                         .width(148.dp)
@@ -1000,7 +1041,7 @@ fun JioSaavnPlaylistDetailSheet(
                         .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(tracks, key = { "js_pl_tr_${it.songId}" }) { tr ->
+                    items(tracks.filter { it.songId.isNotBlank() }.distinctBy { it.songId }, key = { "js_pl_tr_${it.songId}" }) { tr ->
                         val active = playingSongId == tr.songId
                         Row(
                             modifier = Modifier

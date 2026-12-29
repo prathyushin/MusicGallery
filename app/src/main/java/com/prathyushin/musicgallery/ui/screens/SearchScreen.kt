@@ -87,6 +87,9 @@ import com.prathyushin.musicgallery.ui.components.TrackRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
@@ -185,10 +188,21 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(effectiveQuery, tracks, selectedScope) {
-        lyricHits = if (effectiveQuery.length >= 3 && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.LOCAL)) {
-            LyricsRepository.searchOfflineLyrics(context, effectiveQuery, tracks)
-        } else emptyList()
+    LaunchedEffect(effectiveQuery, tracks.size, selectedScope) {
+        if (effectiveQuery.length < 3 || (selectedScope != SearchScope.ALL && selectedScope != SearchScope.LOCAL)) {
+            lyricHits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(260L)
+        lyricHits = try {
+            withContext(Dispatchers.IO) {
+                LyricsRepository.searchOfflineLyrics(context, effectiveQuery, tracks)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     LaunchedEffect(effectiveQuery, selectedScope) {
@@ -204,7 +218,7 @@ fun SearchScreen(
         }
         loadingOnline = true
         delay(280L)
-        PluginStore(context).syncEnabledPluginsToRegistry()
+        runCatching { withContext(Dispatchers.IO) { PluginStore(context).syncEnabledPluginsToRegistry() } }
         onlineRadioHits = emptyList()
         onlineOpenHits = emptyList()
         registryStreamHits = emptyList()
@@ -305,6 +319,15 @@ fun SearchScreen(
         loadingOnline = false
     }
 
+    val cachedLocalAlbums = remember(tracks) {
+        tracks.asSequence()
+            .map { it.album }
+            .filter { it.isNotBlank() && !it.equals("Unknown Album", true) }
+            .distinct()
+            .take(500)
+            .toList()
+    }
+
     LaunchedEffect(query, selectedScope, tracks.size, playlistNames.size) {
         val q = query.trim()
         val section = when (selectedScope) {
@@ -318,53 +341,79 @@ fun SearchScreen(
             dropdownDismissed = true
             return@LaunchedEffect
         }
-        val recents = SmartSearchSuggestionEngine.getRecentSearches(context, section)
-        val localAlbums = tracks.map { it.album }.filter { it.isNotBlank() && !it.equals("Unknown Album", true) }.distinct()
-        smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
-            rawQuery = q,
-            section = section,
-            localTracks = tracks,
-            localAlbums = localAlbums,
-            localPlaylists = playlistNames,
-            recentSearches = recents
-        )
-        if (q.length < 2) return@LaunchedEffect
-        delay(160L)
-        val merged = SmartSearchSuggestionEngine.suggestWithOnline(
-            rawQuery = q,
-            section = section,
-            localTracks = tracks,
-            localAlbums = localAlbums,
-            localPlaylists = playlistNames,
-            recentSearches = recents
-        )
-        if (query.trim() == q) {
-            smartSearchResult = merged
-            ytSuggestions = merged.suggestions.map { it.text }
+        delay(75L)
+        try {
+            val recents = withContext(Dispatchers.IO) {
+                SmartSearchSuggestionEngine.getRecentSearches(context, section)
+            }
+            val localSuggestion = withContext(Dispatchers.Default) {
+                SmartSearchSuggestionEngine.suggestLocal(
+                    rawQuery = q,
+                    section = section,
+                    localTracks = tracks,
+                    localAlbums = cachedLocalAlbums,
+                    localPlaylists = playlistNames,
+                    recentSearches = recents
+                )
+            }
+            if (query.trim() == q) {
+                smartSearchResult = localSuggestion
+            }
+            if (q.length < 2) return@LaunchedEffect
+            delay(180L)
+            val merged = withContext(Dispatchers.IO) {
+                SmartSearchSuggestionEngine.suggestWithOnline(
+                    rawQuery = q,
+                    section = section,
+                    localTracks = tracks,
+                    localAlbums = cachedLocalAlbums,
+                    localPlaylists = playlistNames,
+                    recentSearches = recents
+                )
+            }
+            if (query.trim() == q) {
+                smartSearchResult = merged
+                ytSuggestions = merged.suggestions.map { it.text }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Keep existing suggestions safely
         }
     }
 
-    val localResults = remember(effectiveQuery, tracks, selectedScope) {
+    var localResults by remember { mutableStateOf<List<Track>>(emptyList()) }
+    LaunchedEffect(effectiveQuery, tracks.size, selectedScope) {
         if (effectiveQuery.isBlank() || (selectedScope != SearchScope.ALL && selectedScope != SearchScope.LOCAL)) {
+            localResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(90L)
+        localResults = try {
+            withContext(Dispatchers.Default) {
+                val exactHits = onSearchTracks?.invoke(effectiveQuery) ?: tracks.filter {
+                    it.title.contains(effectiveQuery, ignoreCase = true) ||
+                        it.artist.contains(effectiveQuery, ignoreCase = true) ||
+                        it.album.contains(effectiveQuery, ignoreCase = true) ||
+                        it.folderName.contains(effectiveQuery, ignoreCase = true)
+                }
+                val fuzzyHits = if (effectiveQuery.length >= 3 && exactHits.size < 40) {
+                    ElasticFuzzySearchEngine.searchTracks(
+                        rawQuery = effectiveQuery,
+                        tracks = tracks,
+                        minScore = 0.56,
+                        limit = 60
+                    )
+                } else {
+                    emptyList()
+                }
+                val combined = if (fuzzyHits.isEmpty()) exactHits else (exactHits + fuzzyHits)
+                combined.distinctBy { it.id }.take(120)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
             emptyList()
-        } else {
-            val exactHits = onSearchTracks?.invoke(effectiveQuery) ?: tracks.filter {
-                it.title.contains(effectiveQuery, ignoreCase = true) ||
-                    it.artist.contains(effectiveQuery, ignoreCase = true) ||
-                    it.album.contains(effectiveQuery, ignoreCase = true) ||
-                    it.folderName.contains(effectiveQuery, ignoreCase = true)
-            }
-            val fuzzyHits = if (effectiveQuery.length >= 3) {
-                ElasticFuzzySearchEngine.searchTracks(
-                    rawQuery = effectiveQuery,
-                    tracks = tracks,
-                    minScore = 0.56,
-                    limit = 80
-                )
-            } else {
-                emptyList()
-            }
-            if (fuzzyHits.isEmpty()) exactHits else (exactHits + fuzzyHits).distinctBy { it.id }
         }
     }
 
@@ -639,7 +688,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                             )
                         }
-                        itemsIndexed(jioSaavnHits.take(15), key = { _, t -> "js_s_${t.songId}" }) { _, jsTrack ->
+                        itemsIndexed(jioSaavnHits.filter { it.songId.isNotBlank() }.distinctBy { it.songId }.take(15), key = { idx, t -> "js_s_${idx}_${t.songId}" }) { _, jsTrack ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -695,7 +744,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                             )
                         }
-                        itemsIndexed(ytStreamHits, key = { _, t -> "yt_s_${t.videoId}" }) { _, ytTrack ->
+                        itemsIndexed(ytStreamHits.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }, key = { idx, t -> "yt_s_${idx}_${t.videoId}" }) { _, ytTrack ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -813,7 +862,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                             )
                         }
-                        itemsIndexed(localResults, key = { _, t -> t.id }) { index, track ->
+                        itemsIndexed(localResults.distinctBy { it.id }, key = { idx, t -> "loc_${idx}_${t.id}" }) { index, track ->
                             TrackRow(
                                 track = track,
                                 isPlayingCurrent = track.id == currentTrackId,

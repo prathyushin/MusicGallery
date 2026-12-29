@@ -2966,7 +2966,7 @@ fun MusicGalleryApp(
                                         )
                                     }
 
-                                    AppDestination.DISCOVER -> Column(modifier = screenModifier.fillMaxSize()) {
+                                    AppDestination.DISCOVER -> Box(modifier = screenModifier.fillMaxSize()) {
                                         OpenMusicScreen(
                                         accentColor = activePalette.accent,
                                         currentTrackId = currentTrack?.id,
@@ -3034,7 +3034,7 @@ fun MusicGalleryApp(
                                             }
                                             Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                     }
 

@@ -460,10 +460,16 @@ fun YtClientHiddenEngines(
     LaunchedEffect(controller.playbackState.currentTrack?.videoId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
         if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
-        val related = YtClientDomBridge.fetchNextUpTracks(activeTrack.videoId)
-        if (related.isNotEmpty()) {
-            controller.mergeTracks(related, prioritizeIncoming = false)
-            controller.onRelatedTracksFetched?.invoke(activeTrack, related)
+        try {
+            val related = YtClientDomBridge.fetchNextUpTracks(activeTrack.videoId)
+            if (related.isNotEmpty()) {
+                controller.mergeTracks(related, prioritizeIncoming = false)
+                controller.onRelatedTracksFetched?.invoke(activeTrack, related)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Non-fatal
         }
     }
 
@@ -814,7 +820,7 @@ fun YtClientTopChartsShelf(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 2.dp)
     ) {
-        itemsIndexed(tracks.take(8), key = { _, t -> "yt_chart_${t.videoId}" }) { idx, track ->
+        itemsIndexed(tracks.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.take(8), key = { idx, t -> "yt_chart_${idx}_${t.videoId}" }) { idx, track ->
             val isThisPlaying = playingVideoId == track.videoId && isPlaying
             CalmSurfaceCard(
                 shape = RoundedCornerShape(22.dp),
