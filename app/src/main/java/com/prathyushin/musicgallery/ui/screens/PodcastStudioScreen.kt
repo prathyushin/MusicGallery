@@ -100,6 +100,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,7 +252,14 @@ fun PodcastStudioScreen(
     var ytPodcastPageIndex by remember { mutableStateOf(1) }
     var ytPodcastSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var smartPodcastSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
-    var podcastDropdownDismissed by remember { mutableStateOf(false) }
+    var podcastDropdownDismissed by remember { mutableStateOf(true) }
+    val podcastFocusManager = LocalFocusManager.current
+    val podcastKeyboard = LocalSoftwareKeyboardController.current
+    val dismissPodcastDropdown: () -> Unit = {
+        podcastDropdownDismissed = true
+        podcastFocusManager.clearFocus()
+        podcastKeyboard?.hide()
+    }
     var activeYtPodcast by remember { mutableStateOf<YtClientTrack?>(null) }
     var followedYtCreators by remember { mutableStateOf(YtPodcastLocalStore.getFollowedCreators(context)) }
     var savedYtEpisodes by remember { mutableStateOf(YtPodcastLocalStore.getSavedEpisodes(context)) }
@@ -435,9 +447,9 @@ fun PodcastStudioScreen(
         if (q.isEmpty()) {
             smartPodcastSearchResult = SmartSearchResult(originalQuery = "")
             ytPodcastSuggestions = emptyList()
+            podcastDropdownDismissed = true
             return@LaunchedEffect
         }
-        podcastDropdownDismissed = false
         val recents = SmartSearchSuggestionEngine.getRecentSearches(context, SearchSection.PODCAST)
         val knownPodcasts = (directoryShows.map { it.title } + feeds.map { it.show.title }).distinct()
         smartPodcastSearchResult = SmartSearchSuggestionEngine.suggestLocal(
@@ -708,9 +720,19 @@ fun PodcastStudioScreen(
                     ) {
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            onValueChange = {
+                                searchQuery = it
+                                podcastDropdownDismissed = it.trim().isEmpty()
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                if (searchQuery.trim().isNotEmpty()) {
+                                    SmartSearchSuggestionEngine.recordRecentSearch(context, SearchSection.PODCAST, searchQuery.trim())
+                                }
+                                dismissPodcastDropdown()
+                            }),
                             shape = RoundedCornerShape(24.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = glassCardColor(),
@@ -750,13 +772,16 @@ fun PodcastStudioScreen(
                         SmartSearchDropdown(
                             result = smartPodcastSearchResult,
                             accentColor = accent,
+                            maxSuggestions = 4,
+                            onDismiss = dismissPodcastDropdown,
                             onSelectSuggestion = { chosen ->
                                 SmartSearchSuggestionEngine.recordRecentSearch(context, SearchSection.PODCAST, chosen)
                                 searchQuery = chosen
-                                podcastDropdownDismissed = true
+                                dismissPodcastDropdown()
                             },
                             onFillQuery = { chosen ->
                                 searchQuery = chosen
+                                podcastDropdownDismissed = false
                             }
                         )
                     }

@@ -51,7 +51,9 @@ fun SmartSearchDropdown(
     accentColor: Color,
     onSelectSuggestion: (String) -> Unit,
     onFillQuery: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxSuggestions: Int = 4,
+    onDismiss: (() -> Unit)? = null
 ) {
     val items = result.suggestions
     if (items.isEmpty() && result.didYouMean.isNullOrBlank()) return
@@ -62,11 +64,36 @@ fun SmartSearchDropdown(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(cardBg)
-            .border(0.8.dp, borderCol, RoundedCornerShape(18.dp))
-            .padding(vertical = 4.dp)
+            .border(0.8.dp, borderCol, RoundedCornerShape(16.dp))
+            .padding(vertical = 2.dp)
     ) {
+        if (onDismiss != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Suggestions",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = LiquidColors.TextSecondary.copy(alpha = 0.75f)
+                )
+                Text(
+                    text = "Hide",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            HorizontalDivider(color = borderCol.copy(alpha = 0.45f), thickness = 0.5.dp)
+        }
         val didYouMean = result.didYouMean
         if (!didYouMean.isNullOrBlank()) {
             Row(
@@ -106,7 +133,7 @@ fun SmartSearchDropdown(
 
         val filtered = items.filterNot {
             it.isCorrection && it.text.equals(didYouMean, ignoreCase = true)
-        }
+        }.take(maxSuggestions.coerceAtLeast(1))
         filtered.forEachIndexed { idx, suggestion ->
             SmartSearchSuggestionRow(
                 query = result.originalQuery,
@@ -180,7 +207,7 @@ private fun SmartSearchSuggestionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -209,7 +236,7 @@ private fun SmartSearchSuggestionRow(
         }
         IconButton(
             onClick = onFill,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(28.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.NorthWest,

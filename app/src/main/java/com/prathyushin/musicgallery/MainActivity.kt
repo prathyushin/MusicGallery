@@ -1234,7 +1234,7 @@ fun MusicGalleryApp(
                     localPool = tracks,
                     openPool = emptyList(),
                     ytPool = relatedTracks,
-                    jioSaavnPool = emptyList(),
+                    jioSaavnPool = jioSaavnController.tracks.map { it.toTrack() },
                     favoriteIds = favorites,
                     topArtistNames = topArtists,
                     outputCategory = activeAudioOutput.category,
@@ -1271,7 +1271,7 @@ fun MusicGalleryApp(
 
             val currentMaster = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
             val alreadyInMaster = currentMaster.entries.any { it.track.id == asTrack.id }
-            if (!alreadyInMaster) {
+            if (!alreadyInMaster || currentMaster.entries.size <= 1) {
                 val ytPool = ytClientController.tracks.map { it.toTrack() }
                 val jsPool = jioSaavnController.tracks.map { it.toTrack() }
                 val openPool = streamTracksById.values.filter {
@@ -1322,6 +1322,37 @@ fun MusicGalleryApp(
                 }
             }
             ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
+        }
+        jioSaavnController.onRelatedTracksFetched = { seedJs, relatedList ->
+            val seedTrack = seedJs.toTrack()
+            val relatedTracks = relatedList.map { it.toTrack() }
+            streamTracksById = streamTracksById + relatedTracks.associateBy { it.id }
+            val expectedGen = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.currentGeneration
+            val topArtists = weeklyStats.topArtists.map { it.artist }
+            val openPool = streamTracksById.values.filter {
+                HybridEndlessQueueEngine.isOnlineTrack(it) &&
+                    !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it) &&
+                    !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(it)
+            }
+            val combinedJsPool = (relatedTracks + jioSaavnController.tracks.map { it.toTrack() })
+                .distinctBy { it.id }
+            val vibeLocked = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                seed = seedTrack,
+                localPool = tracks,
+                openPool = openPool,
+                ytPool = ytClientController.tracks.map { it.toTrack() },
+                jioSaavnPool = combinedJsPool,
+                favoriteIds = favorites,
+                topArtistNames = topArtists,
+                outputCategory = activeAudioOutput.category,
+                limit = 24
+            ).drop(1)
+            if (vibeLocked.isNotEmpty()) {
+                com.prathyushin.musicgallery.playback.UnifiedQueueRepository.replaceAutoTailPreservingManual(
+                    upcomingTracks = vibeLocked,
+                    expectedGeneration = expectedGen
+                )
+            }
         }
         jioSaavnController.onToggleFavoriteTrack = { favTrack ->
             streamTracksById = streamTracksById + (favTrack.id to favTrack)
@@ -3064,12 +3095,22 @@ fun MusicGalleryApp(
                                             activeAudioEngine = 1
                                             ytClientController.playTrack(ytTrack)
                                         },
+                                        onSeedYtPool = { pool ->
+                                            if (pool.isNotEmpty()) {
+                                                ytClientController.mergeTracks(pool, prioritizeIncoming = false)
+                                            }
+                                        },
                                         showJioSaavnCatalog = jioSaavnExplorerEnabled,
                                         onPlayJioSaavnTrack = { jsTrack ->
                                             controller.pause()
                                             ytClientController.pause()
                                             activeAudioEngine = 3
                                             jioSaavnController.playTrack(jsTrack)
+                                        },
+                                        onSeedJioSaavnPool = { pool ->
+                                            if (pool.isNotEmpty()) {
+                                                jioSaavnController.mergeTracks(pool, prioritizeIncoming = false)
+                                            }
                                         },
                                         modifier = screenModifier
                                     )

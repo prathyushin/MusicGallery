@@ -73,6 +73,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -1079,7 +1081,14 @@ fun OpenMusicScreen(
     var ytApiKeyDraft by remember { mutableStateOf(YoutubeOfficialCatalogClient.getApiKey(context)) }
     var ytSearchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var smartSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
-    var searchDropdownDismissed by remember { mutableStateOf(false) }
+    var searchDropdownDismissed by remember { mutableStateOf(true) }
+    val exploreFocusManager = LocalFocusManager.current
+    val exploreKeyboard = LocalSoftwareKeyboardController.current
+    val dismissExploreDropdown: () -> Unit = {
+        searchDropdownDismissed = true
+        exploreFocusManager.clearFocus()
+        exploreKeyboard?.hide()
+    }
     val searchHistoryPrefs = remember(context) {
         context.getSharedPreferences("streaming_world_search_history", android.content.Context.MODE_PRIVATE)
     }
@@ -1144,9 +1153,9 @@ fun OpenMusicScreen(
         if (q.isBlank()) {
             smartSearchResult = SmartSearchResult(originalQuery = "")
             ytSearchSuggestions = emptyList()
+            searchDropdownDismissed = true
             return@LaunchedEffect
         }
-        searchDropdownDismissed = false
         // Instant 0ms local + fuzzy typo correction ("due" -> "Dua Lipa", "espreso" -> "Espresso")
         smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
             rawQuery = q,
@@ -1383,7 +1392,10 @@ fun OpenMusicScreen(
         item(key = "explorer_search_bar") {
             OutlinedTextField(
                 value = searchInput,
-                onValueChange = { searchInput = it },
+                onValueChange = {
+                    searchInput = it
+                    searchDropdownDismissed = it.trim().isEmpty()
+                },
                 singleLine = true,
                 placeholder = {
                     Text(
@@ -1424,14 +1436,20 @@ fun OpenMusicScreen(
                                 color = accentColor,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier
-                                    .clickable { activeQuery = searchInput.trim() }
+                                    .clickable {
+                                        activeQuery = searchInput.trim()
+                                        dismissExploreDropdown()
+                                    }
                                     .padding(end = 12.dp, top = 6.dp, bottom = 6.dp)
                             )
                         }
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { activeQuery = searchInput.trim() }),
+                keyboardActions = KeyboardActions(onSearch = {
+                    activeQuery = searchInput.trim()
+                    dismissExploreDropdown()
+                }),
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = Color.White.copy(alpha = 0.06f),
@@ -1453,15 +1471,18 @@ fun OpenMusicScreen(
                 SmartSearchDropdown(
                     result = smartSearchResult,
                     accentColor = accentColor,
+                    maxSuggestions = 4,
+                    onDismiss = dismissExploreDropdown,
                     onSelectSuggestion = { chosen ->
                         val section = if (selectedProvider == OpenCatalogProvider.PODCASTS) SearchSection.PODCAST else SearchSection.ALL
                         SmartSearchSuggestionEngine.recordRecentSearch(context, section, chosen)
                         searchInput = chosen
                         activeQuery = chosen
-                        searchDropdownDismissed = true
+                        dismissExploreDropdown()
                     },
                     onFillQuery = { chosen ->
                         searchInput = chosen
+                        searchDropdownDismissed = false
                     }
                 )
             }

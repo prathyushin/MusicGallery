@@ -125,6 +125,7 @@ class JioSaavnController {
     var onRequestNextFromConductor: ((Boolean) -> Boolean)? = null
     var onRequestPreviousFromConductor: (() -> Boolean)? = null
     var onOfflineBufferStalled: ((JioSaavnTrack, Long) -> Unit)? = null
+    var onRelatedTracksFetched: ((JioSaavnTrack, List<JioSaavnTrack>) -> Unit)? = null
 
     internal var playbackWebView: WebView? = null
     internal var currentTrackAccumulatedPlayMs: Long = 0L
@@ -393,13 +394,41 @@ fun JioSaavnHiddenEngines(
         controller.loading = false
     }
 
-    // Auto-populate JioSaavn Up Next radio queue whenever a new song starts
+    // Auto-populate JioSaavn Up Next radio queue & Vibe-Locked Master Queue whenever a new song starts
     LaunchedEffect(controller.playbackState.currentTrack?.songId) {
         val activeTrack = controller.playbackState.currentTrack ?: return@LaunchedEffect
         if (!OfflineResilienceEngine.isOnlineNow(context)) return@LaunchedEffect
-        val related = JioSaavnDomBridge.fetchNextUpTracks(activeTrack.songId)
-        if (related.isNotEmpty()) {
-            controller.mergeTracks(related, prioritizeIncoming = false)
+        val directRelated = JioSaavnDomBridge.fetchNextUpTracks(activeTrack.songId)
+            .filter { it.songId != activeTrack.songId }
+        val enriched = if (directRelated.size >= 6) {
+            directRelated
+        } else {
+            val primaryArtist = activeTrack.artist
+                .split(",", "&", "feat.", "ft.", "·", "|")
+                .firstOrNull { it.trim().length >= 2 }
+                ?.trim()
+                .orEmpty()
+            val albumHint = activeTrack.album
+                .takeIf { it.isNotBlank() && !it.equals("JioSaavn", ignoreCase = true) && !it.equals("Single", ignoreCase = true) }
+                .orEmpty()
+            val fallbackQuery = when {
+                primaryArtist.isNotBlank() && albumHint.isNotBlank() && !albumHint.equals(activeTrack.title, ignoreCase = true) ->
+                    "$primaryArtist $albumHint"
+                primaryArtist.isNotBlank() -> primaryArtist
+                albumHint.isNotBlank() -> albumHint
+                else -> activeTrack.title
+            }
+            val artistFallback = if (fallbackQuery.isNotBlank()) {
+                JioSaavnDomBridge.fetchSearchTracks(query = fallbackQuery, quickFilterLabel = "")
+                    .filter { it.songId != activeTrack.songId }
+            } else {
+                emptyList()
+            }
+            (directRelated + artistFallback).distinctBy { it.songId }.take(24)
+        }
+        if (enriched.isNotEmpty()) {
+            controller.mergeTracks(enriched, prioritizeIncoming = false)
+            controller.onRelatedTracksFetched?.invoke(activeTrack, enriched)
         }
     }
 

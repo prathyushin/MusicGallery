@@ -44,7 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,8 +142,10 @@ fun SearchScreen(
     onSearchTracks: ((String) -> List<Track>)? = null,
     showYtClientCatalog: Boolean = false,
     onPlayYtClientTrack: ((YtClientTrack) -> Unit)? = null,
+    onSeedYtPool: ((List<YtClientTrack>) -> Unit)? = null,
     showJioSaavnCatalog: Boolean = false,
     onPlayJioSaavnTrack: ((JioSaavnTrack) -> Unit)? = null,
+    onSeedJioSaavnPool: ((List<JioSaavnTrack>) -> Unit)? = null,
     playlistNames: List<String> = emptyList(),
     modifier: Modifier = Modifier
 ) {
@@ -156,7 +163,14 @@ fun SearchScreen(
     var ytLoadingMore by remember { mutableStateOf(false) }
     var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var smartSearchResult by remember { mutableStateOf(SmartSearchResult(originalQuery = "")) }
-    var dropdownDismissed by remember { mutableStateOf(false) }
+    var dropdownDismissed by remember { mutableStateOf(true) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissSearchDropdown: () -> Unit = {
+        dropdownDismissed = true
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
     val searchScope = rememberCoroutineScope()
     var loadingOnline by remember { mutableStateOf(false) }
     var cleanOriginalTarget by remember { mutableStateOf<Track?>(null) }
@@ -301,9 +315,9 @@ fun SearchScreen(
         if (q.isEmpty()) {
             smartSearchResult = SmartSearchResult(originalQuery = "")
             ytSuggestions = emptyList()
+            dropdownDismissed = true
             return@LaunchedEffect
         }
-        dropdownDismissed = false
         val recents = SmartSearchSuggestionEngine.getRecentSearches(context, section)
         val localAlbums = tracks.map { it.album }.filter { it.isNotBlank() && !it.equals("Unknown Album", true) }.distinct()
         smartSearchResult = SmartSearchSuggestionEngine.suggestLocal(
@@ -388,19 +402,41 @@ fun SearchScreen(
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
-            onValueChange = onQueryChange,
+            onValueChange = { updated ->
+                onQueryChange(updated)
+                dropdownDismissed = updated.trim().isEmpty()
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(22.dp),
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                if (query.trim().isNotEmpty()) {
+                    val section = when (selectedScope) {
+                        SearchScope.ALBUMS -> SearchSection.ALBUM
+                        SearchScope.PLAYLISTS -> SearchSection.PLAYLIST
+                        else -> SearchSection.ALL
+                    }
+                    SmartSearchSuggestionEngine.recordRecentSearch(context, section, query.trim())
+                }
+                dismissSearchDropdown()
+            }),
+            leadingIcon = {
+                IconButton(onClick = { dismissSearchDropdown() }) {
+                    Icon(Icons.Rounded.Search, "Search")
+                }
+            },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
+                    IconButton(onClick = {
+                        onQueryChange("")
+                        dropdownDismissed = true
+                    }) {
                         Icon(Icons.Rounded.Close, "Clear search")
                     }
                 }
             },
-            placeholder = { Text("Local, Audius, Jamendo, Servers, SoundCloud, Plugins…") }
+            placeholder = { Text("Local, JioSaavn, Streaming, Podcasts, Plugins…") }
         )
         Spacer(Modifier.height(10.dp))
 
@@ -412,7 +448,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) LiquidColors.Accent.copy(alpha = 0.24f) else LiquidColors.GlassDarkFill)
-                        .clickable { selectedScope = scope }
+                        .clickable { selectedScope = scope; dismissSearchDropdown() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -433,7 +469,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) SearchTurquoise.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .clickable { selectedLang = lang }
+                        .clickable { selectedLang = lang; dismissSearchDropdown() }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
@@ -451,6 +487,8 @@ fun SearchScreen(
             SmartSearchDropdown(
                 result = smartSearchResult,
                 accentColor = LiquidColors.Accent,
+                maxSuggestions = 4,
+                onDismiss = dismissSearchDropdown,
                 onSelectSuggestion = { chosen ->
                     val section = when (selectedScope) {
                         SearchScope.ALBUMS -> SearchSection.ALBUM
@@ -459,10 +497,11 @@ fun SearchScreen(
                     }
                     SmartSearchSuggestionEngine.recordRecentSearch(context, section, chosen)
                     onQueryChange(chosen)
-                    dropdownDismissed = true
+                    dismissSearchDropdown()
                 },
                 onFillQuery = { chosen ->
                     onQueryChange(chosen)
+                    dropdownDismissed = false
                 }
             )
         }
@@ -530,6 +569,11 @@ fun SearchScreen(
             }
             else -> {
                 val searchListState = rememberLazyListState()
+                LaunchedEffect(searchListState.isScrollInProgress) {
+                    if (searchListState.isScrollInProgress && !dropdownDismissed) {
+                        dismissSearchDropdown()
+                    }
+                }
                 LazyColumn(
                     state = searchListState,
                     modifier = Modifier.elasticOverscroll(searchListState),
@@ -600,7 +644,11 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onPlayJioSaavnTrack(jsTrack) },
+                                    .clickable {
+                                        dismissSearchDropdown()
+                                        onSeedJioSaavnPool?.invoke(jioSaavnHits)
+                                        onPlayJioSaavnTrack(jsTrack)
+                                    },
                                 shape = RoundedCornerShape(18.dp)
                             ) {
                                 Row(
@@ -652,7 +700,11 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onPlayYtClientTrack(ytTrack) },
+                                    .clickable {
+                                        dismissSearchDropdown()
+                                        onSeedYtPool?.invoke(ytStreamHits)
+                                        onPlayYtClientTrack(ytTrack)
+                                    },
                                 shape = RoundedCornerShape(18.dp)
                             ) {
                                 Row(
