@@ -10,6 +10,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalDensity
+import com.prathyushin.musicgallery.model.TrackSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1337,7 +1344,8 @@ fun NowPlayingScreen(
                         audioOutputProfile.copy(autoResumeOnConnect = enabled)
                     )
                 },
-                onOpenCarMode = { carMode = true }
+                onOpenCarMode = { carMode = true },
+                currentTrack = track
             )
         }
         if (carMode) {
@@ -1666,23 +1674,108 @@ fun NowPlayingScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
+                var draggingIndex by remember { mutableIntStateOf(-1) }
+                var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(420.dp),
+                    modifier = Modifier.fillMaxWidth().height(440.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     itemsIndexed(queueTracks, key = { idx, item -> "${item.id}-$idx" }) { index, item ->
                         val isCurrent = index == safeIndex
+                        val isDragging = draggingIndex == index
+                        val sourceLabel = remember(item.id, item.contentUri, item.source) {
+                            when (val srcType = item.resolvedSource()) {
+                                is TrackSource.LocalFile -> "Local"
+                                is TrackSource.SelfHosted -> "Server"
+                                is TrackSource.PluginStream -> srcType.pluginId.uppercase()
+                                is TrackSource.OpenCatalog -> {
+                                    val pid = srcType.providerId.lowercase()
+                                    when {
+                                        pid.contains("saavn") -> "JioSaavn"
+                                        pid.contains("yt") || pid.contains("youtube") -> "YT"
+                                        else -> "Open"
+                                    }
+                                }
+                                is TrackSource.PodcastEpisodeSource -> "Podcast"
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .zIndex(if (isDragging) 2f else 0f)
+                                .graphicsLayer {
+                                    if (isDragging) {
+                                        translationY = dragOffsetY.coerceIn(-rowHeightPx, rowHeightPx)
+                                        scaleX = 1.02f
+                                        scaleY = 1.02f
+                                    }
+                                }
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (isCurrent) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                                .background(
+                                    when {
+                                        isDragging -> palette.accent.copy(alpha = 0.16f)
+                                        isCurrent -> Color.White.copy(alpha = 0.08f)
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .border(
+                                    width = if (isDragging) 1.dp else 0.dp,
+                                    color = if (isDragging) palette.accent.copy(alpha = 0.55f) else Color.Transparent,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
                                 .clickable { onPageSelected(index) }
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (queueTracks.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .pointerInput(index, queueTracks.size) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = {
+                                                    draggingIndex = index
+                                                    dragOffsetY = 0f
+                                                },
+                                                onDragEnd = {
+                                                    draggingIndex = -1
+                                                    dragOffsetY = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingIndex = -1
+                                                    dragOffsetY = 0f
+                                                },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    val cur = draggingIndex
+                                                    if (cur < 0) return@detectVerticalDragGestures
+                                                    dragOffsetY += dragAmount
+                                                    if (dragOffsetY > rowHeightPx * 0.65f && cur < queueTracks.lastIndex) {
+                                                        onMoveQueueItem(cur, cur + 1)
+                                                        draggingIndex = cur + 1
+                                                        dragOffsetY = 0f
+                                                    } else if (dragOffsetY < -rowHeightPx * 0.65f && cur > 0) {
+                                                        onMoveQueueItem(cur, cur - 1)
+                                                        draggingIndex = cur - 1
+                                                        dragOffsetY = 0f
+                                                    }
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DragHandle,
+                                        contentDescription = "Drag to reorder",
+                                        tint = if (isDragging) palette.accent else LiquidColors.TextSecondary.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             TrackArtwork(track = item, size = 46.dp, cornerRadius = 12.dp)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                 Text(
                                     text = item.title,
                                     color = if (isCurrent) palette.accent else LiquidColors.TextPrimary,
@@ -1690,27 +1783,45 @@ fun NowPlayingScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = item.artist,
-                                    color = LiquidColors.TextSecondary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.artist,
+                                        color = LiquidColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = sourceLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            color = LiquidColors.TextSecondary
+                                        )
+                                    }
+                                }
                             }
                             if (index > 0) {
-                                IconButton(onClick = { onMoveQueueItem(index, index - 1) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Rounded.ArrowUpward, "Move up", tint = LiquidColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                IconButton(onClick = { onMoveQueueItem(index, index - 1) }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Rounded.ArrowUpward, "Move up", tint = LiquidColors.TextSecondary, modifier = Modifier.size(17.dp))
                                 }
                             }
                             if (index < queueTracks.lastIndex) {
-                                IconButton(onClick = { onMoveQueueItem(index, index + 1) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Rounded.ArrowDownward, "Move down", tint = LiquidColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                IconButton(onClick = { onMoveQueueItem(index, index + 1) }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Rounded.ArrowDownward, "Move down", tint = LiquidColors.TextSecondary, modifier = Modifier.size(17.dp))
                                 }
                             }
                             if (queueTracks.size > 1) {
-                                IconButton(onClick = { onRemoveQueueItem(index) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Rounded.Close, "Remove", tint = LiquidColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                IconButton(onClick = { onRemoveQueueItem(index) }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Rounded.Close, "Remove", tint = LiquidColors.TextSecondary, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -1783,40 +1894,59 @@ fun NowPlayingScreen(
 
     if (activeSheet == PlayerSheet.LYRICS) {
         val listState = rememberLazyListState()
+        var lyricsFullScreen by remember { mutableStateOf(false) }
         val adjustedPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
         val activeLineIndex = remember(lyrics, adjustedPos) {
             lyrics.indexOfLast { it.timestampMs <= adjustedPos }
         }
-        LaunchedEffect(activeLineIndex) {
+        LaunchedEffect(activeLineIndex, lyricsFullScreen) {
             if (activeLineIndex >= 0) {
-                listState.animateScrollToItem(activeLineIndex)
+                val targetIndex = (activeLineIndex - if (lyricsFullScreen) 2 else 1).coerceAtLeast(0)
+                listState.animateScrollToItem(targetIndex)
             }
         }
 
         ModalBottomSheet(
             onDismissRequest = { activeSheet = PlayerSheet.NONE },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF141419)
+            containerColor = Color(0xFF121218)
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (lyricsFullScreen) Modifier.fillMaxHeight(0.90f) else Modifier)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.accent.copy(alpha = if (lyricsFullScreen) 0.14f else 0.05f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .padding(horizontal = 24.dp, vertical = 10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Lyrics",
+                            text = if (lyricsFullScreen) track.title else "Lyrics",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = LiquidColors.TextPrimary
+                            color = LiquidColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (lyricsLoading) "Finding lyrics…" else lyricsSource,
+                            text = if (lyricsLoading) "Finding lyrics…" else if (lyricsFullScreen) "${track.artist} · $lyricsSource" else lyricsSource,
                             style = MaterialTheme.typography.labelSmall,
-                            color = LiquidColors.TextSecondary
+                            color = LiquidColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -1826,7 +1956,7 @@ fun NowPlayingScreen(
                                         context, track, lyricOffsetMs - 500L
                                     )
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Text("-0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
                         }
@@ -1852,9 +1982,20 @@ fun NowPlayingScreen(
                                         context, track, lyricOffsetMs + 500L
                                     )
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Text("+0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(
+                            onClick = { lyricsFullScreen = !lyricsFullScreen },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (lyricsFullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = if (lyricsFullScreen) "Compact lyrics" else "Full-screen synced lyrics",
+                                tint = palette.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         IconButton(
                             onClick = {
@@ -1874,7 +2015,12 @@ fun NowPlayingScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 if (lyrics.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (lyricsFullScreen) Modifier.weight(1f) else Modifier.height(260.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = if (lyricsLoading) {
                                 "Loading lyrics…"
@@ -1889,25 +2035,54 @@ fun NowPlayingScreen(
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().height(420.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(bottom = 32.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (lyricsFullScreen) Modifier.weight(1f) else Modifier.height(420.dp)),
+                        verticalArrangement = Arrangement.spacedBy(if (lyricsFullScreen) 22.dp else 16.dp),
+                        contentPadding = PaddingValues(
+                            top = if (lyricsFullScreen) 28.dp else 8.dp,
+                            bottom = if (lyricsFullScreen) 120.dp else 32.dp
+                        )
                     ) {
                         itemsIndexed(lyrics) { idx, line ->
                             val isActive = idx == activeLineIndex
+                            val isPast = activeLineIndex >= 0 && idx < activeLineIndex
+                            val lineAlpha by animateFloatAsState(
+                                targetValue = when {
+                                    isActive -> 1f
+                                    isPast -> 0.42f
+                                    else -> 0.68f
+                                },
+                                animationSpec = tween(220),
+                                label = "lyricAlpha"
+                            )
+                            val lineScale by animateFloatAsState(
+                                targetValue = if (isActive) 1.03f else 0.98f,
+                                animationSpec = spring(stiffness = 400f),
+                                label = "lyricScale"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSeekTo((line.timestampMs - lyricOffsetMs).coerceAtLeast(0L)) },
+                                    .graphicsLayer {
+                                        alpha = lineAlpha
+                                        scaleX = lineScale
+                                        scaleY = lineScale
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isActive && lyricsFullScreen) palette.accent.copy(alpha = 0.10f) else Color.Transparent)
+                                    .clickable { onSeekTo((line.timestampMs - lyricOffsetMs).coerceAtLeast(0L)) }
+                                    .padding(horizontal = if (lyricsFullScreen) 10.dp else 2.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = line.text,
-                                    color = if (isActive) palette.accent else LiquidColors.TextSecondary.copy(alpha = 0.72f),
-                                    style = if (isActive) {
-                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                    } else {
-                                        MaterialTheme.typography.titleMedium
+                                    color = if (isActive) palette.accent else LiquidColors.TextPrimary,
+                                    style = when {
+                                        isActive && lyricsFullScreen -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+                                        isActive -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                        lyricsFullScreen -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                                        else -> MaterialTheme.typography.titleMedium
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
