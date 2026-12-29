@@ -277,7 +277,7 @@ fun LibraryScreen(
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                        items(activeTasks, key = { "active_${it.taskId}" }) { task ->
+                        items(activeTasks.distinctBy { it.taskId }, key = { "active_${it.taskId}" }) { task ->
                             DownloadQueueItemCard(
                                 task = task,
                                 accentColor = accentColor,
@@ -300,7 +300,7 @@ fun LibraryScreen(
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-                        items(completedTasks, key = { "done_${it.taskId}" }) { task ->
+                        items(completedTasks.distinctBy { it.taskId }, key = { "done_${it.taskId}" }) { task ->
                             val track = task.effectiveTrack()
                             CalmSurfaceCard(
                                 modifier = Modifier
@@ -369,7 +369,7 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        items(mediaStoreDownloaded, key = { "ms_${it.id}" }) { track ->
+                        items(mediaStoreDownloaded.distinctBy { it.id }, key = { "ms_${it.id}" }) { track ->
                             TrackRow(
                                 track = track,
                                 isPlayingCurrent = track.id == currentTrackId,
@@ -510,7 +510,7 @@ fun LibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             contentPadding = PaddingValues(bottom = 165.dp)
                         ) {
-                            items(visibleEntries, key = { it.track.id }) { entry ->
+                            items(visibleEntries.distinctBy { it.track.id }, key = { it.track.id }) { entry ->
                                 val track = entry.track
                                 val dlStatus = downloadStatuses[track.id] ?: TrackDownloadStatus.IDLE
                                 val badgeColor = when (entry.origin) {

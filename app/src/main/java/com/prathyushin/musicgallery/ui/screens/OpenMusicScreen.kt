@@ -1276,7 +1276,7 @@ fun OpenMusicScreen(
         if (showYtClientCatalog && searchInput.trim().length >= 2 && ytSearchSuggestions.isNotEmpty()) {
             item(key = "yt_search_suggestions_row") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ytSearchSuggestions, key = { "sugg_$it" }) { suggestion ->
+                    items(ytSearchSuggestions.distinct(), key = { "sugg_$it" }) { suggestion ->
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
@@ -1329,7 +1329,7 @@ fun OpenMusicScreen(
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(primaryChips, key = { "uchip_$it" }) { chip ->
+                items(primaryChips.distinct(), key = { "uchip_$it" }) { chip ->
                     val isMoreChip = chip == "More"
                     val selected = if (isMoreChip) showMoreSources else (unifiedChip == chip && activeQuery.isBlank())
                     val chipBg by animateColorAsState(
@@ -1419,7 +1419,7 @@ fun OpenMusicScreen(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(extraProviders, key = { "extra_${it.name}" }) { prov ->
+                    items(extraProviders.distinctBy { it.name }, key = { "extra_${it.name}" }) { prov ->
                         val selected = prov == selectedProvider
                         Box(
                             modifier = Modifier
@@ -1559,9 +1559,9 @@ fun OpenMusicScreen(
                 }
             } else {
                 localTracks
-            }).take(3)
-            val mixedYt = ytCatalogResult.tracks.drop(if (topYtHero != null) 1 else 0).take(8)
-            val mixedOpen = directTracks.drop(if (topOpenHero != null) 1 else 0).take(8)
+            }).distinctBy { it.id }.take(3)
+            val mixedYt = ytCatalogResult.tracks.distinctBy { it.videoId }.drop(if (topYtHero != null) 1 else 0).take(8)
+            val mixedOpen = directTracks.distinctBy { "${it.provider}_${it.id}" }.drop(if (topOpenHero != null) 1 else 0).take(8)
             val hasMixedRows = matchingLocal.isNotEmpty() || mixedYt.isNotEmpty() || mixedOpen.isNotEmpty()
 
             if (hasMixedRows) {
@@ -1662,7 +1662,7 @@ fun OpenMusicScreen(
                         onPlayTrack = { ytTrack -> ytClientController.playTrack(ytTrack) }
                     )
                 }
-                items(displayYtTracks, key = { "yt_row_${it.videoId}" }) { ytTrack ->
+                items(displayYtTracks.distinctBy { it.videoId }, key = { "yt_row_${it.videoId}" }) { ytTrack ->
                     val activeVid = ytClientController.playbackState.currentTrack?.videoId
                     val trackModel = remember(ytTrack.videoId) { ytTrack.toTrack() }
                     YtClientTrackRowCard(
@@ -1733,7 +1733,7 @@ fun OpenMusicScreen(
                     }
                 }
             } else if (ytCatalogResult.chartFallbackItems.isNotEmpty()) {
-                items(ytCatalogResult.chartFallbackItems, key = { "yt_chart_${it.rank}_${it.title}" }) { entry ->
+                items(ytCatalogResult.chartFallbackItems.distinctBy { "${it.rank}_${it.title}" }, key = { "yt_chart_${it.rank}_${it.title}" }) { entry ->
                     CalmSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2020,7 +2020,7 @@ fun OpenMusicScreen(
                 if (availableSources.size > 2) {
                     item(key = "open_source_filter_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(availableSources, key = { "src_filter_$it" }) { srcLabel ->
+                            items(availableSources.distinct(), key = { "src_filter_$it" }) { srcLabel ->
                                 val selected = selectedSourceBadgeFilter == srcLabel
                                 Box(
                                     modifier = Modifier
@@ -2077,7 +2077,7 @@ fun OpenMusicScreen(
                 }
                 item(key = "open_full_albums_rail") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(featuredAlbums, key = { "open_album_${it.albumId}" }) { album ->
+                        items(featuredAlbums.distinctBy { it.albumId }, key = { "open_album_${it.albumId}" }) { album ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .width(164.dp)
@@ -2148,7 +2148,7 @@ fun OpenMusicScreen(
                 }
             }
             val clusteredDirect = OriginalTrackVerifier.clusterByOriginal(visibleDirectTracks)
-            items(clusteredDirect, key = { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }) { cluster ->
+            items(clusteredDirect.distinctBy { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }, key = { "${it.primaryTrack.provider}_${it.primaryTrack.id}" }) { cluster ->
                 val catTrack = cluster.primaryTrack
                 val trackObj = remember(catTrack) { catTrack.toTrack() }
                 val isPlayingThis = currentTrackId == trackObj.id
@@ -2740,7 +2740,7 @@ private fun PublicChartsShelf(
             }
         } else if (enrichedEntries.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(enrichedEntries, key = { "${selectedRegion.name}_${it.entry.rank}_${it.entry.title}" }) { item ->
+                items(enrichedEntries.distinctBy { "${it.entry.rank}_${it.entry.title}" }, key = { "${selectedRegion.name}_${it.entry.rank}_${it.entry.title}" }) { item ->
                     val entry = item.entry
                     val isResolving = resolvingRank == entry.rank
                     CalmSurfaceCard(

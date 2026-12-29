@@ -376,7 +376,7 @@ fun SearchScreen(
         if (showYtClientCatalog && ytSuggestions.isNotEmpty() && query.trim().length >= 2) {
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ytSuggestions, key = { "search_sugg_$it" }) { suggestion ->
+                items(ytSuggestions.distinct(), key = { "search_sugg_$it" }) { suggestion ->
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
@@ -641,7 +641,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                             )
                         }
-                        items(onlineRadioHits, key = { "radio_${it.stationUuid}" }) { station ->
+                        items(onlineRadioHits.distinctBy { it.stationUuid }, key = { "radio_${it.stationUuid}" }) { station ->
                             val radioTrack = remember(station) { RadioBrowserClient.toTrack(station) }
                             CalmSurfaceCard(
                                 modifier = Modifier
@@ -690,7 +690,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                             )
                         }
-                        items(registryStreamHits, key = { "reg_${it.resolvedStableKey()}" }) { rTrack ->
+                        items(registryStreamHits.distinctBy { it.resolvedStableKey() }, key = { "reg_${it.resolvedStableKey()}" }) { rTrack ->
                             CalmSurfaceCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -753,7 +753,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                             )
                         }
-                        items(onlineOpenHits, key = { "open_${it.provider}_${it.id}" }) { catTrack ->
+                        items(onlineOpenHits.distinctBy { "${it.provider}_${it.id}" }, key = { "open_${it.provider}_${it.id}" }) { catTrack ->
                             val trackObj = remember(catTrack) { catTrack.toTrack() }
                             CalmSurfaceCard(
                                 modifier = Modifier
