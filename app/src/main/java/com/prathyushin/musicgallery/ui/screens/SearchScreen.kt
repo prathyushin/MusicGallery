@@ -83,6 +83,8 @@ import com.prathyushin.musicgallery.ui.motion.elasticOverscroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
+import com.prathyushin.musicgallery.webshield.JioSaavnTrack
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import com.prathyushin.musicgallery.webshield.YtClientTrack
 
@@ -134,6 +136,8 @@ fun SearchScreen(
     onSearchTracks: ((String) -> List<Track>)? = null,
     showYtClientCatalog: Boolean = false,
     onPlayYtClientTrack: ((YtClientTrack) -> Unit)? = null,
+    showJioSaavnCatalog: Boolean = false,
+    onPlayJioSaavnTrack: ((JioSaavnTrack) -> Unit)? = null,
     playlistNames: List<String> = emptyList(),
     modifier: Modifier = Modifier
 ) {
@@ -145,6 +149,7 @@ fun SearchScreen(
     var onlineOpenHits by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var registryStreamHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var ytStreamHits by remember { mutableStateOf<List<YtClientTrack>>(emptyList()) }
+    var jioSaavnHits by remember { mutableStateOf<List<JioSaavnTrack>>(emptyList()) }
     var ytContinuationToken by remember { mutableStateOf<String?>(null) }
     var ytPageIndex by remember { mutableStateOf(1) }
     var ytLoadingMore by remember { mutableStateOf(false) }
@@ -264,7 +269,19 @@ fun SearchScreen(
                     }
                 }
             }
-            listOf(radioJob, openJob, registryJob, ytJob).awaitAll()
+            val jioJob = async {
+                if (showJioSaavnCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
+                    val fetched = withTimeoutOrNull(6_500L) {
+                        JioSaavnDomBridge.fetchSearchTracks(query = effectiveQuery, quickFilterLabel = "")
+                    }
+                    if (fetched != null) {
+                        jioSaavnHits = fetched
+                    }
+                } else {
+                    jioSaavnHits = emptyList()
+                }
+            }
+            listOf(radioJob, openJob, registryJob, ytJob, jioJob).awaitAll()
         }
         loadingOnline = false
     }
@@ -501,6 +518,58 @@ fun SearchScreen(
                                             text = "${hit.track.title} · ${hit.track.artist} · ${formatDuration(hit.timestampMs)}",
                                             color = LiquidColors.TextSecondary,
                                             style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (jioSaavnHits.isNotEmpty() && onPlayJioSaavnTrack != null) {
+                        item(key = "jiosaavn_search_section_header") {
+                            Text(
+                                text = "JIOSAAVN SANDBOX (${jioSaavnHits.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF2BC5B4),
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(jioSaavnHits.take(15), key = { _, t -> "js_s_${t.songId}" }) { _, jsTrack ->
+                            CalmSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { onPlayJioSaavnTrack(jsTrack) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = jsTrack.artworkUrl,
+                                        contentDescription = jsTrack.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = jsTrack.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = LiquidColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${jsTrack.artist} · JioSaavn",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LiquidColors.TextSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )

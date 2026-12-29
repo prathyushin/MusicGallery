@@ -1869,7 +1869,7 @@ fun NowPlayingScreen(
         ) {
             val isDirectWebAudio = remember(track?.contentUri) {
                 val uri = track?.contentUri?.toString().orEmpty()
-                uri.startsWith("ytclient://") || uri.startsWith("ytsandbox://")
+                uri.startsWith("ytclient://") || uri.startsWith("ytsandbox://") || uri.startsWith("jiosaavn://")
             }
             EqualizerSheetContent(
                 state = audioEffects,

@@ -125,6 +125,9 @@ import com.prathyushin.musicgallery.data.LegalCatalogCredStore
 import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
+import com.prathyushin.musicgallery.webshield.JioSaavnPlaylist
+import com.prathyushin.musicgallery.webshield.JioSaavnTrack
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.motion.MotionCraft
@@ -141,6 +144,7 @@ private val ElectricCobalt = Color(0xFF3781FC)
 private enum class OpenCatalogProvider(val label: String) {
     SONGS("All Songs"),
     YT_CLIENT("YT Client"),
+    JIO_SAAVN("JioSaavn"),
     SELF_HOSTED("My Server"),
     SOUNDCLOUD("SoundCloud"),
     PLUGINS("Plugins"),
@@ -203,6 +207,8 @@ fun OpenMusicScreen(
     recommendationEngine: RecommendationEngine? = null,
     externalYtClientController: YtClientController? = null,
     showYtClientCatalog: Boolean = true,
+    externalJioSaavnController: JioSaavnController? = null,
+    showJioSaavnCatalog: Boolean = true,
     onOpenYtSandboxTrack: ((Track) -> Unit)? = null,
     onOpenYtSandboxSearch: ((String) -> Unit)? = null,
     onLikeYtSandboxTrack: ((Track) -> Unit)? = null,
@@ -212,7 +218,7 @@ fun OpenMusicScreen(
     val reportStore = remember(context) { LicensingReportStore(context) }
     val freshnessEngine = remember(context) { OnlineFeedFreshnessEngine(context) }
     val scope = rememberCoroutineScope()
-    val visibleProviders = remember(context, showYtClientCatalog) {
+    val visibleProviders = remember(context, showYtClientCatalog, showJioSaavnCatalog) {
         val hasServer = runCatching { NetworkAudioStore(context).loadServerConfig().isConfigured }.getOrDefault(false)
         val hasSoundCloud = runCatching { LegalCatalogCredStore(context).getSoundCloudToken().isNotBlank() }.getOrDefault(false)
         val hasJamendo = runCatching { LegalCatalogCredStore(context).getJamendoClientId().isNotBlank() }.getOrDefault(false)
@@ -222,6 +228,7 @@ fun OpenMusicScreen(
         OpenCatalogProvider.entries.filter { p ->
             when (p) {
                 OpenCatalogProvider.YT_CLIENT -> showYtClientCatalog
+                OpenCatalogProvider.JIO_SAAVN -> showJioSaavnCatalog
                 OpenCatalogProvider.SELF_HOSTED -> hasServer
                 OpenCatalogProvider.SOUNDCLOUD -> hasSoundCloud
                 OpenCatalogProvider.JAMENDO -> hasJamendo
@@ -236,6 +243,11 @@ fun OpenMusicScreen(
     val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
     var featuredAlbums by remember { mutableStateOf<List<OpenAlbumRelease>>(emptyList()) }
     var selectedAlbumDialog by remember { mutableStateOf<OpenAlbumRelease?>(null) }
+    val localJioController = if (externalJioSaavnController == null) rememberJioSaavnController() else null
+    val jioSaavnController = externalJioSaavnController ?: localJioController!!
+    var selectedJioPlaylist by remember { mutableStateOf<JioSaavnPlaylist?>(null) }
+    var selectedJioPlaylistTracks by remember { mutableStateOf<List<JioSaavnTrack>>(emptyList()) }
+    var selectedJioPlaylistLoading by remember { mutableStateOf(false) }
     var publicPlaylists by remember { mutableStateOf<List<PublicPlaylistSummary>>(emptyList()) }
     var publicPlaylistsLoading by remember { mutableStateOf(false) }
     var selectedPublicPlaylist by remember { mutableStateOf<PublicPlaylistSummary?>(null) }
@@ -371,6 +383,7 @@ fun OpenMusicScreen(
             OpenCatalogProvider.FUNKWHALE -> FunkwhaleCatalogClient.searchTracks(songQuery, pageSize, pageIndex)
             OpenCatalogProvider.PODCASTS -> PodcastIndexClient.searchPodcasts(context, songQuery)
             OpenCatalogProvider.YT_CLIENT,
+            OpenCatalogProvider.JIO_SAAVN,
             OpenCatalogProvider.SELF_HOSTED,
             OpenCatalogProvider.SOUNDCLOUD,
             OpenCatalogProvider.PLUGINS,
@@ -384,7 +397,7 @@ fun OpenMusicScreen(
         provider: OpenCatalogProvider = selectedProvider,
         quickFilter: OpenMusicQuickFilter = selectedQuickFilter
     ) {
-        if (provider == OpenCatalogProvider.YT_CLIENT) {
+        if (provider == OpenCatalogProvider.YT_CLIENT || provider == OpenCatalogProvider.JIO_SAAVN) {
             loading = false
             return
         }
@@ -802,7 +815,30 @@ fun OpenMusicScreen(
         )
     }
 
-    selectedAlbumDialog?.let { album ->
+    selectedJioPlaylist?.let { jioPl ->
+        JioSaavnPlaylistDetailSheet(
+            playlist = jioPl,
+            tracks = selectedJioPlaylistTracks,
+            loading = selectedJioPlaylistLoading,
+            playingSongId = jioSaavnController.playbackState.currentTrack?.songId,
+            isPlaying = jioSaavnController.playbackState.isPlaying,
+            accentColor = accentColor,
+            onDismiss = { selectedJioPlaylist = null },
+            onPlayTrack = { tr ->
+                jioSaavnController.mergeTracks(selectedJioPlaylistTracks, prioritizeIncoming = true)
+                jioSaavnController.playTrack(tr)
+            },
+            onPlayAll = { list ->
+                if (list.isNotEmpty()) {
+                    jioSaavnController.mergeTracks(list, prioritizeIncoming = true)
+                    jioSaavnController.playTrack(list.first())
+                }
+                selectedJioPlaylist = null
+            }
+        )
+    }
+
+        selectedAlbumDialog?.let { album ->
         AlertDialog(
             onDismissRequest = { selectedAlbumDialog = null },
             title = {
@@ -1175,6 +1211,15 @@ fun OpenMusicScreen(
                 selectedProvider == OpenCatalogProvider.SONGS
             )
         ytClientController.catalogActive = wantsYtFeed
+        val wantsJioFeed = showJioSaavnCatalog && (
+            selectedProvider == OpenCatalogProvider.JIO_SAAVN ||
+                selectedProvider == OpenCatalogProvider.SONGS
+            )
+        jioSaavnController.catalogActive = wantsJioFeed
+        if (wantsJioFeed) {
+            jioSaavnController.catalogSearchQuery = activeQuery
+            jioSaavnController.catalogQuickFilter = selectedQuickFilter.label
+        }
         if (wantsYtFeed) {
             ytCatalogLoading = true
             ytLoadingMore = false
@@ -1430,12 +1475,13 @@ fun OpenMusicScreen(
                     .take(2)
                     .ifEmpty { listOf(OpenMusicQuickFilter.MALAYALAM, OpenMusicQuickFilter.HINDI) }
             }
-            val primaryChips = remember(showYtClientCatalog, topRegionalFilters) {
+            val primaryChips = remember(showYtClientCatalog, showJioSaavnCatalog, topRegionalFilters) {
                 buildList {
                     add("All")
                     add("Trending")
                     topRegionalFilters.forEach { add(it.label) }
                     if (showYtClientCatalog) add("YT")
+                    if (showJioSaavnCatalog) add("JioSaavn")
                     add("Open")
                     add("More")
                 }
@@ -1489,6 +1535,10 @@ fun OpenMusicScreen(
                                         unifiedChip = "YT"
                                         selectedProvider = OpenCatalogProvider.YT_CLIENT
                                     }
+                                    "JioSaavn" -> {
+                                        unifiedChip = "JioSaavn"
+                                        selectedProvider = OpenCatalogProvider.JIO_SAAVN
+                                    }
                                     "Open" -> {
                                         unifiedChip = "Open"
                                         selectedProvider = OpenCatalogProvider.SONGS
@@ -1527,7 +1577,7 @@ fun OpenMusicScreen(
             item(key = "extra_sources_row") {
                 val extraProviders = remember(visibleProviders) {
                     visibleProviders.filterNot {
-                        it == OpenCatalogProvider.SONGS || it == OpenCatalogProvider.YT_CLIENT
+                        it == OpenCatalogProvider.SONGS || it == OpenCatalogProvider.YT_CLIENT || it == OpenCatalogProvider.JIO_SAAVN
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1698,8 +1748,9 @@ fun OpenMusicScreen(
                     )
                 }
 
-                // Interleave Local, YT, and Open cleanly so everything lives in one system
-                val maxLen = maxOf(matchingLocal.size, mixedYt.size, mixedOpen.size)
+                val mixedJio = if (showJioSaavnCatalog) jioSaavnController.tracks.take(12) else emptyList()
+                // Interleave Local, YT, JioSaavn, and Open cleanly so everything lives in one system
+                val maxLen = maxOf(matchingLocal.size, mixedYt.size, mixedJio.size, mixedOpen.size)
                 for (i in 0 until maxLen) {
                     val localItem = matchingLocal.getOrNull(i)
                     if (localItem != null) {
@@ -1730,6 +1781,21 @@ fun OpenMusicScreen(
                             )
                         }
                     }
+                    val jioItem = mixedJio.getOrNull(i)
+                    if (jioItem != null) {
+                        item(key = "unified_jio_${jioItem.songId}") {
+                            val activeJioId = jioSaavnController.playbackState.currentTrack?.songId
+                            UnifiedMixedTrackRow(
+                                title = jioItem.title,
+                                artist = jioItem.artist,
+                                artworkModel = jioItem.artworkUrl,
+                                sourceBadge = "JioSaavn",
+                                isActive = activeJioId == jioItem.songId,
+                                accentColor = accentColor,
+                                onClick = { jioSaavnController.playTrack(jioItem) }
+                            )
+                        }
+                    }
                     val openItem = mixedOpen.getOrNull(i)
                     if (openItem != null) {
                         item(key = "unified_open_${openItem.provider}_${openItem.id}") {
@@ -1749,7 +1815,113 @@ fun OpenMusicScreen(
             }
         }
 
-        if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
+        if (selectedProvider == OpenCatalogProvider.JIO_SAAVN) {
+            item(key = "jiosaavn_status_header") {
+                JioSaavnStatusHeader(
+                    blockedCount = jioSaavnController.blockedCount,
+                    accentColor = accentColor,
+                    onShieldClick = { jioSaavnController.showShieldInfo = true },
+                    onRefreshClick = { jioSaavnController.catalogRefreshNonce += 1 }
+                )
+            }
+
+            val jioFeed = jioSaavnController.exploreFeed
+            val displayJioTracks = jioSaavnController.tracks.ifEmpty { jioFeed.topHits }
+
+            if (jioFeed.topCharts.isNotEmpty()) {
+                item(key = "jiosaavn_top_charts_shelf") {
+                    JioSaavnPlaylistShelf(
+                        title = "JioSaavn Top Charts",
+                        subtitle = "Live chart playlists · Tap to explore & play",
+                        playlists = jioFeed.topCharts,
+                        accentColor = accentColor,
+                        onSelectPlaylist = { pl ->
+                            selectedJioPlaylist = pl
+                            selectedJioPlaylistTracks = emptyList()
+                            selectedJioPlaylistLoading = true
+                            scope.launch {
+                                val loaded = JioSaavnDomBridge.fetchPlaylistTracks(pl.playlistId)
+                                selectedJioPlaylistTracks = loaded
+                                if (loaded.isNotEmpty()) {
+                                    jioSaavnController.mergeTracks(loaded, prioritizeIncoming = false)
+                                }
+                                selectedJioPlaylistLoading = false
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (jioFeed.editorialPlaylists.isNotEmpty()) {
+                item(key = "jiosaavn_editorial_playlists_shelf") {
+                    JioSaavnPlaylistShelf(
+                        title = "Curated & Custom Playlists",
+                        subtitle = "Editorial & community playlists from JioSaavn",
+                        playlists = jioFeed.editorialPlaylists,
+                        accentColor = accentColor,
+                        onSelectPlaylist = { pl ->
+                            selectedJioPlaylist = pl
+                            selectedJioPlaylistTracks = emptyList()
+                            selectedJioPlaylistLoading = true
+                            scope.launch {
+                                val loaded = JioSaavnDomBridge.fetchPlaylistTracks(pl.playlistId)
+                                selectedJioPlaylistTracks = loaded
+                                if (loaded.isNotEmpty()) {
+                                    jioSaavnController.mergeTracks(loaded, prioritizeIncoming = false)
+                                }
+                                selectedJioPlaylistLoading = false
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (jioSaavnController.loading && displayJioTracks.isEmpty()) {
+                item(key = "jiosaavn_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color(0xFF2BC5B4))
+                            Spacer(Modifier.height(12.dp))
+                            val label = activeQuery.ifBlank { selectedQuickFilter.label }
+                            Text("Loading $label on JioSaavn…", color = LiquidColors.TextSecondary)
+                        }
+                    }
+                }
+            } else if (displayJioTracks.isNotEmpty()) {
+                item(key = "jiosaavn_top_hits_header") {
+                    Text(
+                        text = if (activeQuery.isBlank()) "Top Hits" else "JioSaavn Results",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LiquidColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+                items(displayJioTracks.distinctBy { it.songId }, key = { "js_row_${it.songId}" }) { jsTrack ->
+                    val activeSid = jioSaavnController.playbackState.currentTrack?.songId
+                    val trackModel = remember(jsTrack.songId) { jsTrack.toTrack() }
+                    JioSaavnTrackRowCard(
+                        track = jsTrack,
+                        isSelected = activeSid == jsTrack.songId || currentTrackId == trackModel.id,
+                        isPlaying = activeSid == jsTrack.songId && jioSaavnController.playbackState.isPlaying,
+                        isLiked = trackModel.id in favoriteIds || jsTrack.songId in jioSaavnController.likedSongIds,
+                        accentColor = accentColor,
+                        onPlayClick = { jioSaavnController.playTrack(jsTrack) },
+                        onLikeClick = {
+                            jioSaavnController.toggleLike(jsTrack.songId)
+                            onToggleFavorite?.invoke(trackModel)
+                        },
+                        onInfoClick = { jioSaavnController.infoTrack = jsTrack }
+                    )
+                }
+            }
+        }
+
+                if (selectedProvider == OpenCatalogProvider.YT_CLIENT) {
             item(key = "yt_client_status_header") {
                 YtClientStatusHeader(
                     blockedCount = ytClientController.blockedCount,

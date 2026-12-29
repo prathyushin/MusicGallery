@@ -63,11 +63,32 @@ object CosmeticAndScriptletShield {
         ".ytp-paid-content-overlay"
     )
 
+
+    val JIOSAAVN_COSMETIC_SELECTORS: List<String> = listOf(
+        ".c-banner--pro",
+        ".c-promo",
+        ".c-upsell",
+        ".o-banner",
+        "[class*=\"pro-upsell\"]",
+        "[class*=\"go-pro\"]",
+        "[class*=\"app-download\"]",
+        "[class*=\"ad-slot\"]",
+        "[id*=\"jiosaavn-ad\"]",
+        "[data-testid=\"pro-banner\"]",
+        "[data-testid=\"ad-banner\"]",
+        ".c-modal--login",
+        ".c-modal--upsell",
+        ".c-ad"
+    )
+
     private val siteSpecificSelectors = HashMap<String, List<String>>().apply {
         put("youtube.com", YOUTUBE_COSMETIC_SELECTORS)
         put("www.youtube.com", YOUTUBE_COSMETIC_SELECTORS)
         put("m.youtube.com", YOUTUBE_COSMETIC_SELECTORS)
         put("music.youtube.com", YOUTUBE_COSMETIC_SELECTORS)
+        put("jiosaavn.com", JIOSAAVN_COSMETIC_SELECTORS)
+        put("www.jiosaavn.com", JIOSAAVN_COSMETIC_SELECTORS)
+        put("m.jiosaavn.com", JIOSAAVN_COSMETIC_SELECTORS)
     }
 
     fun registerSiteSelectors(host: String, selectors: List<String>) {

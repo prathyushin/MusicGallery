@@ -613,6 +613,22 @@ private fun SettingsHomeList(
                                 ExplorerFeatureFlags.setYoutubeExplorerEnabled(settingsContext, !ytFlagEnabled)
                             }
                         )
+                        TelegramSettingsDivider()
+                        val jioSaavnFlagEnabled by ExplorerFeatureFlags.jioSaavnEnabled.collectAsState()
+                        TelegramSettingsRow(
+                            icon = Icons.Rounded.Explore,
+                            badgeColor = Color(0xFF2BC5B4),
+                            title = "JioSaavn Brave-Shielded Sandbox",
+                            subtitle = if (jioSaavnFlagEnabled) {
+                                "On · Top Charts, Top Hits & Playlists pipelined into Explore"
+                            } else {
+                                "Off · JioSaavn sandbox paused"
+                            },
+                            checked = jioSaavnFlagEnabled,
+                            onClick = {
+                                ExplorerFeatureFlags.setJioSaavnExplorerEnabled(settingsContext, !jioSaavnFlagEnabled)
+                            }
+                        )
                         if (ytFlagEnabled) {
                             TelegramSettingsDivider()
                             var syncSandboxStats by remember {

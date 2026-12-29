@@ -46,9 +46,15 @@ object YtClientExternalControlBus {
     @Volatile
     var listener: Listener? = null
 
+    @Volatile
+    var jioSaavnListener: Listener? = null
+
     fun handleWidgetAction(action: String?): Boolean {
-        val target = listener ?: return false
-        if (!target.isYtPlaybackActive()) return false
+        val target = when {
+            jioSaavnListener?.isYtPlaybackActive() == true -> jioSaavnListener
+            listener?.isYtPlaybackActive() == true -> listener
+            else -> null
+        } ?: return false
         return when (action) {
             WidgetUpdater.ACTION_TOGGLE_PLAY -> {
                 target.onTogglePlayPause()

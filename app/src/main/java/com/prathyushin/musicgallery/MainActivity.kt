@@ -204,6 +204,9 @@ import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.playback.DualAudioCacheManager
 import com.prathyushin.musicgallery.ui.screens.NetworkAudioSettingsPage
 import com.prathyushin.musicgallery.ui.screens.OpenMusicScreen
+import com.prathyushin.musicgallery.ui.screens.JioSaavnHiddenEngines
+import com.prathyushin.musicgallery.ui.screens.rememberJioSaavnController
+import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
 import com.prathyushin.musicgallery.ui.screens.YtClientHiddenEngines
 import com.prathyushin.musicgallery.ui.screens.rememberYtClientController
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
@@ -570,6 +573,8 @@ fun MusicGalleryApp(
     val youtubeFlagEnabled by ExplorerFeatureFlags.youtubeEnabled.collectAsState()
     val nuclearArmed = NuclearSwitch.isArmed(context)
     val youtubeExplorerEnabled = !nuclearArmed && youtubePlugin != null && youtubeFlagEnabled
+    val jioSaavnFlagEnabled by ExplorerFeatureFlags.jioSaavnEnabled.collectAsState()
+    val jioSaavnExplorerEnabled = !nuclearArmed && jioSaavnFlagEnabled
     var explorerSegment by remember { mutableStateOf(0) } // Unified Streaming World
     var youtubeSubMode by remember { mutableStateOf(0) }
     var showStreamingSelfHealSheet by remember { mutableStateOf(false) }
@@ -864,6 +869,7 @@ fun MusicGalleryApp(
     // Global Brave-Shielded YT Client controller lifted to app root so playback survives tab switches
     // and flows into Mini-Player, Now Playing, Notification, Lock Screen, Widgets, Stats & Algorithm
     val ytClientController = rememberYtClientController()
+    val jioSaavnController = rememberJioSaavnController()
     var audioOutputProfileVersion by remember { mutableStateOf(0) }
     val rawAudioOutput by remember(context) {
         SmartAudioOutputEngine.observeActiveOutput(context)
@@ -881,11 +887,12 @@ fun MusicGalleryApp(
     }
 
     // Feature 3: Becoming-Noisy disconnect guard across BOTH YT Client and Media3
-    DisposableEffect(context, ytClientController, controller) {
+    DisposableEffect(context, ytClientController, jioSaavnController, controller) {
         val noisyReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
                 if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                     ytClientController.pause()
+                    jioSaavnController.pause()
                     controller.pause()
                 }
             }
@@ -903,9 +910,10 @@ fun MusicGalleryApp(
     }
 
 
-    // Single authoritative audio engine selector: 0 = Media3, 1 = Native YT Client, 2 = Web Sandbox
+    // Single authoritative audio engine selector: 0 = Media3, 1 = Native YT Client, 2 = Web Sandbox, 3 = Native JioSaavn Client
     var activeAudioEngine by remember { mutableStateOf(0) }
     val activeEngineIsYt = activeAudioEngine == 1
+    val activeEngineIsJioSaavn = activeAudioEngine == 3
     var lastYtCompletedKey by remember { mutableStateOf<String?>(null) }
 
     fun pauseWebSandboxNow() {
@@ -925,8 +933,18 @@ fun MusicGalleryApp(
         if (media3Playing && activeAudioEngine != 0) {
             activeAudioEngine = 0
             ytClientController.pause()
+            jioSaavnController.pause()
             pauseWebSandboxNow()
         }
+    }
+    LaunchedEffect(jioSaavnExplorerEnabled) {
+        if (!jioSaavnExplorerEnabled) {
+            jioSaavnController.pause()
+            if (activeAudioEngine == 3) activeAudioEngine = 0
+        }
+    }
+    LaunchedEffect(jioSaavnController, favorites) {
+        jioSaavnController.isFavoriteTrackProvider = { id -> id in favorites }
     }
 
     LaunchedEffect(youtubeExplorerEnabled) {
@@ -953,12 +971,23 @@ fun MusicGalleryApp(
             val ytTarget = YtClientDomBridge.fromTrack(target)
             if (ytTarget != null) {
                 controller.pause()
+                jioSaavnController.pause()
                 pauseWebSandboxNow()
                 activeAudioEngine = 1
                 ytClientController.playTrack(ytTarget)
             }
+        } else if (com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(target)) {
+            val jsTarget = JioSaavnDomBridge.fromTrack(target)
+            if (jsTarget != null) {
+                controller.pause()
+                ytClientController.pause()
+                pauseWebSandboxNow()
+                activeAudioEngine = 3
+                jioSaavnController.playTrack(jsTarget)
+            }
         } else {
             ytClientController.pause()
+            jioSaavnController.pause()
             pauseWebSandboxNow()
             activeAudioEngine = 0
             if (HybridEndlessQueueEngine.isOnlineTrack(target)) {
@@ -1002,6 +1031,7 @@ fun MusicGalleryApp(
             streamTracksById = streamTracksById + (asTrack.id to asTrack)
             activeAudioEngine = 1
             controller.pause()
+            jioSaavnController.pause()
             pauseWebSandboxNow()
             runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
 
@@ -1019,6 +1049,7 @@ fun MusicGalleryApp(
                     localPool = tracks,
                     openPool = openPool,
                     ytPool = ytPool,
+                    jioSaavnPool = jioSaavnController.tracks.map { it.toTrack() },
                     favoriteIds = favorites,
                     outputCategory = activeAudioOutput.category,
                     limit = 24
@@ -1067,28 +1098,109 @@ fun MusicGalleryApp(
         }
     }
 
-    val playing = if (activeEngineIsYt) ytClientController.playbackState.isPlaying else media3Playing
-    LaunchedEffect(activeEngineIsYt, ytClientController.playbackState.isPlaying, sandboxIsPlaying, media3Playing) {
+    LaunchedEffect(jioSaavnController) {
+        jioSaavnController.onRequestNextFromConductor = { _ -> advanceMasterQueue(+1) }
+        jioSaavnController.onRequestPreviousFromConductor = { advanceMasterQueue(-1) }
+        jioSaavnController.onTrackActivated = { jsTrack ->
+            val asTrack = jsTrack.toTrack()
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            activeAudioEngine = 3
+            controller.pause()
+            ytClientController.pause()
+            pauseWebSandboxNow()
+            runCatching { OnlineFeedFreshnessEngine(activity.applicationContext).recordPlayedTrack(asTrack) }
+
+            val currentMaster = com.prathyushin.musicgallery.playback.UnifiedQueueRepository.state.value
+            val alreadyInMaster = currentMaster.entries.any { it.track.id == asTrack.id }
+            if (!alreadyInMaster) {
+                val ytPool = ytClientController.tracks.map { it.toTrack() }
+                val jsPool = jioSaavnController.tracks.map { it.toTrack() }
+                val openPool = streamTracksById.values.filter {
+                    HybridEndlessQueueEngine.isOnlineTrack(it) &&
+                        !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isYtTrack(it) &&
+                        !com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.isJioSaavnTrack(it)
+                }
+                val initialMixed = com.prathyushin.musicgallery.playback.VibeLockedMasterConductor.buildVibeLockedMixedQueue(
+                    seed = asTrack,
+                    localPool = tracks,
+                    openPool = openPool,
+                    ytPool = ytPool,
+                    jioSaavnPool = jsPool,
+                    favoriteIds = favorites,
+                    outputCategory = activeAudioOutput.category,
+                    limit = 24
+                )
+                com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
+                    tracks = initialMixed,
+                    activeIndex = 0,
+                    route = com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER,
+                    seedOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.SEED,
+                    upcomingOrigin = com.prathyushin.musicgallery.playback.QueueOrigin.AUTO_RECOMMENDED
+                )
+            }
+        }
+        jioSaavnController.onListeningTimeDelta = { jsTrack, deltaMs ->
+            val asTrack = jsTrack.toTrack(liveDurationSec = jioSaavnController.playbackState.durationSec)
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            libraryViewModel.recordListeningTime(asTrack, deltaMs)
+        }
+        jioSaavnController.onTrackCompletedOrSwitched = { jsTrack, playedMs, durMs, isCompleted, isEarlySkip ->
+            val asTrack = jsTrack.toTrack(liveDurationSec = durMs / 1000.0)
+            streamTracksById = streamTracksById + (asTrack.id to asTrack)
+            libraryViewModel.recordYtClientAlgorithmSignal(
+                track = asTrack,
+                playedMs = playedMs,
+                durationMs = durMs,
+                isCompleted = isCompleted,
+                isEarlySkip = isEarlySkip,
+                prevTrackKey = lastYtCompletedKey
+            )
+            when {
+                isEarlySkip -> HybridEndlessQueueEngine.recordEarlySkip(asTrack)
+                isCompleted -> {
+                    HybridEndlessQueueEngine.recordCompletedTrack(asTrack)
+                    lastYtCompletedKey = asTrack.resolvedStableKey()
+                }
+            }
+            ScrobbleQueueEngine.enqueueIfQualified(asTrack, playedMs)
+        }
+        jioSaavnController.onToggleFavoriteTrack = { favTrack ->
+            streamTracksById = streamTracksById + (favTrack.id to favTrack)
+            libraryViewModel.toggleFavorite(favTrack.id)
+        }
+    }
+
+    val playing = when {
+        activeEngineIsYt -> ytClientController.playbackState.isPlaying
+        activeEngineIsJioSaavn -> jioSaavnController.playbackState.isPlaying
+        else -> media3Playing
+    }
+    LaunchedEffect(activeEngineIsYt, activeEngineIsJioSaavn, ytClientController.playbackState.isPlaying, jioSaavnController.playbackState.isPlaying, sandboxIsPlaying, media3Playing) {
         com.prathyushin.musicgallery.data.ActivePlaybackSignal.updateForBackend(
             "yt_client",
             activeEngineIsYt && ytClientController.playbackState.isPlaying
         )
         com.prathyushin.musicgallery.data.ActivePlaybackSignal.updateForBackend(
+            "jiosaavn_client",
+            activeEngineIsJioSaavn && jioSaavnController.playbackState.isPlaying
+        )
+        com.prathyushin.musicgallery.data.ActivePlaybackSignal.updateForBackend(
             "yt_sandbox",
-            !media3Playing && !activeEngineIsYt && sandboxIsPlaying
+            !media3Playing && !activeEngineIsYt && !activeEngineIsJioSaavn && sandboxIsPlaying
         )
     }
-    val positionMs = if (activeEngineIsYt) {
-        (ytClientController.playbackState.currentSec * 1000.0).toLong()
-    } else {
-        media3PositionMs
+    val positionMs = when {
+        activeEngineIsYt -> (ytClientController.playbackState.currentSec * 1000.0).toLong()
+        activeEngineIsJioSaavn -> (jioSaavnController.playbackState.currentSec * 1000.0).toLong()
+        else -> media3PositionMs
     }
 
-    val durationMs = if (activeEngineIsYt) {
-        (ytClientController.playbackState.durationSec * 1000.0).toLong()
+    val durationMs = when {
+        activeEngineIsYt -> (ytClientController.playbackState.durationSec * 1000.0).toLong()
             .coerceAtLeast(ytClientController.currentAsTrack?.durationMs ?: 0L)
-    } else {
-        media3DurationMs
+        activeEngineIsJioSaavn -> (jioSaavnController.playbackState.durationSec * 1000.0).toLong()
+            .coerceAtLeast(jioSaavnController.currentAsTrack?.durationMs ?: 0L)
+        else -> media3DurationMs
     }
     val playbackSpeed by controller.playbackSpeed.collectAsState()
     val abLoop by controller.abLoop.collectAsState()
@@ -1148,10 +1260,17 @@ fun MusicGalleryApp(
         activeEngineIsYt -> unifiedQueueState.tracks.takeIf {
             unifiedQueueState.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER && it.isNotEmpty()
         } ?: ytClientController.queueAsTracks
+        activeEngineIsJioSaavn -> unifiedQueueState.tracks.takeIf {
+            unifiedQueueState.activeRoute == com.prathyushin.musicgallery.playback.PlaybackRoute.YOUTUBE_VISIBLE_PLAYER && it.isNotEmpty()
+        } ?: jioSaavnController.queueAsTracks
         media3QueueTracks.isNotEmpty() -> media3QueueTracks
         else -> unifiedQueueState.tracks
     }
-    val currentTrack = if (activeEngineIsYt) ytClientController.currentAsTrack else media3CurrentTrack
+    val currentTrack = when {
+        activeEngineIsYt -> ytClientController.currentAsTrack
+        activeEngineIsJioSaavn -> jioSaavnController.currentAsTrack
+        else -> media3CurrentTrack
+    }
     // Feature 2 & 3: Auto-apply per-device EQ & optional Auto-Resume when an external device connects
     var previousAudioOutputKey by remember { mutableStateOf<String?>(null) }
     var previousAudioWasExternal by remember { mutableStateOf(activeAudioOutput.category.isExternal) }
@@ -1172,6 +1291,8 @@ fun MusicGalleryApp(
         if (switchedToExternal && profile.autoResumeOnConnect) {
             if (activeAudioEngine == 1 && ytClientController.playbackState.currentTrack != null && !ytClientController.playbackState.isPlaying) {
                 ytClientController.resume()
+            } else if (activeAudioEngine == 3 && jioSaavnController.playbackState.currentTrack != null && !jioSaavnController.playbackState.isPlaying) {
+                jioSaavnController.resume()
             } else if (activeAudioEngine == 0 && !media3Playing && media3CurrentTrack != null) {
                 controller.resume()
             }
@@ -1181,8 +1302,8 @@ fun MusicGalleryApp(
     }
 
     // Auto-handoff from Local/Open (Media3) -> next track in Master Queue (including YT) when a mixed slice finishes
-    LaunchedEffect(activeEngineIsYt, media3Playing, media3PositionMs, media3DurationMs, media3CurrentTrack?.id) {
-        if (!activeEngineIsYt &&
+    LaunchedEffect(activeEngineIsYt, activeEngineIsJioSaavn, media3Playing, media3PositionMs, media3DurationMs, media3CurrentTrack?.id) {
+        if (!activeEngineIsYt && !activeEngineIsJioSaavn &&
             !media3Playing &&
             media3DurationMs > 10_000L &&
             media3PositionMs >= (media3DurationMs - 1_200L) &&
@@ -2012,6 +2133,12 @@ fun MusicGalleryApp(
                     isActiveEngine = activeEngineIsYt
                 )
             }
+            if (jioSaavnExplorerEnabled) {
+                JioSaavnHiddenEngines(
+                    controller = jioSaavnController,
+                    isActiveEngine = activeEngineIsJioSaavn
+                )
+            }
             Crossfade(targetState = isPodcastMode, label = "appModeSwitch") { podcastMode ->
                 if (podcastMode) {
                     PodcastStudioScreen(
@@ -2178,6 +2305,7 @@ fun MusicGalleryApp(
                                                 onPlayPause = {
                                                     when {
                                                         activeEngineIsYt -> ytClientController.togglePlayPause()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.togglePlayPause()
                                                         sandboxActive -> sandboxTogglePlayPause()
                                                         playing -> controller.pause()
                                                         else -> controller.resume()
@@ -2186,6 +2314,7 @@ fun MusicGalleryApp(
                                                 onNext = {
                                                     when {
                                                         activeEngineIsYt -> ytClientController.playNext()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.playNext()
                                                         sandboxActive -> sandboxNext()
                                                         media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                                         else -> controller.next()
@@ -2194,6 +2323,7 @@ fun MusicGalleryApp(
                                                 onPrevious = {
                                                     when {
                                                         activeEngineIsYt -> ytClientController.playPrevious()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.playPrevious()
                                                         sandboxActive -> sandboxPrevious()
                                                         media3PositionMs <= 3_500L && media3QueueTracks.size <= 1 && advanceMasterQueue(-1) -> Unit
                                                         else -> controller.previous()
@@ -2230,6 +2360,7 @@ fun MusicGalleryApp(
                                                         onPlayPause = {
                                                             when {
                                                                 activeEngineIsYt -> ytClientController.togglePlayPause()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.togglePlayPause()
                                                                 sandboxActive -> sandboxTogglePlayPause()
                                                                 playing -> controller.pause()
                                                                 else -> controller.resume()
@@ -2238,6 +2369,7 @@ fun MusicGalleryApp(
                                                         onNext = {
                                                             when {
                                                                 activeEngineIsYt -> ytClientController.playNext()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.playNext()
                                                                 sandboxActive -> sandboxNext()
                                                                 media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                                                 else -> controller.next()
@@ -2549,6 +2681,8 @@ fun MusicGalleryApp(
                                         recommendationEngine = libraryViewModel.recommendationEngine,
                                         externalYtClientController = ytClientController,
                                         showYtClientCatalog = youtubeExplorerEnabled,
+                                        externalJioSaavnController = jioSaavnController,
+                                        showJioSaavnCatalog = jioSaavnExplorerEnabled,
                                         onOpenYtSandboxTrack = { openSandboxTrack(it) },
                                         onOpenYtSandboxSearch = { openSandboxSearch(it) },
                                         onLikeYtSandboxTrack = { likeAndLinkSandboxTrack(it) },
@@ -2689,8 +2823,16 @@ fun MusicGalleryApp(
                                         showYtClientCatalog = youtubeExplorerEnabled,
                                         onPlayYtClientTrack = { ytTrack ->
                                             controller.pause()
+                                            jioSaavnController.pause()
                                             activeAudioEngine = 1
                                             ytClientController.playTrack(ytTrack)
+                                        },
+                                        showJioSaavnCatalog = jioSaavnExplorerEnabled,
+                                        onPlayJioSaavnTrack = { jsTrack ->
+                                            controller.pause()
+                                            ytClientController.pause()
+                                            activeAudioEngine = 3
+                                            jioSaavnController.playTrack(jsTrack)
                                         },
                                         modifier = screenModifier
                                     )
@@ -2868,6 +3010,7 @@ fun MusicGalleryApp(
                                     onPlayPause = {
                                         when {
                                             activeEngineIsYt -> ytClientController.togglePlayPause()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.togglePlayPause()
                                             sandboxActiveForPlayer -> sandboxTogglePlayPause()
                                             playing -> controller.pause()
                                             else -> controller.resume()
@@ -2876,6 +3019,7 @@ fun MusicGalleryApp(
                                     onNext = {
                                         when {
                                             activeEngineIsYt -> ytClientController.playNext()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.playNext()
                                             sandboxActiveForPlayer -> sandboxNext()
                                             media3QueueTracks.size <= 1 && advanceMasterQueue(+1) -> Unit
                                             else -> controller.next()
@@ -2884,6 +3028,7 @@ fun MusicGalleryApp(
                                     onPrevious = {
                                         when {
                                             activeEngineIsYt -> ytClientController.playPrevious()
+                                                        activeEngineIsJioSaavn -> jioSaavnController.playPrevious()
                                             sandboxActiveForPlayer -> sandboxPrevious()
                                             media3PositionMs <= 3_500L && media3QueueTracks.size <= 1 && advanceMasterQueue(-1) -> Unit
                                             else -> controller.previous()
@@ -2892,6 +3037,7 @@ fun MusicGalleryApp(
                                     onSeekTo = { pos ->
                                         when {
                                             activeEngineIsYt -> ytClientController.seekTo(pos)
+                                            activeEngineIsJioSaavn -> jioSaavnController.seekTo(pos)
                                             sandboxActiveForPlayer -> sandboxSeekTo(pos)
                                             else -> controller.seekTo(pos)
                                         }
@@ -2935,6 +3081,14 @@ fun MusicGalleryApp(
                                                     ytClientController.tracks.indexOfFirst { it.videoId == chosenVid }
                                                 } else idx
                                                 if (ytIdx >= 0) ytClientController.playQueueAt(ytIdx)
+                                            }
+                                            activeEngineIsJioSaavn -> {
+                                                val chosenJs = chosen?.let { JioSaavnDomBridge.fromTrack(it) }
+                                                if (chosenJs != null) {
+                                                    jioSaavnController.playTrack(chosenJs)
+                                                } else if (chosen != null) {
+                                                    playMasterQueueTrack(chosen)
+                                                }
                                             }
                                             sandboxActiveForPlayer -> {
                                                 val chosen = effectiveQueue.getOrNull(idx)

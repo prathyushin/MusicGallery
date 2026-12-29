@@ -3,14 +3,15 @@ package com.prathyushin.musicgallery.explorer.api
 import android.content.Context
 
 /**
- * Master Nuclear Switch for all YouTube / YT Client / YouTube Music services.
+ * Master Nuclear Switch for all third-party web-sandboxed music engines
+ * (YouTube / YT Client / YouTube Music AND JioSaavn Brave-Shielded Sandbox).
  *
  * Flip [YT_CLIENT_NUCLEAR_OFF] to `true` right before a clean release (e.g. Music Gallery 7.0.0 Ultima)
  * to completely disable and hide:
- * - YT Client hidden WebView engines & playback bridge
- * - All Innertube / YouTube Music catalog, podcast, Up Next, and search-suggestion network calls
- * - YT Explorer tabs, YT Podcasts, and YT Search integrations
- * - All YT Settings toggles, Zero-Login Import, and Streaming Self-Heal rows (users cannot re-enable it)
+ * - YT Client & JioSaavn hidden WebView engines & playback bridges
+ * - All Innertube / YouTube Music & JioSaavn catalog, charts, playlists, podcast, Up Next, and search network calls
+ * - YT & JioSaavn Explorer tabs, YT Podcasts, and Search integrations
+ * - All YT & JioSaavn Settings toggles, Zero-Login Import, and Streaming Self-Heal rows (users cannot re-enable them)
  *
  * IMPORTANT: Keep [YT_CLIENT_NUCLEAR_OFF] = false during active development until explicitly armed
  * for release.
@@ -18,8 +19,8 @@ import android.content.Context
 object NuclearSwitch {
     /**
      * Compile-time master switch.
-     * - `false` (DISARMED): Normal behavior; YT Client follows plugin availability & feature flags.
-     * - `true`  (ARMED): Hard-kills every YT Client UI surface, WebView engine, and network call.
+     * - `false` (DISARMED): Normal behavior; YT Client & JioSaavn follow plugin availability & feature flags.
+     * - `true`  (ARMED): Hard-kills every YT Client & JioSaavn UI surface, WebView engine, and network call.
      */
     const val YT_CLIENT_NUCLEAR_OFF: Boolean = false
 
@@ -50,5 +51,14 @@ object NuclearSwitch {
     fun isYtClientAllowed(context: Context, defaultEnabled: Boolean = false): Boolean {
         if (isArmed(context)) return false
         return ExplorerFeatureFlags.isYoutubeExplorerEnabled(context, defaultEnabled = defaultEnabled)
+    }
+
+    /**
+     * Authoritative gate for whether any JioSaavn Brave-Shielded Sandbox feature may run.
+     * Connected directly to the same Master Nuclear Switch as YT Client.
+     */
+    fun isJioSaavnAllowed(context: Context, defaultEnabled: Boolean = true): Boolean {
+        if (isArmed(context)) return false
+        return ExplorerFeatureFlags.isJioSaavnExplorerEnabled(context, defaultEnabled = defaultEnabled)
     }
 }

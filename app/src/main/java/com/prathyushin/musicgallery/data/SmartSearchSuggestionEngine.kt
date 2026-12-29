@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.data
 import android.content.Context
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.explorer.api.NuclearSwitch
+import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -386,7 +387,8 @@ object SmartSearchSuggestionEngine {
                 if (NuclearSwitch.isArmed()) {
                     emptyList()
                 } else {
-                    runCatching { YtClientDomBridge.fetchSearchSuggestions(queryForOnline) }.getOrDefault(emptyList())
+                    (runCatching { YtClientDomBridge.fetchSearchSuggestions(queryForOnline) }.getOrDefault(emptyList()) +
+                        runCatching { JioSaavnDomBridge.fetchSearchSuggestions(queryForOnline) }.getOrDefault(emptyList())).distinct()
                 }
             }
 
