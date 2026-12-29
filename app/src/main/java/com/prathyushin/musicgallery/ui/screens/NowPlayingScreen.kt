@@ -143,6 +143,9 @@ import com.prathyushin.musicgallery.data.UiDesignStyle
 import com.prathyushin.musicgallery.ui.glassplayer.GlassPlayerNowPlayingStage
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.DetectedAudioOutput
+import com.prathyushin.musicgallery.playback.DeviceAudioProfile
+import com.prathyushin.musicgallery.ui.components.AudioOutputProfileSheet
 import com.prathyushin.musicgallery.playback.AudioEffectsState
 import com.prathyushin.musicgallery.ui.components.EqualizerSheetContent
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -217,7 +220,10 @@ fun NowPlayingScreen(
     onSaveQueueAsPlaylist: ((String, List<Long>) -> Unit)? = null,
     onClearUpcomingQueue: (() -> Unit)? = null,
     onOpenArtist: ((String) -> Unit)? = null,
-    onOpenAlbum: ((String) -> Unit)? = null
+    onOpenAlbum: ((String) -> Unit)? = null,
+    audioOutput: DetectedAudioOutput? = null,
+    audioOutputProfile: DeviceAudioProfile? = null,
+    onUpdateAudioOutputProfile: ((DetectedAudioOutput, DeviceAudioProfile) -> Unit)? = null
 ) {
     if (queueTracks.isEmpty()) return
 
@@ -232,6 +238,7 @@ fun NowPlayingScreen(
     var lyricsLoading by remember(track.id) { mutableStateOf(false) }
     var lyricOffsetMs by remember(track.id) { mutableStateOf(0L) }
     var carMode by remember { mutableStateOf(false) }
+    var showOutputSheet by remember { mutableStateOf(false) }
     var songNotes by remember(track.id) { mutableStateOf<List<MusicGalleryDatabase.SongNote>>(emptyList()) }
     var showPinNoteDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
@@ -301,6 +308,8 @@ fun NowPlayingScreen(
                 onToggleFavorite = onToggleFavorite,
                 onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
                 onOpenEq = { activeSheet = PlayerSheet.EQ },
+                audioOutput = audioOutput,
+                onOpenAudioOutput = if (audioOutput != null) { { showOutputSheet = true } } else null,
                 modifier = Modifier.fillMaxSize().zIndex(5f)
             )
         } else if (customization.uiDesignStyle == UiDesignStyle.MUSIC_UI) {
@@ -1296,6 +1305,35 @@ fun NowPlayingScreen(
 
         }
 
+        if (showOutputSheet && audioOutput != null && audioOutputProfile != null && onUpdateAudioOutputProfile != null) {
+            AudioOutputProfileSheet(
+                output = audioOutput,
+                profile = audioOutputProfile,
+                accentColor = palette.accent,
+                onDismiss = { showOutputSheet = false },
+                onSelectCategory = { newCat ->
+                    onUpdateAudioOutputProfile(
+                        audioOutput.copy(category = newCat, isUserTagged = true),
+                        audioOutputProfile.copy(customCategory = newCat)
+                    )
+                },
+                onSelectEqPreset = { preset ->
+                    val presetIdx = audioEffects.presetNames.indexOfFirst { it.equals(preset, ignoreCase = true) }
+                    if (presetIdx >= 0) onSelectEqPreset(presetIdx)
+                    onUpdateAudioOutputProfile(
+                        audioOutput,
+                        audioOutputProfile.copy(eqPresetName = preset)
+                    )
+                },
+                onToggleAutoResume = { enabled ->
+                    onUpdateAudioOutputProfile(
+                        audioOutput,
+                        audioOutputProfile.copy(autoResumeOnConnect = enabled)
+                    )
+                },
+                onOpenCarMode = { carMode = true }
+            )
+        }
         if (carMode) {
             CarWorkoutOverlay(
                 track = track,

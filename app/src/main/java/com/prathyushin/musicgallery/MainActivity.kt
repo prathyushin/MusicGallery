@@ -153,7 +153,11 @@ import com.prathyushin.musicgallery.library.RealLibraryViewModel
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.MusicHapticsEngine
 import com.prathyushin.musicgallery.playback.MusicPlaybackService
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.media.AudioManager
 import com.prathyushin.musicgallery.playback.PlaybackController
+import com.prathyushin.musicgallery.playback.SmartAudioOutputEngine
 import com.prathyushin.musicgallery.playback.ShakeDetector
 import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.StreamQualityAndPrefetchEngine
@@ -858,6 +862,45 @@ fun MusicGalleryApp(
     // Global Brave-Shielded YT Client controller lifted to app root so playback survives tab switches
     // and flows into Mini-Player, Now Playing, Notification, Lock Screen, Widgets, Stats & Algorithm
     val ytClientController = rememberYtClientController()
+    var audioOutputProfileVersion by remember { mutableStateOf(0) }
+    val rawAudioOutput by remember(context) {
+        SmartAudioOutputEngine.observeActiveOutput(context)
+    }.collectAsState(initial = remember(context) { SmartAudioOutputEngine.detectCurrentOutput(context) })
+    val activeAudioOutput = remember(rawAudioOutput, audioOutputProfileVersion) {
+        val saved = SmartAudioOutputEngine.getDeviceProfile(context, rawAudioOutput.deviceKey)
+        if (saved.customCategory != null) {
+            rawAudioOutput.copy(category = saved.customCategory, isUserTagged = true)
+        } else {
+            rawAudioOutput
+        }
+    }
+    val activeAudioOutputProfile = remember(activeAudioOutput.deviceKey, audioOutputProfileVersion) {
+        SmartAudioOutputEngine.getDeviceProfile(context, activeAudioOutput.deviceKey)
+    }
+
+    // Feature 3: Becoming-Noisy disconnect guard across BOTH YT Client and Media3
+    DisposableEffect(context, ytClientController, controller) {
+        val noisyReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    ytClientController.pause()
+                    controller.pause()
+                }
+            }
+        }
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(noisyReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(noisyReceiver, filter)
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(noisyReceiver) }
+        }
+    }
+
+
     // Single authoritative audio engine selector: 0 = Media3, 1 = Native YT Client, 2 = Web Sandbox
     var activeAudioEngine by remember { mutableStateOf(0) }
     val activeEngineIsYt = activeAudioEngine == 1
@@ -925,8 +968,24 @@ fun MusicGalleryApp(
     }
 
     LaunchedEffect(ytClientController) {
-        ytClientController.onRequestNextFromConductor = { _ -> advanceMasterQueue(+1) }
-        ytClientController.onRequestPreviousFromConductor = { advanceMasterQueue(-1) }
+        ytClientController.onRequestNextFromConductor = { _ ->
+            if (isPodcastMode) {
+                val curMs = (ytClientController.playbackState.currentSec * 1000.0).toLong()
+                ytClientController.seekTo(curMs + 30_000L)
+                true
+            } else {
+                advanceMasterQueue(+1)
+            }
+        }
+        ytClientController.onRequestPreviousFromConductor = {
+            if (isPodcastMode) {
+                val curMs = (ytClientController.playbackState.currentSec * 1000.0).toLong()
+                ytClientController.seekTo((curMs - 15_000L).coerceAtLeast(0L))
+                true
+            } else {
+                advanceMasterQueue(-1)
+            }
+        }
         ytClientController.onTrackActivated = { ytTrack ->
             val asTrack = ytTrack.toTrack()
             streamTracksById = streamTracksById + (asTrack.id to asTrack)
@@ -950,6 +1009,7 @@ fun MusicGalleryApp(
                     openPool = openPool,
                     ytPool = ytPool,
                     favoriteIds = favorites,
+                    outputCategory = activeAudioOutput.category,
                     limit = 24
                 )
                 com.prathyushin.musicgallery.playback.UnifiedQueueRepository.setQueue(
@@ -1081,6 +1141,33 @@ fun MusicGalleryApp(
         else -> unifiedQueueState.tracks
     }
     val currentTrack = if (activeEngineIsYt) ytClientController.currentAsTrack else media3CurrentTrack
+    // Feature 2 & 3: Auto-apply per-device EQ & optional Auto-Resume when an external device connects
+    var previousAudioOutputKey by remember { mutableStateOf<String?>(null) }
+    var previousAudioWasExternal by remember { mutableStateOf(activeAudioOutput.category.isExternal) }
+    LaunchedEffect(activeAudioOutput.deviceKey, activeAudioOutput.category) {
+        val profile = SmartAudioOutputEngine.getDeviceProfile(context, activeAudioOutput.deviceKey)
+        val presetToApply = profile.eqPresetName
+        if (!presetToApply.isNullOrBlank()) {
+            val presetIdx = audioEffects.presetNames.indexOfFirst { it.equals(presetToApply, ignoreCase = true) }
+            if (presetIdx >= 0) controller.applyEqPreset(presetIdx)
+        }
+        if (profile.bassBoostStrength > 0) {
+            controller.setBassBoost(profile.bassBoostStrength)
+        }
+        val switchedToExternal = previousAudioOutputKey != null &&
+            previousAudioOutputKey != activeAudioOutput.deviceKey &&
+            activeAudioOutput.category.isExternal &&
+            !previousAudioWasExternal
+        if (switchedToExternal && profile.autoResumeOnConnect) {
+            if (activeAudioEngine == 1 && ytClientController.playbackState.currentTrack != null && !ytClientController.playbackState.isPlaying) {
+                ytClientController.resume()
+            } else if (activeAudioEngine == 0 && !media3Playing && media3CurrentTrack != null) {
+                controller.resume()
+            }
+        }
+        previousAudioOutputKey = activeAudioOutput.deviceKey
+        previousAudioWasExternal = activeAudioOutput.category.isExternal
+    }
 
     // Auto-handoff from Local/Open (Media3) -> next track in Master Queue (including YT) when a mixed slice finishes
     LaunchedEffect(activeEngineIsYt, media3Playing, media3PositionMs, media3DurationMs, media3CurrentTrack?.id) {
@@ -2758,6 +2845,12 @@ fun MusicGalleryApp(
                                     onBassBoostChange = controller::setBassBoost,
                                     onVirtualizerChange = controller::setVirtualizer,
                                     onCrossfadeChange = controller::setCrossfadeSeconds,
+                                    audioOutput = activeAudioOutput,
+                                    audioOutputProfile = activeAudioOutputProfile,
+                                    onUpdateAudioOutputProfile = { targetOutput, updatedProfile ->
+                                        SmartAudioOutputEngine.saveDeviceProfile(context, targetOutput.deviceKey, updatedProfile)
+                                        audioOutputProfileVersion++
+                                    },
                                     onClose = { showPlayer = false },
                                     onPlayPause = {
                                         when {

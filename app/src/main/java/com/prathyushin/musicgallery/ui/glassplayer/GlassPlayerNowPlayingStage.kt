@@ -66,6 +66,8 @@ import com.prathyushin.musicgallery.data.AudioInspector
 import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
+import com.prathyushin.musicgallery.playback.DetectedAudioOutput
+import com.prathyushin.musicgallery.ui.components.AudioOutputPill
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
@@ -95,6 +97,8 @@ fun GlassPlayerNowPlayingStage(
     onToggleFavorite: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEq: () -> Unit,
+    audioOutput: DetectedAudioOutput? = null,
+    onOpenAudioOutput: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -178,7 +182,13 @@ fun GlassPlayerNowPlayingStage(
                     )
                 }
 
-                if (!audioBadge.isNullOrBlank()) {
+                if (audioOutput != null && onOpenAudioOutput != null) {
+                    AudioOutputPill(
+                        output = audioOutput,
+                        accentColor = palette.accent,
+                        onClick = onOpenAudioOutput
+                    )
+                } else if (!audioBadge.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)

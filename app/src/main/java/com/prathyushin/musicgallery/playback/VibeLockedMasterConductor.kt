@@ -66,6 +66,7 @@ object VibeLockedMasterConductor {
         ytPool: List<Track>,
         favoriteIds: Set<Long> = emptySet(),
         topArtistNames: List<String> = emptyList(),
+        outputCategory: AudioOutputCategory = AudioOutputCategory.PHONE_SPEAKER,
         limit: Int = 24
     ): List<Track> {
         val seedVibe = HybridEndlessQueueEngine.classifyTrackVibe(seed)
@@ -121,6 +122,7 @@ object VibeLockedMasterConductor {
 
                 // Prefer original studio tracks over derivative edits
                 if (HybridEndlessQueueEngine.isDerivativeEdit(cand)) score -= 0.30
+                score += SmartAudioOutputEngine.outputVibeAffinityBoost(cand, outputCategory)
 
                 // Quality floor: cross-source local/open inserts must genuinely match the vibe
                 if (tag != "YT" && score < MIN_CROSS_SOURCE_QUALITY_SCORE) continue
