@@ -1900,7 +1900,20 @@ fun MusicGalleryApp(
         }
     }
 
-    BackHandler(enabled = showProfile || showDesignLab || showStudioHub || showStreamingHub || showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null) {
+    // When YT Client or JioSaavn is actively streaming on the root screen, pressing Back
+    // moves the task to background instead of finishing MainActivity and destroying the WebView engines.
+    val hasOverlayOpen = showProfile || showDesignLab || showStudioHub || showStreamingHub ||
+        showAbout || showSettings || showYearlyWrap || showPlayer || activeDetail != null
+    val streamingBackgroundKeepAlive =
+        (activeEngineIsYt && ytClientController.playbackState.currentTrack != null &&
+            (ytClientController.playbackState.isPlaying || ytClientController.pendingAutoPlay || ytClientController.userPausedAtMs == 0L)) ||
+        (activeEngineIsJioSaavn && jioSaavnController.playbackState.currentTrack != null &&
+            (jioSaavnController.playbackState.isPlaying || jioSaavnController.pendingAutoPlay || jioSaavnController.userPausedAtMs == 0L))
+    BackHandler(enabled = !hasOverlayOpen && streamingBackgroundKeepAlive) {
+        (context as? android.app.Activity)?.moveTaskToBack(true)
+    }
+
+    BackHandler(enabled = hasOverlayOpen) {
         when {
             showProfile -> showProfile = false
             showDesignLab -> showDesignLab = false

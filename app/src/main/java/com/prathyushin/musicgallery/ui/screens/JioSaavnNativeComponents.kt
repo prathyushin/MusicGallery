@@ -78,6 +78,10 @@ import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.webshield.AdBlockFilterEngine
 import com.prathyushin.musicgallery.webshield.CosmeticAndScriptletShield
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.prathyushin.musicgallery.webshield.BackgroundAudioWebView
 import com.prathyushin.musicgallery.webshield.HardenedSandboxWebViewClient
 import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
 import com.prathyushin.musicgallery.webshield.JioSaavnExploreFeed
@@ -505,7 +509,8 @@ fun JioSaavnHiddenEngines(
                         positionMs = (updated.currentSec * 1000.0).toLong(),
                         durationMs = (updated.durationSec * 1000.0).toLong(),
                         isFavorite = isFav,
-                        upNextTitles = upNext
+                        upNextTitles = upNext,
+                        keepForegroundAlive = controller.pendingAutoPlay || controller.userPausedAtMs == 0L
                     )
                 }
 
@@ -562,20 +567,50 @@ fun JioSaavnHiddenEngines(
         }
     }
 
-    // Thermal optimization: pause Chromium timers/compositor whenever JioSaavn is inactive and not buffering/autoplaying
-    LaunchedEffect(
-        isActiveEngine,
-        controller.playbackState.isPlaying,
-        controller.playbackState.isBuffering,
-        controller.pendingAutoPlay,
-        controller.webViewAttachVersion
-    ) {
+    // Thermal optimization + background audio guard:
+    // Keep Chromium alive while JioSaavn is playing, buffering, or transitioning tracks;
+    // only pause Chromium timers/compositor when inactive or explicitly paused by the user.
+    val jioShouldStayAlive = (isActiveEngine || controller.pendingAutoPlay) &&
+        controller.playbackState.currentTrack != null &&
+        (controller.playbackState.isPlaying ||
+            controller.playbackState.isBuffering ||
+            controller.pendingAutoPlay ||
+            controller.userPausedAtMs == 0L)
+    LaunchedEffect(jioShouldStayAlive, controller.webViewAttachVersion) {
         val wv = controller.playbackWebView ?: return@LaunchedEffect
-        val shouldRun = (isActiveEngine || controller.pendingAutoPlay) &&
-            (controller.playbackState.isPlaying || controller.pendingAutoPlay || controller.playbackState.isBuffering)
+        (wv as? BackgroundAudioWebView)?.allowBackgroundPlayback = jioShouldStayAlive
         runCatching {
-            if (shouldRun) wv.onResume() else wv.onPause()
+            if (jioShouldStayAlive) wv.onResume() else wv.onPause()
         }
+    }
+
+    // Re-assert background audio keep-alive on Activity ON_PAUSE / ON_STOP (screen-off or Back/Home)
+    val jioLifecycleOwner = LocalLifecycleOwner.current
+    val latestJioShouldStayAlive by rememberUpdatedState(jioShouldStayAlive)
+    DisposableEffect(jioLifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                latestJioShouldStayAlive &&
+                controller.userPausedAtMs == 0L
+            ) {
+                val wv = controller.playbackWebView ?: return@LifecycleEventObserver
+                (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                wv.postDelayed({
+                    if (latestJioShouldStayAlive && controller.userPausedAtMs == 0L) {
+                        (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                        runCatching { wv.evaluateJavascript(JioSaavnDomBridge.buildPlayJs(), null) }
+                    }
+                }, 350L)
+                wv.postDelayed({
+                    if (latestJioShouldStayAlive && controller.userPausedAtMs == 0L) {
+                        (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                        runCatching { wv.evaluateJavascript(JioSaavnDomBridge.buildPlayJs(), null) }
+                    }
+                }, 1100L)
+            }
+        }
+        jioLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { jioLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Lazy mount: only spin up Chromium WebView when a JioSaavn track is actually playing.
@@ -591,7 +626,7 @@ fun JioSaavnHiddenEngines(
             AndroidView(
                 factory = { ctx ->
                     runCatching {
-                    WebView(ctx).apply {
+                    BackgroundAudioWebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT

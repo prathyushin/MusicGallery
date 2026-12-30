@@ -281,22 +281,30 @@ object CosmeticAndScriptletShield {
                   };
                 } catch (e) {}
 
-                // 6. Background playback Page Visibility countermeasure (Brave video-bg-play)
-                try {
-                  Object.defineProperty(document, 'hidden', { configurable: true, get: function() { return false; } });
-                  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function() { return 'visible'; } });
-                  var origAddDocListener = document.addEventListener.bind(document);
-                  document.addEventListener = function(type, listener, options) {
-                    if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') return;
-                    return origAddDocListener(type, listener, options);
-                  };
-                  var origAddWinListener = window.addEventListener.bind(window);
-                  window.addEventListener = function(type, listener, options) {
-                    if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') return;
-                    return origAddWinListener(type, listener, options);
-                  };
-                } catch (e) {}
               }
+
+              // 6. Universal Background Playback Page Visibility countermeasure (YT Client + JioSaavn + Web Portals)
+              // Runs for ALL sandboxed media sites (not just YouTube) so screen-off & app-background never pause audio.
+              try {
+                Object.defineProperty(document, 'hidden', { configurable: true, get: function() { return false; } });
+                Object.defineProperty(document, 'webkitHidden', { configurable: true, get: function() { return false; } });
+                Object.defineProperty(document, 'visibilityState', { configurable: true, get: function() { return 'visible'; } });
+                Object.defineProperty(document, 'webkitVisibilityState', { configurable: true, get: function() { return 'visible'; } });
+                document.hasFocus = function() { return true; };
+                try { Object.defineProperty(document, 'onvisibilitychange', { configurable: true, get: function() { return null; }, set: function() {} }); } catch (e2) {}
+                try { Object.defineProperty(window, 'onpagehide', { configurable: true, get: function() { return null; }, set: function() {} }); } catch (e2) {}
+                try { Object.defineProperty(window, 'onblur', { configurable: true, get: function() { return null; }, set: function() {} }); } catch (e2) {}
+                var origAddDocListener = document.addEventListener.bind(document);
+                document.addEventListener = function(type, listener, options) {
+                  if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide' || type === 'freeze' || type === 'blur') return;
+                  return origAddDocListener(type, listener, options);
+                };
+                var origAddWinListener = window.addEventListener.bind(window);
+                window.addEventListener = function(type, listener, options) {
+                  if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide' || type === 'freeze' || type === 'blur') return;
+                  return origAddWinListener(type, listener, options);
+                };
+              } catch (e) {}
 
               // 7. Inject cosmetic stylesheet & runtime DOM / SSAI guard once DOM is ready
               function installDomShield() {

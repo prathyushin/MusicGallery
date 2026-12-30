@@ -73,6 +73,10 @@ import com.prathyushin.musicgallery.ui.components.CalmSurfaceCard
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.ui.motion.tactilePress
 import com.prathyushin.musicgallery.webshield.AdBlockFilterEngine
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.prathyushin.musicgallery.webshield.BackgroundAudioWebView
 import com.prathyushin.musicgallery.webshield.HardenedSandboxWebViewClient
 import com.prathyushin.musicgallery.webshield.ShieldSessionStats
 import com.prathyushin.musicgallery.webshield.WebSandboxHardener
@@ -533,7 +537,8 @@ fun YtClientHiddenEngines(
                         positionMs = (updated.currentSec * 1000.0).toLong(),
                         durationMs = (updated.durationSec * 1000.0).toLong(),
                         isFavorite = isFav,
-                        upNextTitles = upNext
+                        upNextTitles = upNext,
+                        keepForegroundAlive = controller.pendingAutoPlay || controller.userPausedAtMs == 0L
                     )
                 }
 
@@ -576,13 +581,50 @@ fun YtClientHiddenEngines(
         }
     }
 
-    // Thermal optimization: pause Chromium timers/compositor whenever YT Client is inactive or paused
-    LaunchedEffect(isActiveEngine, controller.playbackState.isPlaying, controller.pendingAutoPlay, controller.playbackWebView) {
+    // Thermal optimization + background audio guard:
+    // Keep Chromium alive while YT Client is playing, buffering, or transitioning tracks;
+    // only pause Chromium timers/compositor when inactive or explicitly paused by the user.
+    val ytShouldStayAlive = isActiveEngine &&
+        controller.playbackState.currentTrack != null &&
+        (controller.playbackState.isPlaying ||
+            controller.playbackState.isBuffering ||
+            controller.pendingAutoPlay ||
+            controller.userPausedAtMs == 0L)
+    LaunchedEffect(ytShouldStayAlive, controller.playbackWebView) {
         val wv = controller.playbackWebView ?: return@LaunchedEffect
-        val shouldRun = isActiveEngine && (controller.playbackState.isPlaying || controller.pendingAutoPlay)
+        (wv as? BackgroundAudioWebView)?.allowBackgroundPlayback = ytShouldStayAlive
         runCatching {
-            if (shouldRun) wv.onResume() else wv.onPause()
+            if (ytShouldStayAlive) wv.onResume() else wv.onPause()
         }
+    }
+
+    // Re-assert background audio keep-alive on Activity ON_PAUSE / ON_STOP (screen-off or Back/Home)
+    val ytLifecycleOwner = LocalLifecycleOwner.current
+    val latestYtShouldStayAlive by rememberUpdatedState(ytShouldStayAlive)
+    DisposableEffect(ytLifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                latestYtShouldStayAlive &&
+                controller.userPausedAtMs == 0L
+            ) {
+                val wv = controller.playbackWebView ?: return@LifecycleEventObserver
+                (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                wv.postDelayed({
+                    if (latestYtShouldStayAlive && controller.userPausedAtMs == 0L) {
+                        (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                        runCatching { wv.evaluateJavascript(YtClientDomBridge.buildPlayJs(), null) }
+                    }
+                }, 350L)
+                wv.postDelayed({
+                    if (latestYtShouldStayAlive && controller.userPausedAtMs == 0L) {
+                        (wv as? BackgroundAudioWebView)?.keepAliveForBackgroundAudio()
+                        runCatching { wv.evaluateJavascript(YtClientDomBridge.buildPlayJs(), null) }
+                    }
+                }, 1100L)
+            }
+        }
+        ytLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { ytLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Lazy mount: only spin up Chromium WebView when a YT track is actually playing (saves RAM & heat during browsing/local playback)
@@ -596,7 +638,7 @@ fun YtClientHiddenEngines(
             AndroidView(
                 factory = { ctx ->
                     runCatching {
-                    WebView(ctx).apply {
+                    BackgroundAudioWebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(240, 240)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         isFocusable = false

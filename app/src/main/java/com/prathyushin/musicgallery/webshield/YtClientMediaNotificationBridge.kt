@@ -197,7 +197,8 @@ class YtClientMediaNotificationBridge(
         positionMs: Long,
         durationMs: Long,
         isFavorite: Boolean,
-        upNextTitles: List<String>
+        upNextTitles: List<String>,
+        keepForegroundAlive: Boolean = false
     ) {
         if (track == null) {
             clear()
@@ -205,7 +206,7 @@ class YtClientMediaNotificationBridge(
         }
 
         syncForegroundService(
-            shouldRun = isPlaying || isBuffering,
+            shouldRun = isPlaying || isBuffering || keepForegroundAlive,
             title = track.title,
             artist = track.artist
         )

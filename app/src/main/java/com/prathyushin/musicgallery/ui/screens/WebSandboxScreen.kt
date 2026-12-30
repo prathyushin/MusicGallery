@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.prathyushin.musicgallery.ui.LiquidColors
 import com.prathyushin.musicgallery.webshield.AdBlockFilterEngine
+import com.prathyushin.musicgallery.webshield.BackgroundAudioWebView
 import com.prathyushin.musicgallery.webshield.HardenedSandboxWebViewClient
 import com.prathyushin.musicgallery.webshield.SandboxedSite
 import com.prathyushin.musicgallery.webshield.SandboxedSiteStore
@@ -493,7 +494,7 @@ private fun SandboxedWebPortalView(
                 .fillMaxWidth()
                 .weight(1f),
             factory = { ctx ->
-                WebView(ctx).apply {
+                BackgroundAudioWebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT

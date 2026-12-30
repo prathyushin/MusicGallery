@@ -3,6 +3,7 @@ package com.prathyushin.musicgallery.webshield
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -246,6 +247,37 @@ class HardenedSandboxWebViewClient(
  * Configures an Android WebView as an isolated privacy sandbox while preserving
  * native touch, pinch-to-zoom, and smooth scrolling.
  */
+/**
+ * Specialized WebView for shielded background audio playback (YT Client & JioSaavn).
+ *
+ * Android's ViewRootImpl dispatches `onWindowVisibilityChanged(View.GONE)` when the Activity
+ * is backgrounded (Home/Back/Recents) or the screen turns off, which instructs Chromium's
+ * AwContents to suspend HTML5 `<video>` / `<audio>` playback regardless of JS visibility spoofs.
+ * When [allowBackgroundPlayback] is true, this subclass keeps reporting `View.VISIBLE` so
+ * audio continues uninterrupted with the screen off or app in the background; when paused/idle,
+ * real visibility is forwarded so Chromium sleeps cleanly for battery and thermals.
+ */
+class BackgroundAudioWebView(context: Context) : WebView(context) {
+    @Volatile
+    var allowBackgroundPlayback: Boolean = true
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (allowBackgroundPlayback && visibility != View.VISIBLE) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    fun keepAliveForBackgroundAudio() {
+        allowBackgroundPlayback = true
+        runCatching {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+            onResume()
+        }
+    }
+}
+
 object WebSandboxHardener {
 
     @SuppressLint("SetJavaScriptEnabled")

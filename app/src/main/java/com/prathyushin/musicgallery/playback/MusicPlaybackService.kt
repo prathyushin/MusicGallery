@@ -24,7 +24,9 @@ import androidx.media3.session.MediaConstants
 import com.prathyushin.musicgallery.widget.WidgetPlaybackSnapshot
 import android.os.Bundle
 import android.os.Handler
+import android.net.wifi.WifiManager
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Size
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -122,6 +124,8 @@ class MusicPlaybackService : MediaLibraryService() {
     private var loudnessCodecController: Any? = null
     private var lockScreenReceiver: BroadcastReceiver? = null
     private var ytFgsActive: Boolean = false
+    private var streamingWakeLock: PowerManager.WakeLock? = null
+    private var streamingWifiLock: WifiManager.WifiLock? = null
 
     @Volatile
     private var latestTeePeakAmplitude: Float = 0f
@@ -1564,9 +1568,52 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             ytFgsActive = true
         }
+        acquireStreamingLocks()
+    }
+
+    private fun acquireStreamingLocks() {
+        runCatching {
+            if (streamingWakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                streamingWakeLock = pm?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "MusicGallery:StreamingSandboxWakeLock"
+                )?.apply { setReferenceCounted(false) }
+            }
+            if (streamingWakeLock?.isHeld != true) {
+                // 4-hour safety cap so a lock can never leak indefinitely
+                streamingWakeLock?.acquire(4L * 60L * 60L * 1000L)
+            }
+        }
+        runCatching {
+            if (streamingWifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                streamingWifiLock = wm?.createWifiLock(mode, "MusicGallery:StreamingSandboxWifiLock")
+                    ?.apply { setReferenceCounted(false) }
+            }
+            if (streamingWifiLock?.isHeld != true) {
+                streamingWifiLock?.acquire()
+            }
+        }
+    }
+
+    private fun releaseStreamingLocks() {
+        runCatching {
+            if (streamingWakeLock?.isHeld == true) streamingWakeLock?.release()
+        }
+        runCatching {
+            if (streamingWifiLock?.isHeld == true) streamingWifiLock?.release()
+        }
     }
 
     private fun stopYtForegroundSession(removeNotification: Boolean = true) {
+        releaseStreamingLocks()
         if (ytFgsActive) {
             ytFgsActive = false
             if (exoPlayer?.isPlaying != true) {
