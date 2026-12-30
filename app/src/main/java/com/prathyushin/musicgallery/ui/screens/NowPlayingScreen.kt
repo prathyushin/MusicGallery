@@ -168,6 +168,7 @@ import com.prathyushin.musicgallery.ui.components.formatMonoMetadataFooter
 import com.prathyushin.musicgallery.ui.components.resolveMonoContrastTokens
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
+import com.prathyushin.musicgallery.ui.components.TrackBadgeRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1894,7 +1895,7 @@ fun NowPlayingScreen(
 
     if (activeSheet == PlayerSheet.LYRICS) {
         val listState = rememberLazyListState()
-        var lyricsFullScreen by remember { mutableStateOf(false) }
+        var lyricsFullScreen by remember { mutableStateOf(true) }
         val adjustedPos = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
         val activeLineIndex = remember(lyrics, adjustedPos) {
             lyrics.indexOfLast { it.timestampMs <= adjustedPos }
@@ -1909,61 +1910,112 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { activeSheet = PlayerSheet.NONE },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF121218)
+            containerColor = Color(0xFF0A0B10),
+            dragHandle = null
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (lyricsFullScreen) Modifier.fillMaxHeight(0.90f) else Modifier)
+                    .then(if (lyricsFullScreen) Modifier.fillMaxHeight(0.95f) else Modifier)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                palette.accent.copy(alpha = if (lyricsFullScreen) 0.14f else 0.05f),
-                                Color.Transparent
+                                palette.primaryGlow.copy(alpha = if (lyricsFullScreen) 0.28f else 0.14f),
+                                Color(0xFF0B0C12),
+                                Color(0xFF07080C)
                             )
                         )
                     )
-                    .padding(horizontal = 24.dp, vertical = 10.dp)
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
             ) {
+                // Header: Mini artwork + Title + Artist + Quality/Source Badges + Offset & Fullscreen controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackArtwork(track = track, size = 46.dp, cornerRadius = 12.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (lyricsLoading) "Finding synced lyrics…" else "${track.artist} · $lyricsSource",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            TrackBadgeRow(track = track, compact = true, showLocalSource = false)
+                        }
+                    }
+                    IconButton(
+                        onClick = { lyricsFullScreen = !lyricsFullScreen },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (lyricsFullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = if (lyricsFullScreen) "Compact lyrics" else "Full-screen synced lyrics",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            uiScope.launch {
+                                lyricsLoading = true
+                                val res = LyricsRepository.loadLyrics(context, track, allowOnline = true)
+                                lyrics = res.lines
+                                lyricsSource = res.source
+                                lyricsLoading = false
+                            }
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, "Refresh lyrics", tint = palette.accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Sync Offset Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (lyricsFullScreen) track.title else "Lyrics",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = LiquidColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (lyricsLoading) "Finding lyrics…" else if (lyricsFullScreen) "${track.artist} · $lyricsSource" else lyricsSource,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LiquidColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = if (lyrics.any { it.timestampMs > 0L }) "Tap any line to seek" else "Static lyrics",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.45f)
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(Color.White.copy(alpha = 0.09f))
                                 .clickable {
                                     lyricOffsetMs = com.prathyushin.musicgallery.data.LyricsOffsetStore.setOffsetMs(
                                         context, track, lyricOffsetMs - 500L
                                     )
                                 }
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text("-0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                            Text("-0.5s", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall)
                         }
                         Text(
                             text = "${if (lyricOffsetMs >= 0) "+" else ""}${lyricOffsetMs / 1000f}s",
                             color = palette.accent,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
@@ -1976,44 +2028,21 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(Color.White.copy(alpha = 0.09f))
                                 .clickable {
                                     lyricOffsetMs = com.prathyushin.musicgallery.data.LyricsOffsetStore.setOffsetMs(
                                         context, track, lyricOffsetMs + 500L
                                     )
                                 }
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text("+0.5s", color = LiquidColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
-                        }
-                        IconButton(
-                            onClick = { lyricsFullScreen = !lyricsFullScreen },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (lyricsFullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = if (lyricsFullScreen) "Compact lyrics" else "Full-screen synced lyrics",
-                                tint = palette.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                uiScope.launch {
-                                    lyricsLoading = true
-                                    val res = LyricsRepository.loadLyrics(context, track, allowOnline = true)
-                                    lyrics = res.lines
-                                    lyricsSource = res.source
-                                    lyricsLoading = false
-                                }
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, "Fetch online lyrics", tint = palette.accent, modifier = Modifier.size(18.dp))
+                            Text("+0.5s", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+
+                Spacer(Modifier.height(12.dp))
+
                 if (lyrics.isEmpty()) {
                     Box(
                         Modifier
@@ -2023,11 +2052,11 @@ fun NowPlayingScreen(
                     ) {
                         Text(
                             text = if (lyricsLoading) {
-                                "Loading lyrics…"
+                                "Loading synced lyrics…"
                             } else {
                                 "No lyrics available for this song yet.\nTap refresh when online to try again."
                             },
-                            color = LiquidColors.TextSecondary,
+                            color = Color.White.copy(alpha = 0.58f),
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -2037,11 +2066,11 @@ fun NowPlayingScreen(
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (lyricsFullScreen) Modifier.weight(1f) else Modifier.height(420.dp)),
-                        verticalArrangement = Arrangement.spacedBy(if (lyricsFullScreen) 22.dp else 16.dp),
+                            .then(if (lyricsFullScreen) Modifier.weight(1f) else Modifier.height(400.dp)),
+                        verticalArrangement = Arrangement.spacedBy(if (lyricsFullScreen) 24.dp else 16.dp),
                         contentPadding = PaddingValues(
-                            top = if (lyricsFullScreen) 28.dp else 8.dp,
-                            bottom = if (lyricsFullScreen) 120.dp else 32.dp
+                            top = if (lyricsFullScreen) 32.dp else 8.dp,
+                            bottom = if (lyricsFullScreen) 96.dp else 32.dp
                         )
                     ) {
                         itemsIndexed(lyrics) { idx, line ->
@@ -2050,15 +2079,15 @@ fun NowPlayingScreen(
                             val lineAlpha by animateFloatAsState(
                                 targetValue = when {
                                     isActive -> 1f
-                                    isPast -> 0.42f
-                                    else -> 0.68f
+                                    isPast -> 0.32f
+                                    else -> 0.44f
                                 },
-                                animationSpec = tween(220),
+                                animationSpec = tween(260),
                                 label = "lyricAlpha"
                             )
                             val lineScale by animateFloatAsState(
-                                targetValue = if (isActive) 1.03f else 0.98f,
-                                animationSpec = spring(stiffness = 400f),
+                                targetValue = if (isActive) 1.03f else 0.97f,
+                                animationSpec = spring(stiffness = 380f),
                                 label = "lyricScale"
                             )
                             Row(
@@ -2069,43 +2098,113 @@ fun NowPlayingScreen(
                                         scaleX = lineScale
                                         scaleY = lineScale
                                     }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isActive && lyricsFullScreen) palette.accent.copy(alpha = 0.10f) else Color.Transparent)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isActive && lyricsFullScreen) Color.White.copy(alpha = 0.08f) else Color.Transparent)
                                     .clickable { onSeekTo((line.timestampMs - lyricOffsetMs).coerceAtLeast(0L)) }
-                                    .padding(horizontal = if (lyricsFullScreen) 10.dp else 2.dp, vertical = 4.dp),
+                                    .padding(horizontal = if (lyricsFullScreen) 12.dp else 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = line.text,
-                                    color = if (isActive) palette.accent else LiquidColors.TextPrimary,
+                                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.85f),
                                     style = when {
-                                        isActive && lyricsFullScreen -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+                                        isActive && lyricsFullScreen -> MaterialTheme.typography.headlineSmall.copy(
+                                            fontSize = 26.sp,
+                                            lineHeight = 34.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
                                         isActive -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                        lyricsFullScreen -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                                        lyricsFullScreen -> MaterialTheme.typography.titleLarge.copy(
+                                            fontSize = 21.sp,
+                                            lineHeight = 29.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                         else -> MaterialTheme.typography.titleMedium
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(
-                                    onClick = {
-                                        uiScope.launch {
-                                            TrackCardRenderer.shareTrackOrLyricCard(
-                                                context = context,
-                                                track = track,
-                                                accentColorArgb = palette.accent.toArgb(),
-                                                lyricQuote = line.text
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Share,
-                                        contentDescription = "Share lyric card",
-                                        tint = LiquidColors.TextSecondary.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                if (isActive) {
+                                    IconButton(
+                                        onClick = {
+                                            uiScope.launch {
+                                                TrackCardRenderer.shareTrackOrLyricCard(
+                                                    context = context,
+                                                    track = track,
+                                                    accentColorArgb = palette.accent.toArgb(),
+                                                    lyricQuote = line.text
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = "Share lyric card",
+                                            tint = Color.White.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Floating Liquid Glass Playback Controls Bar inside Full-Screen Lyrics
+                if (lyricsFullScreen) {
+                    Spacer(Modifier.height(10.dp))
+                    val safeDur = durationMs.coerceAtLeast(1L)
+                    val progress = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Slider(
+                            value = progress,
+                            onValueChange = { frac -> onSeekTo((frac * safeDur).toLong()) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(26.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
+                            Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = onPrevious) {
+                                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .clickable(onClick = onPlayPause),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = Color(0xFF0A0B10),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            IconButton(onClick = onNext) {
+                                Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(30.dp))
                             }
                         }
                     }

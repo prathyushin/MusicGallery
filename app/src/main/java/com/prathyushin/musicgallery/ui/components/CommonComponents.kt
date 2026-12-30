@@ -6,7 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,6 +123,7 @@ fun TrackArtwork(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,
@@ -132,8 +135,11 @@ fun TrackRow(
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     onChangeArtwork: (() -> Unit)? = null,
-    onInspectTrack: (() -> Unit)? = null
+    onInspectTrack: (() -> Unit)? = null,
+    subtitleSuffix: String? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -225,7 +231,13 @@ fun TrackRow(
                         }
                     )
                 }
-                .clickable(onClick = onClick)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuExpanded = true
+                    }
+                )
                 .padding(horizontal = 6.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -238,13 +250,32 @@ fun TrackRow(
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = if (isPlayingCurrent) LiquidColors.Accent else LiquidColors.TextPrimary
             )
-            Text(
-                text = "${track.artist} · ${formatDuration(track.durationMs)}",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = LiquidColors.TextSecondary
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = buildString {
+                        append(track.artist)
+                        append(" · ")
+                        append(formatDuration(track.durationMs))
+                        if (!subtitleSuffix.isNullOrBlank()) {
+                            append(" · ")
+                            append(subtitleSuffix)
+                        }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidColors.TextSecondary,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                TrackBadgeRow(
+                    track = track,
+                    compact = true,
+                    showLocalSource = false
+                )
+            }
         }
         if (onToggleFavorite != null) {
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
@@ -256,78 +287,32 @@ fun TrackRow(
                 )
             }
         }
-        if (onStartRadio != null || onPlayNext != null || onAddToQueue != null || onAddToPlaylist != null || onChangeArtwork != null || onInspectTrack != null) {
-            Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More options",
-                        tint = LiquidColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    if (onStartRadio != null) {
-                        DropdownMenuItem(
-                            text = { Text("Start radio") },
-                            onClick = {
-                                menuExpanded = false
-                                onStartRadio()
-                            }
-                        )
-                    }
-                    if (onPlayNext != null) {
-                        DropdownMenuItem(
-                            text = { Text("Play next") },
-                            onClick = {
-                                menuExpanded = false
-                                onPlayNext()
-                            }
-                        )
-                    }
-                    if (onAddToQueue != null) {
-                        DropdownMenuItem(
-                            text = { Text("Add to queue") },
-                            onClick = {
-                                menuExpanded = false
-                                onAddToQueue()
-                            }
-                        )
-                    }
-                    if (onAddToPlaylist != null) {
-                        DropdownMenuItem(
-                            text = { Text("Add to playlist") },
-                            onClick = {
-                                menuExpanded = false
-                                onAddToPlaylist()
-                            }
-                        )
-                    }
-                    if (onChangeArtwork != null) {
-                        DropdownMenuItem(
-                            text = { Text("Change Artwork") },
-                            onClick = {
-                                menuExpanded = false
-                                onChangeArtwork()
-                            }
-                        )
-                    }
-                    if (onInspectTrack != null) {
-                        DropdownMenuItem(
-                            text = { Text("Info & Edit Tags") },
-                            onClick = {
-                                menuExpanded = false
-                                onInspectTrack()
-                            }
-                        )
-                    }
-                }
-            }
+        IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "More options",
+                tint = LiquidColors.TextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
+    }
+
+    if (menuExpanded) {
+        TrackContextActionSheet(
+            track = track,
+            isFavorite = isFavorite,
+            onDismiss = { menuExpanded = false },
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            onDownload = onDownload,
+            onToggleFavorite = onToggleFavorite,
+            onStartRadio = onStartRadio,
+            onChangeArtwork = onChangeArtwork,
+            onInspectTrack = onInspectTrack,
+            onShare = onShare
+        )
     }
 }
 

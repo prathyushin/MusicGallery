@@ -69,7 +69,9 @@ import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.playback.DetectedAudioOutput
 import com.prathyushin.musicgallery.ui.components.AudioOutputPill
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
+import com.prathyushin.musicgallery.data.AudioTechnicalInfo
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
+import com.prathyushin.musicgallery.ui.components.TrackBadgeRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import com.prathyushin.musicgallery.ui.motion.rememberReducedMotion
 import com.prathyushin.musicgallery.ui.motion.tactilePress
@@ -107,6 +109,12 @@ fun GlassPlayerNowPlayingStage(
     val typeTokens = LocalMusicGalleryType.current
 
     var showLyrics by remember(track.id) { mutableStateOf(false) }
+    var audioTechInfo by remember(track.id) { mutableStateOf<AudioTechnicalInfo?>(null) }
+    LaunchedEffect(track.id) {
+        audioTechInfo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { AudioInspector.inspect(context, track) }.getOrNull()
+        }
+    }
     var lyrics by remember(track.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
     var audioBadge by remember(track.id) { mutableStateOf<String?>(null) }
 
@@ -312,6 +320,13 @@ fun GlassPlayerNowPlayingStage(
                         color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TrackBadgeRow(
+                        track = track,
+                        audioInfo = audioTechInfo,
+                        compact = false,
+                        showLocalSource = true
                     )
                 }
 

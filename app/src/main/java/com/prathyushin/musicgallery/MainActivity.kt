@@ -2935,7 +2935,7 @@ fun MusicGalleryApp(
                                             activeDetail = CollectionDetail(album.name, album.artist, album.tracks, albumId = album.id)
                                         },
                                         onOpenArtist = { artist ->
-                                            activeDetail = CollectionDetail(artist.name, "${artist.albumCount} albums", artist.tracks)
+                                            activeDetail = CollectionDetail(artist.name, "${artist.albumCount} albums", artist.tracks, isArtist = true)
                                         },
                                         onOpenFolder = { folder ->
                                             activeDetail = CollectionDetail(folder.name, folder.path, folder.tracks)
@@ -3470,7 +3470,7 @@ fun MusicGalleryApp(
                                         val artistGroup = artists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
                                         if (artistGroup != null) {
                                             showPlayer = false
-                                            activeDetail = CollectionDetail(artistGroup.name, "${artistGroup.albumCount} albums", artistGroup.tracks)
+                                            activeDetail = CollectionDetail(artistGroup.name, "${artistGroup.albumCount} albums", artistGroup.tracks, isArtist = true)
                                         }
                                     },
                                     showAudioInfo = showAudioInfoEnabled,

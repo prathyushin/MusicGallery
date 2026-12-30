@@ -634,6 +634,48 @@ class MusicGalleryDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME
         return list
     }
 
+    data class ArtistListeningStats(
+        val artistName: String,
+        val totalPlays: Int,
+        val totalListenedMs: Long,
+        val lastPlayedAtMs: Long?,
+        val playCountByTrackId: Map<Long, Int>
+    )
+
+    fun getArtistListeningStats(artistName: String): ArtistListeningStats {
+        val clean = artistName.trim()
+        if (clean.isBlank()) {
+            return ArtistListeningStats(artistName, 0, 0L, null, emptyMap())
+        }
+        var totalPlays = 0
+        var totalMs = 0L
+        var lastPlayed: Long? = null
+        val trackCounts = mutableMapOf<Long, Int>()
+        runCatching {
+            readableDatabase.rawQuery(
+                "SELECT track_id, duration_ms, played_at FROM play_events WHERE LOWER(artist) = LOWER(?) ORDER BY played_at DESC",
+                arrayOf(clean)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tid = cursor.getLong(0)
+                    val dur = cursor.getLong(1).coerceAtLeast(0L)
+                    val ts = cursor.getLong(2)
+                    totalPlays++
+                    totalMs += dur
+                    if (lastPlayed == null || ts > lastPlayed!!) lastPlayed = ts
+                    trackCounts[tid] = (trackCounts[tid] ?: 0) + 1
+                }
+            }
+        }
+        return ArtistListeningStats(
+            artistName = clean,
+            totalPlays = totalPlays,
+            totalListenedMs = totalMs,
+            lastPlayedAtMs = lastPlayed,
+            playCountByTrackId = trackCounts
+        )
+    }
+
     fun getAllPlayEvents(): List<PlayEventRow> {
         val rows = mutableListOf<PlayEventRow>()
         readableDatabase.rawQuery(

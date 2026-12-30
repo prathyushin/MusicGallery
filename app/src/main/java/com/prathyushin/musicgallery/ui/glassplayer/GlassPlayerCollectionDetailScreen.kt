@@ -16,6 +16,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.prathyushin.musicgallery.data.MusicGalleryDatabase
+import com.prathyushin.musicgallery.ui.components.TrackBadgeRow
+import com.prathyushin.musicgallery.ui.components.TrackContextActionSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -145,6 +155,7 @@ fun formatCollectionMetaLine(tracks: List<Track>, kindLabel: String = "ALBUM"): 
  * wide Play pill + 4 circular glass actions, tracked metadata line, animated live
  * equalizer bars on the playing track, and scroll-collapse signaling.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassPlayerCollectionDetailScreen(
     detail: CollectionDetail,
@@ -174,6 +185,20 @@ fun GlassPlayerCollectionDetailScreen(
     val listState = rememberLazyListState()
     val coverTrack = detail.tracks.firstOrNull()
     val coverVersion by ArtworkRepository.coverUpdateVersion.collectAsState()
+    val haptic = LocalHapticFeedback.current
+    val isArtistPage = remember(detail.isArtist, detail.playlistId, detail.albumId, detail.subtitle) {
+        detail.isArtist || (detail.playlistId == null && detail.albumId == null && detail.subtitle.contains("album", ignoreCase = true))
+    }
+    var artistStats by remember(detail.title, isArtistPage) {
+        mutableStateOf<MusicGalleryDatabase.ArtistListeningStats?>(null)
+    }
+    LaunchedEffect(detail.title, isArtistPage) {
+        if (isArtistPage) {
+            artistStats = withContext(Dispatchers.IO) {
+                runCatching { MusicGalleryDatabase(context.applicationContext).getArtistListeningStats(detail.title) }.getOrNull()
+            }
+        }
+    }
 
     var coverBitmap by remember(detail.playlistId, coverTrack?.albumId, coverTrack?.id, coverVersion) {
         mutableStateOf<Bitmap?>(null)
@@ -436,6 +461,127 @@ fun GlassPlayerCollectionDetailScreen(
                 }
             }
 
+            // 1.4. Artist Listening History Card
+            val stats = artistStats
+            if (isArtistPage && stats != null) {
+                item(key = "artist_listening_history") {
+                    val cardShape = RoundedCornerShape(22.dp)
+                    val totalMins = (stats.totalListenedMs / 60_000L).coerceAtLeast(0L)
+                    val timeLabel = when {
+                        totalMins >= 60L -> "${totalMins / 60L}h ${totalMins % 60L}m"
+                        totalMins > 0L -> "${totalMins}m"
+                        else -> "0m"
+                    }
+                    val lastPlayedLabel = stats.lastPlayedAtMs?.let { ts ->
+                        val diffDays = ((System.currentTimeMillis() - ts).coerceAtLeast(0L) / 86_400_000L)
+                        when {
+                            diffDays == 0L -> "Played today"
+                            diffDays == 1L -> "Played yesterday"
+                            diffDays < 30L -> "Played ${diffDays}d ago"
+                            else -> "Played ${diffDays / 30L}mo ago"
+                        }
+                    } ?: "Not played yet"
+                    val topTrack = remember(stats, detail.tracks) {
+                        val topId = stats.playCountByTrackId.maxByOrNull { it.value }?.key
+                        detail.tracks.firstOrNull { it.id == topId }
+                    }
+                    val topTrackPlays = topTrack?.let { stats.playCountByTrackId[it.id] ?: 0 } ?: 0
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 14.dp, bottom = 4.dp)
+                            .clip(cardShape)
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), cardShape)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = rawTheme.primaryText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Your Listening History",
+                                    style = typeTokens.audioSpecLabel.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = rawTheme.primaryText
+                                )
+                            }
+                            Text(
+                                text = lastPlayedLabel,
+                                style = typeTokens.audioSpecLabel.copy(fontSize = 11.sp),
+                                color = rawTheme.secondaryText
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "${stats.totalPlays}",
+                                    style = typeTokens.trackTitleRow.copy(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
+                                    color = rawTheme.primaryText
+                                )
+                                Text(
+                                    text = if (stats.totalPlays == 1) "Total play" else "Total plays",
+                                    style = typeTokens.audioSpecLabel.copy(fontSize = 11.sp),
+                                    color = rawTheme.secondaryText
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = timeLabel,
+                                    style = typeTokens.trackTitleRow.copy(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
+                                    color = rawTheme.primaryText
+                                )
+                                Text(
+                                    text = "Time listened",
+                                    style = typeTokens.audioSpecLabel.copy(fontSize = 11.sp),
+                                    color = rawTheme.secondaryText
+                                )
+                            }
+                        }
+                        if (topTrack != null && topTrackPlays > 0) {
+                            Text(
+                                text = "Most played: ${topTrack.title} ($topTrackPlays ${if (topTrackPlays == 1) "play" else "plays"})",
+                                style = typeTokens.albumMeta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                color = rawTheme.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // 1.5. Frosted Translucent Glass Featured Top Track Card
             val featuredTrack = detail.tracks.firstOrNull()
             if (featuredTrack != null) {
@@ -568,10 +714,17 @@ fun GlassPlayerCollectionDetailScreen(
                     var showTrackMenu by remember(track.id) { mutableStateOf(false) }
 
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        val trackPlays = artistStats?.playCountByTrackId?.get(track.id) ?: 0
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onPlayTracks(displayedTracks, index) }
+                                .combinedClickable(
+                                    onClick = { onPlayTracks(displayedTracks, index) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showTrackMenu = true
+                                    }
+                                )
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -605,14 +758,30 @@ fun GlassPlayerCollectionDetailScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (track.artist.isNotBlank() && !track.artist.equals(detail.subtitle, ignoreCase = true)) {
-                                    Text(
-                                        text = track.artist,
-                                        style = typeTokens.artistSubtitle.copy(fontSize = 12.5.sp),
-                                        color = rawTheme.secondaryText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                val subText = buildString {
+                                    if (track.artist.isNotBlank() && !track.artist.equals(detail.subtitle, ignoreCase = true)) {
+                                        append(track.artist)
+                                    }
+                                    if (trackPlays > 0) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("$trackPlays ${if (trackPlays == 1) "play" else "plays"}")
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (subText.isNotBlank()) {
+                                        Text(
+                                            text = subText,
+                                            style = typeTokens.artistSubtitle.copy(fontSize = 12.5.sp),
+                                            color = rawTheme.secondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    }
+                                    TrackBadgeRow(track = track, compact = true, showLocalSource = false)
                                 }
                             }
 
@@ -632,51 +801,34 @@ fun GlassPlayerCollectionDetailScreen(
                                 )
                             }
 
-                            // Overflow menu
-                            Box {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .clickable { showTrackMenu = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreHoriz,
-                                        contentDescription = "Track options",
-                                        tint = rawTheme.secondaryText,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showTrackMenu,
-                                    onDismissRequest = { showTrackMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Play Next") },
-                                        onClick = { showTrackMenu = false; onPlayNext(track) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add to Queue") },
-                                        onClick = { showTrackMenu = false; onAddToQueue(track) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add to Playlist") },
-                                        onClick = { showTrackMenu = false; onAddToPlaylist(track) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Start Radio") },
-                                        onClick = { showTrackMenu = false; onStartRadio(track) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Change Artwork") },
-                                        onClick = { showTrackMenu = false; onChangeTrackArtwork(track) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Audio Specs") },
-                                        onClick = { showTrackMenu = false; onInspectTrack(track) }
-                                    )
-                                }
+                            // Overflow menu -> Unified Liquid Glass Contextual Sheet
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showTrackMenu = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = "Track options",
+                                    tint = rawTheme.secondaryText,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            if (showTrackMenu) {
+                                TrackContextActionSheet(
+                                    track = track,
+                                    isFavorite = isFav,
+                                    onDismiss = { showTrackMenu = false },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onToggleFavorite = { onToggleFavorite(track.id) },
+                                    onStartRadio = { onStartRadio(track) },
+                                    onChangeArtwork = { onChangeTrackArtwork(track) },
+                                    onInspectTrack = { onInspectTrack(track) }
+                                )
                             }
                         }
 

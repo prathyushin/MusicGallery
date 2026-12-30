@@ -3,6 +3,16 @@ package com.prathyushin.musicgallery.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import android.widget.Toast
+import com.prathyushin.musicgallery.data.LibraryPinStore
+import com.prathyushin.musicgallery.data.PinTargetType
+import com.prathyushin.musicgallery.data.PinnedLibraryItem
+import com.prathyushin.musicgallery.ui.components.CollectionContextActionSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +107,7 @@ enum class LibraryTab(val label: String) {
     SONGS("Songs")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     tracks: List<Track>,
@@ -135,6 +146,13 @@ fun LibraryScreen(
     onDownloadTrack: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val downloadContext = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    LibraryPinStore.ensureLoaded(downloadContext)
+    val pinnedItems by LibraryPinStore.pinnedItems.collectAsState()
+    var contextAlbum by remember { mutableStateOf<AlbumGroup?>(null) }
+    var contextArtist by remember { mutableStateOf<ArtistGroup?>(null) }
+    var contextPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -198,9 +216,109 @@ fun LibraryScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        val downloadContext = LocalContext.current
         val downloadTasks by OfflineDownloadManager.tasks.collectAsState()
         val wifiOnlyDownloads by OfflineDownloadManager.wifiOnlyDownloads.collectAsState()
+
+        val allKnownTracksByPinKey = remember(tracks, savedStreamTracks) {
+            (tracks + savedStreamTracks).associateBy { LibraryPinStore.trackPinKey(it) }
+        }
+        val albumsByPinKey = remember(albums) {
+            albums.associateBy { LibraryPinStore.albumPinKey(it.name, it.artist) }
+        }
+        val artistsByPinKey = remember(artists) {
+            artists.associateBy { LibraryPinStore.artistPinKey(it.name) }
+        }
+        val playlistsByPinKey = remember(playlists) {
+            playlists.associateBy { LibraryPinStore.playlistPinKey(it.id, it.name) }
+        }
+
+        if (pinnedItems.isNotEmpty()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Pinned",
+                        color = LiquidColors.TextPrimary,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(pinnedItems.distinctBy { it.compositeId }, key = { "pin_${it.compositeId}" }) { pin ->
+                        val resolvedTrack = when (pin.type) {
+                            PinTargetType.TRACK -> allKnownTracksByPinKey[pin.key]
+                            PinTargetType.ALBUM -> albumsByPinKey[pin.key]?.tracks?.firstOrNull()
+                            PinTargetType.ARTIST -> artistsByPinKey[pin.key]?.tracks?.firstOrNull()
+                            PinTargetType.PLAYLIST -> {
+                                val pl = playlistsByPinKey[pin.key]
+                                pl?.trackIds?.firstOrNull()?.let { id ->
+                                    tracks.firstOrNull { it.id == id } ?: savedStreamTracks.firstOrNull { it.id == id }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .width(188.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (LiquidColors.isLightMode) Color.Black.copy(alpha = 0.045f)
+                                    else Color.White.copy(alpha = 0.07f)
+                                )
+                                .border(0.75.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        when (pin.type) {
+                                            PinTargetType.ALBUM -> albumsByPinKey[pin.key]?.let(onOpenAlbum)
+                                            PinTargetType.ARTIST -> artistsByPinKey[pin.key]?.let(onOpenArtist)
+                                            PinTargetType.PLAYLIST -> playlistsByPinKey[pin.key]?.let(onOpenPlaylist)
+                                            PinTargetType.TRACK -> allKnownTracksByPinKey[pin.key]?.let { t ->
+                                                onPlayTracks(listOf(t), 0)
+                                            }
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        LibraryPinStore.unpin(downloadContext, pin.type, pin.key)
+                                        Toast.makeText(downloadContext, "Unpinned '${pin.title}'", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TrackArtwork(
+                                track = resolvedTrack,
+                                size = 40.dp,
+                                cornerRadius = if (pin.type == PinTargetType.ARTIST) 20.dp else 10.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pin.title,
+                                    color = LiquidColors.TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = pin.type.label,
+                                    color = accentColor,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         when (selectedTab) {
             LibraryTab.DOWNLOADED -> {
@@ -634,12 +752,22 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
-                        items(albums.distinctBy { "${it.id}-${it.name}" }, key = { "${it.id}-${it.name}" }) { album ->
+                        val sortedAlbums = albums
+                            .distinctBy { "${it.id}-${it.name}" }
+                            .sortedByDescending { LibraryPinStore.isAlbumPinned(it) }
+                        items(sortedAlbums, key = { "${it.id}-${it.name}" }) { album ->
+                            val isPinnedAlbum = LibraryPinStore.isAlbumPinned(album)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onOpenAlbum(album) }
+                                    .combinedClickable(
+                                        onClick = { onOpenAlbum(album) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            contextAlbum = album
+                                        }
+                                    )
                                     .padding(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -660,6 +788,14 @@ fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                if (isPinnedAlbum) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = accentColor,
+                                        modifier = Modifier.padding(end = 8.dp).size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -677,12 +813,22 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 165.dp)
                     ) {
-                        items(artists.distinctBy { it.name }, key = { it.name }) { artist ->
+                        val sortedArtists = artists
+                            .distinctBy { it.name }
+                            .sortedByDescending { LibraryPinStore.isArtistPinned(it) }
+                        items(sortedArtists, key = { it.name }) { artist ->
+                            val isPinnedArtist = LibraryPinStore.isArtistPinned(artist)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onOpenArtist(artist) }
+                                    .combinedClickable(
+                                        onClick = { onOpenArtist(artist) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            contextArtist = artist
+                                        }
+                                    )
                                     .padding(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -704,6 +850,14 @@ fun LibraryScreen(
                                         text = "${artist.albumCount} albums · ${artist.tracks.size} songs",
                                         color = LiquidColors.TextSecondary,
                                         style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (isPinnedArtist) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = accentColor,
+                                        modifier = Modifier.padding(end = 8.dp).size(16.dp)
                                     )
                                 }
                             }
@@ -946,14 +1100,24 @@ fun LibraryScreen(
                         }
                     }
 
-                    items(playlists.distinctBy { it.id }, key = { it.id }) { playlist ->
+                    val sortedPlaylists = playlists
+                        .distinctBy { it.id }
+                        .sortedByDescending { LibraryPinStore.isPlaylistPinned(it) }
+                    items(sortedPlaylists, key = { it.id }) { playlist ->
                         val playlistTracks = remember(playlist.trackIds, tracksById) {
                             playlist.trackIds.mapNotNull { tracksById[it] }
                         }
+                        val isPinnedPl = LibraryPinStore.isPlaylistPinned(playlist)
                         CalmSurfaceCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenPlaylist(playlist) },
+                                .combinedClickable(
+                                    onClick = { onOpenPlaylist(playlist) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        contextPlaylist = playlist
+                                    }
+                                ),
                             shape = RoundedCornerShape(20.dp)
                         ) {
                             Row(
@@ -980,6 +1144,14 @@ fun LibraryScreen(
                                         text = "${playlist.trackIds.size} songs",
                                         color = LiquidColors.TextSecondary,
                                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                if (isPinnedPl) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = "Pinned",
+                                        tint = accentColor,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                                 IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
@@ -1104,6 +1276,79 @@ fun LibraryScreen(
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    contextAlbum?.let { album ->
+        val pinned = LibraryPinStore.isAlbumPinned(album)
+        CollectionContextActionSheet(
+            title = album.name,
+            subtitle = album.artist,
+            typeLabel = "Album",
+            trackCount = album.tracks.size,
+            coverTrack = album.tracks.firstOrNull(),
+            isPinned = pinned,
+            onDismiss = { contextAlbum = null },
+            onPlayAll = { if (album.tracks.isNotEmpty()) onPlayTracks(album.tracks, 0) },
+            onShuffle = { if (album.tracks.isNotEmpty()) onPlayTracks(album.tracks.shuffled(), 0) },
+            onTogglePin = {
+                val nowPinned = LibraryPinStore.toggleAlbumPin(downloadContext, album)
+                Toast.makeText(
+                    downloadContext,
+                    if (nowPinned) "Pinned '${album.name}' to Library" else "Unpinned '${album.name}'",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+
+    contextArtist?.let { artist ->
+        val pinned = LibraryPinStore.isArtistPinned(artist)
+        CollectionContextActionSheet(
+            title = artist.name,
+            subtitle = "${artist.albumCount} albums",
+            typeLabel = "Artist",
+            trackCount = artist.tracks.size,
+            coverTrack = artist.tracks.firstOrNull(),
+            isPinned = pinned,
+            onDismiss = { contextArtist = null },
+            onPlayAll = { if (artist.tracks.isNotEmpty()) onPlayTracks(artist.tracks, 0) },
+            onShuffle = { if (artist.tracks.isNotEmpty()) onPlayTracks(artist.tracks.shuffled(), 0) },
+            onTogglePin = {
+                val nowPinned = LibraryPinStore.toggleArtistPin(downloadContext, artist)
+                Toast.makeText(
+                    downloadContext,
+                    if (nowPinned) "Pinned '${artist.name}' to Library" else "Unpinned '${artist.name}'",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+
+    contextPlaylist?.let { playlist ->
+        val pinned = LibraryPinStore.isPlaylistPinned(playlist)
+        val plTracks = playlist.trackIds.mapNotNull { id ->
+            tracks.firstOrNull { it.id == id } ?: savedStreamTracks.firstOrNull { it.id == id }
+        }
+        CollectionContextActionSheet(
+            title = playlist.name,
+            subtitle = "${playlist.trackIds.size} songs",
+            typeLabel = "Playlist",
+            trackCount = playlist.trackIds.size,
+            coverTrack = plTracks.firstOrNull(),
+            isPinned = pinned,
+            onDismiss = { contextPlaylist = null },
+            onPlayAll = { if (plTracks.isNotEmpty()) onPlayTracks(plTracks, 0) },
+            onShuffle = { if (plTracks.isNotEmpty()) onPlayTracks(plTracks.shuffled(), 0) },
+            onTogglePin = {
+                val nowPinned = LibraryPinStore.togglePlaylistPin(downloadContext, playlist, plTracks.firstOrNull()?.artworkUri)
+                Toast.makeText(
+                    downloadContext,
+                    if (nowPinned) "Pinned '${playlist.name}' to Library" else "Unpinned '${playlist.name}'",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDelete = { onDeletePlaylist(playlist.id) }
         )
     }
 
