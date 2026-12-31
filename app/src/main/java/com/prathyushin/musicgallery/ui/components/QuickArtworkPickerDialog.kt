@@ -6,8 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +14,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -31,7 +37,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.prathyushin.musicgallery.data.CoverArtCandidate
@@ -105,25 +114,42 @@ fun QuickArtworkPickerDialog(
     }
 
     var onlineSearchText by remember(target) { mutableStateOf(target.defaultSearchQuery) }
+    var activeSearchQuery by remember(target) { mutableStateOf(target.defaultSearchQuery) }
     var directImageUrlText by remember(target) { mutableStateOf("") }
     var onlineLoading by remember(target) { mutableStateOf(false) }
+    var loadingMore by remember(target) { mutableStateOf(false) }
+    var currentPage by remember(target) { mutableIntStateOf(0) }
+    var canLoadMore by remember(target) { mutableStateOf(true) }
     var onlineCandidates by remember(target) { mutableStateOf<List<CoverArtCandidate>>(emptyList()) }
     var onlineError by remember(target) { mutableStateOf<String?>(null) }
+    val gridState = rememberLazyGridState()
 
     fun runOnlineSearch(query: String) {
         scope.launch {
+            val clean = query.trim()
             onlineLoading = true
+            loadingMore = false
             onlineError = null
             onlineCandidates = emptyList()
-            val clean = query.trim()
+            currentPage = 0
+            canLoadMore = true
+            activeSearchQuery = clean
             if (clean.length < 2) {
                 onlineLoading = false
+                canLoadMore = false
                 return@launch
             }
-            val raw = CoverArtFetcher.searchCovers(clean, limit = 15, includeWebImages = true)
             val isDefaultQuery = clean.equals(target.defaultSearchQuery.trim(), ignoreCase = true)
-            onlineCandidates = if (!isDefaultQuery) {
-                raw.take(12)
+            val rawWebFirst = !isDefaultQuery || target is QuickArtworkTarget.PlaylistTarget
+            val raw = CoverArtFetcher.searchCovers(
+                query = clean,
+                limit = 60,
+                includeWebImages = true,
+                page = 0,
+                rawWebFirst = rawWebFirst
+            )
+            onlineCandidates = if (rawWebFirst) {
+                raw
             } else {
                 val musicFirst = raw.filter { it.source != "Web" }
                 val webExtra = raw.filter { it.source == "Web" }
@@ -143,9 +169,48 @@ fun QuickArtworkPickerDialog(
                     ).map { it.first }
                     is QuickArtworkTarget.PlaylistTarget -> musicFirst
                 }
-                (rankedMusic.take(6) + webExtra.take(6)).distinctBy { it.artworkUrl }.take(12)
+                (rankedMusic + webExtra).distinctBy { it.artworkUrl }
             }
+            canLoadMore = onlineCandidates.isNotEmpty()
             onlineLoading = false
+        }
+    }
+
+    fun loadMoreOnlineResults() {
+        if (loadingMore || onlineLoading || !canLoadMore || activeSearchQuery.length < 2) return
+        scope.launch {
+            loadingMore = true
+            val nextPage = currentPage + 1
+            val more = CoverArtFetcher.searchCovers(
+                query = activeSearchQuery,
+                limit = 50,
+                includeWebImages = true,
+                page = nextPage,
+                rawWebFirst = true
+            )
+            val existingUrls = onlineCandidates.mapTo(HashSet()) { it.artworkUrl }
+            val fresh = more.filter { existingUrls.add(it.artworkUrl) }
+            if (fresh.isNotEmpty()) {
+                onlineCandidates = onlineCandidates + fresh
+                currentPage = nextPage
+            } else {
+                canLoadMore = false
+            }
+            loadingMore = false
+        }
+    }
+
+    // Auto-load next page when user scrolls near the bottom of the grid
+    val shouldAutoLoadMore by remember {
+        derivedStateOf {
+            val total = gridState.layoutInfo.totalItemsCount
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total >= 9 && lastVisible >= total - 6
+        }
+    }
+    LaunchedEffect(shouldAutoLoadMore, onlineCandidates.size) {
+        if (shouldAutoLoadMore && canLoadMore && !loadingMore && !onlineLoading) {
+            loadMoreOnlineResults()
         }
     }
 
@@ -175,10 +240,11 @@ fun QuickArtworkPickerDialog(
                 Toast.makeText(context, "Updated artwork for \"${target.displayTitle}\"", Toast.LENGTH_SHORT).show()
                 onDismiss()
             } else if (allowWebsiteExtract) {
-                val extracted = CoverArtFetcher.fetchImagesFromWebsite(imageUrl, limit = 15)
+                val extracted = CoverArtFetcher.fetchImagesFromWebsite(imageUrl, limit = 60)
                 onlineLoading = false
                 if (extracted.isNotEmpty()) {
                     onlineCandidates = extracted
+                    canLoadMore = false
                     onlineError = null
                 } else {
                     onlineError = "No downloadable photos found at that link. Try a direct image link or another search."
@@ -255,6 +321,8 @@ fun QuickArtworkPickerDialog(
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         placeholder = { Text("Search any photo, movie, artist, or song", style = MaterialTheme.typography.bodySmall) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runOnlineSearch(onlineSearchText) }),
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accentColor,
@@ -322,7 +390,7 @@ fun QuickArtworkPickerDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(110.dp),
+                                .height(160.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(color = accentColor, modifier = Modifier.size(28.dp))
@@ -336,27 +404,53 @@ fun QuickArtworkPickerDialog(
                         )
                     }
                     else -> {
-                        Column(
+                        Text(
+                            text = "${onlineCandidates.size} photos · Scroll for more",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiquidColors.TextSecondary
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            state = gridState,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 260.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .heightIn(min = 240.dp, max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            onlineCandidates.take(12).chunked(3).forEach { rowItems ->
-                                Row(
+                            items(
+                                items = onlineCandidates,
+                                key = { it.artworkUrl }
+                            ) { candidate ->
+                                OnlineCoverPreviewTile(
+                                    candidate = candidate,
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    rowItems.forEach { candidate ->
-                                        OnlineCoverPreviewTile(
-                                            candidate = candidate,
-                                            modifier = Modifier.weight(1f),
-                                            onSelect = { applyImageUrl(candidate.artworkUrl) }
-                                        )
-                                    }
-                                    repeat(3 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
+                                    onSelect = { applyImageUrl(candidate.artworkUrl) }
+                                )
+                            }
+                            if (canLoadMore || loadingMore) {
+                                item(span = { GridItemSpan(3) }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (loadingMore) {
+                                            CircularProgressIndicator(
+                                                color = accentColor,
+                                                modifier = Modifier.size(22.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            TextButton(onClick = { loadMoreOnlineResults() }) {
+                                                Text(
+                                                    text = "Load More Photos",
+                                                    color = accentColor,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

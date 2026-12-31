@@ -26,7 +26,8 @@ data class CoverArtCandidate(
     val artist: String,
     val album: String,
     val source: String = "iTunes",
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val thumbnailUrl: String = ""
 )
 
 data class BatchCoverFetchResult(
@@ -52,7 +53,11 @@ object CoverArtFetcher {
     private const val MIN_AUTO_MATCH_SCORE = 0.42f
     private const val BROWSER_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private const val DESKTOP_BROWSER_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private val failedLookups = ConcurrentHashMap.newKeySet<String>()
+    private val ddgVqdCache = ConcurrentHashMap<String, String>()
+    private val previewThumbCache = android.util.LruCache<String, Bitmap>(90)
 
     /**
      * Cleans noisy filenames / track titles before querying online cover databases
@@ -251,6 +256,7 @@ object CoverArtFetcher {
         accept: String = "application/json",
         userAgent: String = BROWSER_UA,
         referer: String? = null,
+        cookie: String? = null,
         maxBytes: Int = 1 * 1024 * 1024
     ): String? {
         return runCatching {
@@ -261,8 +267,12 @@ object CoverArtFetcher {
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
                 if (!referer.isNullOrBlank()) {
                     setRequestProperty("Referer", referer)
+                }
+                if (!cookie.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookie)
                 }
             }
             try {
@@ -311,21 +321,112 @@ object CoverArtFetcher {
         }
 
     /**
-     * Parses Bing public image search HTML (`murl` high-res URLs from across every website).
+     * Parses Bing public image search / async HTML (`murl` high-res URLs + `turl` fast thumbnails)
+     * from across every website without filtering.
      */
-    fun parseBingImageHtml(html: String, query: String = "", limit: Int = 18): List<CoverArtCandidate> {
+    fun parseBingImageHtml(html: String, query: String = "", limit: Int = 60): List<CoverArtCandidate> {
         if (html.isBlank()) return emptyList()
         val unescaped = html
             .replace("&quot;", "\"")
             .replace("&amp;", "&")
             .replace("\\u002f", "/")
             .replace("\\/", "/")
-        val murlRegex = Regex("\"murl\"\\s*:\\s*\"(https://[^\"]+)\"")
         val out = ArrayList<CoverArtCandidate>(limit)
         val seen = HashSet<String>()
-        for (match in murlRegex.findAll(unescaped)) {
+
+        // Match full Bing metadata objects so we can pair each murl with its fast turl + title
+        val itemRegex = Regex("\\{[^{}]*\"murl\"\\s*:\\s*\"(https?://[^\"]+)\"[^{}]*\\}")
+        val turlRegex = Regex("\"turl\"\\s*:\\s*\"(https?://[^\"]+)\"")
+        val titleRegex = Regex("\"t\"\\s*:\\s*\"([^\"]+)\"")
+        for (match in itemRegex.findAll(unescaped)) {
             if (out.size >= limit) break
-            val imgUrl = match.groupValues[1].trim()
+            val block = match.value
+            val imgUrl = match.groupValues[1].trim().replaceFirst("http://", "https://")
+            if (!isUsableWebPhotoUrl(imgUrl) || !seen.add(imgUrl)) continue
+            val thumbUrl = turlRegex.find(block)?.groupValues?.get(1)?.trim()
+                ?.replaceFirst("http://", "https://")
+                ?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it) }
+                .orEmpty()
+            val itemTitle = titleRegex.find(block)?.groupValues?.get(1)?.trim()
+                ?.ifBlank { query.ifBlank { "Web photo" } }
+                ?: query.ifBlank { "Web photo" }
+            out += CoverArtCandidate(
+                artworkUrl = imgUrl,
+                title = itemTitle,
+                artist = extractHostLabel(imgUrl),
+                album = "",
+                source = "Web",
+                thumbnailUrl = thumbUrl
+            )
+        }
+
+        // Fallback plain murl extraction if Bing changes object nesting
+        if (out.size < limit) {
+            val murlRegex = Regex("\"murl\"\\s*:\\s*\"(https?://[^\"]+)\"")
+            for (match in murlRegex.findAll(unescaped)) {
+                if (out.size >= limit) break
+                val imgUrl = match.groupValues[1].trim().replaceFirst("http://", "https://")
+                if (!isUsableWebPhotoUrl(imgUrl) || !seen.add(imgUrl)) continue
+                out += CoverArtCandidate(
+                    artworkUrl = imgUrl,
+                    title = query.ifBlank { "Web photo" },
+                    artist = extractHostLabel(imgUrl),
+                    album = "",
+                    source = "Web"
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * Parses DuckDuckGo image search JSON (`results[].image` + `results[].thumbnail`) from every website.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun parseDuckDuckGoImageJson(json: String, query: String = "", limit: Int = 60): List<CoverArtCandidate> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val root = MiniJsonParser(json).parseObject()
+            val arr = root["results"] as? List<Any?> ?: return emptyList()
+            val out = ArrayList<CoverArtCandidate>(minOf(arr.size, limit))
+            val seen = HashSet<String>()
+            for (entry in arr) {
+                if (out.size >= limit) break
+                val obj = entry as? Map<String, Any?> ?: continue
+                val imgUrl = (obj["image"] as? String)?.trim()?.replaceFirst("http://", "https://").orEmpty()
+                if (!isUsableWebPhotoUrl(imgUrl) || !seen.add(imgUrl)) continue
+                val thumbUrl = (obj["thumbnail"] as? String)?.trim()?.replaceFirst("http://", "https://")
+                    ?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it) }
+                    .orEmpty()
+                val title = (obj["title"] as? String)?.trim().orEmpty().ifBlank { query.ifBlank { "Web photo" } }
+                out += CoverArtCandidate(
+                    artworkUrl = imgUrl,
+                    title = title,
+                    artist = extractHostLabel(imgUrl),
+                    album = "",
+                    source = "Web",
+                    thumbnailUrl = thumbUrl
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Parses Yahoo Images search HTML (`vm=p` unfiltered) for raw web photo URLs.
+     */
+    fun parseYahooImageHtml(html: String, query: String = "", limit: Int = 45): List<CoverArtCandidate> {
+        if (html.isBlank()) return emptyList()
+        val unescaped = html
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("\\/", "/")
+        val out = ArrayList<CoverArtCandidate>(limit)
+        val seen = HashSet<String>()
+        val iurlRegex = Regex("\"iurl\"\\s*:\\s*\"(https?://[^\"]+)\"")
+        for (match in iurlRegex.findAll(unescaped)) {
+            if (out.size >= limit) break
+            val imgUrl = match.groupValues[1].trim().replaceFirst("http://", "https://")
             if (!isUsableWebPhotoUrl(imgUrl) || !seen.add(imgUrl)) continue
             out += CoverArtCandidate(
                 artworkUrl = imgUrl,
@@ -339,39 +440,11 @@ object CoverArtFetcher {
     }
 
     /**
-     * Parses DuckDuckGo image search JSON (`results[].image` full-resolution URLs from every website).
+     * Searches Bing Images (unfiltered `adlt=off` + `SRCHHPGUSR=ADLT=OFF`),
+     * DuckDuckGo Images (unfiltered `p=-1`), and Yahoo Images (unfiltered `vm=p`) in parallel,
+     * with full pagination (`page = 0, 1, 2, ...`) for raw scrollable web photo results.
      */
-    @Suppress("UNCHECKED_CAST")
-    fun parseDuckDuckGoImageJson(json: String, query: String = "", limit: Int = 18): List<CoverArtCandidate> {
-        if (json.isBlank()) return emptyList()
-        return runCatching {
-            val root = MiniJsonParser(json).parseObject()
-            val arr = root["results"] as? List<Any?> ?: return emptyList()
-            val out = ArrayList<CoverArtCandidate>(minOf(arr.size, limit))
-            val seen = HashSet<String>()
-            for (entry in arr) {
-                if (out.size >= limit) break
-                val obj = entry as? Map<String, Any?> ?: continue
-                val imgUrl = (obj["image"] as? String)?.trim().orEmpty()
-                if (!isUsableWebPhotoUrl(imgUrl) || !seen.add(imgUrl)) continue
-                val title = (obj["title"] as? String)?.trim().orEmpty().ifBlank { query.ifBlank { "Web photo" } }
-                out += CoverArtCandidate(
-                    artworkUrl = imgUrl,
-                    title = title,
-                    artist = extractHostLabel(imgUrl),
-                    album = "",
-                    source = "Web"
-                )
-            }
-            out
-        }.getOrDefault(emptyList())
-    }
-
-    /**
-     * Searches Bing Images (unfiltered `adlt=off`) and DuckDuckGo Images (unfiltered `p=-1`),
-     * plus Wikipedia/Wikimedia fallback, to find accurate photos from across every website.
-     */
-    suspend fun searchWebImages(query: String, limit: Int = 18): List<CoverArtCandidate> =
+    suspend fun searchWebImages(query: String, limit: Int = 60, page: Int = 0): List<CoverArtCandidate> =
         withContext(Dispatchers.IO) {
             val clean = InputSanitizer.sanitizeSearchQuery(query, maxLength = 120)
             if (clean.length < 2) return@withContext emptyList()
@@ -380,63 +453,116 @@ object CoverArtFetcher {
             val results = ArrayList<CoverArtCandidate>()
             val seen = HashSet<String>()
 
-            fun addAll(list: List<CoverArtCandidate>) {
-                for (item in list) {
-                    if (results.size >= limit) break
-                    if (seen.add(item.artworkUrl)) results += item
+            fun addOne(item: CoverArtCandidate) {
+                if (results.size < limit && seen.add(item.artworkUrl)) {
+                    results += item
                 }
             }
 
-            // 1. DuckDuckGo & Bing unfiltered web image search in parallel
-            val (ddg, bing) = coroutineScope {
-                val ddgDeferred = async { searchDuckDuckGoImages(clean, encoded, limit) }
-                val bingDeferred = async { searchBingImages(clean, encoded, limit) }
-                ddgDeferred.await() to bingDeferred.await()
+            // 1. Bing Async, DuckDuckGo, and Yahoo unfiltered web image search in parallel
+            val (bing, ddg, yahoo) = coroutineScope {
+                val bingDeferred = async { searchBingImages(clean, encoded, limit = 40, page = page) }
+                val ddgDeferred = async { searchDuckDuckGoImages(clean, encoded, limit = 50, page = page) }
+                val yahooDeferred = async { searchYahooImages(clean, encoded, limit = 35, page = page) }
+                Triple(bingDeferred.await(), ddgDeferred.await(), yahooDeferred.await())
             }
 
-            val maxLen = maxOf(ddg.size, bing.size)
+            val maxLen = maxOf(bing.size, ddg.size, yahoo.size)
             for (i in 0 until maxLen) {
-                if (i < bing.size) addAll(listOf(bing[i]))
-                if (i < ddg.size) addAll(listOf(ddg[i]))
+                if (i < bing.size) addOne(bing[i])
+                if (i < ddg.size) addOne(ddg[i])
+                if (i < yahoo.size) addOne(yahoo[i])
             }
 
-            // 2. Wikipedia page-image fallback if search engines return very few hits
-            if (results.size < 4) {
-                addAll(searchWikipediaImages(clean, encoded, limit = 8))
+            // 2. Wikipedia page-image fallback only on page 0 if search engines return very few hits
+            if (page == 0 && results.size < 6) {
+                searchWikipediaImages(clean, encoded, limit = 12).forEach { addOne(it) }
             }
 
             results.take(limit)
         }
 
-    private fun searchBingImages(query: String, encodedQuery: String, limit: Int): List<CoverArtCandidate> {
-        val url = "https://www.bing.com/images/search?q=$encodedQuery&adlt=off&first=1&form=HDRSC2"
-        val html = fetchText(
-            url = url,
+    private fun searchBingImages(
+        query: String,
+        encodedQuery: String,
+        limit: Int,
+        page: Int = 0
+    ): List<CoverArtCandidate> {
+        val first = 1 + (page.coerceAtLeast(0) * 35)
+        val asyncUrl = "https://www.bing.com/images/async?q=$encodedQuery&first=$first&count=35&adlt=off&mmasync=1"
+        val asyncHtml = fetchText(
+            url = asyncUrl,
             accept = "text/html,application/xhtml+xml,*/*;q=0.8",
-            userAgent = BROWSER_UA,
+            userAgent = DESKTOP_BROWSER_UA,
+            referer = "https://www.bing.com/images/search?q=$encodedQuery&adlt=off",
+            cookie = "SRCHHPGUSR=ADLT=OFF",
+            maxBytes = 2 * 1024 * 1024
+        )
+        val parsedAsync = if (!asyncHtml.isNullOrBlank()) {
+            parseBingImageHtml(asyncHtml, query = query, limit = limit)
+        } else {
+            emptyList()
+        }
+        if (parsedAsync.isNotEmpty() || page > 0) return parsedAsync
+
+        val fallbackUrl = "https://www.bing.com/images/search?q=$encodedQuery&adlt=off&first=1&form=HDRSC2"
+        val fallbackHtml = fetchText(
+            url = fallbackUrl,
+            accept = "text/html,application/xhtml+xml,*/*;q=0.8",
+            userAgent = DESKTOP_BROWSER_UA,
+            cookie = "SRCHHPGUSR=ADLT=OFF",
             maxBytes = 2 * 1024 * 1024
         ) ?: return emptyList()
-        return parseBingImageHtml(html, query = query, limit = limit)
+        return parseBingImageHtml(fallbackHtml, query = query, limit = limit)
     }
 
-    private fun searchDuckDuckGoImages(query: String, encodedQuery: String, limit: Int): List<CoverArtCandidate> {
-        val tokenPage = fetchText(
-            url = "https://duckduckgo.com/?q=$encodedQuery&iax=images&ia=images",
-            accept = "text/html,application/xhtml+xml,*/*;q=0.8",
-            userAgent = BROWSER_UA
-        ) ?: return emptyList()
-        val vqdMatch = Regex("""vqd=['"]?([0-9a-zA-Z_-]+)['"]?""").find(tokenPage)
-            ?: Regex("""vqd=([0-9-]+)""").find(tokenPage)
-            ?: return emptyList()
-        val vqd = vqdMatch.groupValues[1]
-        val apiUrl = "https://duckduckgo.com/i.js?l=us-en&o=json&q=$encodedQuery&vqd=$vqd&f=,,,,,&p=-1"
+    private fun searchDuckDuckGoImages(
+        query: String,
+        encodedQuery: String,
+        limit: Int,
+        page: Int = 0
+    ): List<CoverArtCandidate> {
+        val cacheKey = query.lowercase()
+        val vqd = ddgVqdCache[cacheKey] ?: run {
+            val tokenPage = fetchText(
+                url = "https://duckduckgo.com/?q=$encodedQuery&iax=images&ia=images",
+                accept = "text/html,application/xhtml+xml,*/*;q=0.8",
+                userAgent = DESKTOP_BROWSER_UA
+            ) ?: return emptyList()
+            val vqdMatch = Regex("""vqd=['"]?([0-9a-zA-Z_-]+)['"]?""").find(tokenPage)
+                ?: Regex("""vqd=([0-9-]+)""").find(tokenPage)
+                ?: return emptyList()
+            vqdMatch.groupValues[1].also {
+                if (ddgVqdCache.size > 40) ddgVqdCache.clear()
+                ddgVqdCache[cacheKey] = it
+            }
+        }
+        val offset = page.coerceAtLeast(0) * 50
+        val apiUrl = "https://duckduckgo.com/i.js?l=us-en&o=json&q=$encodedQuery&vqd=$vqd&f=,,,,,&p=-1&s=$offset"
         val json = fetchText(
             url = apiUrl,
             accept = "application/json",
-            userAgent = BROWSER_UA,
+            userAgent = DESKTOP_BROWSER_UA,
             referer = "https://duckduckgo.com/"
         ) ?: return emptyList()
         return parseDuckDuckGoImageJson(json, query = query, limit = limit)
+    }
+
+    private fun searchYahooImages(
+        query: String,
+        encodedQuery: String,
+        limit: Int,
+        page: Int = 0
+    ): List<CoverArtCandidate> {
+        val offset = 1 + (page.coerceAtLeast(0) * 40)
+        val url = "https://images.search.yahoo.com/search/images?p=$encodedQuery&vm=p&b=$offset"
+        val html = fetchText(
+            url = url,
+            accept = "text/html,application/xhtml+xml,*/*;q=0.8",
+            userAgent = DESKTOP_BROWSER_UA,
+            maxBytes = 2 * 1024 * 1024
+        ) ?: return emptyList()
+        return parseYahooImageHtml(html, query = query, limit = limit)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -554,12 +680,24 @@ object CoverArtFetcher {
      */
     suspend fun searchCovers(
         query: String,
-        limit: Int = 12,
-        includeWebImages: Boolean = true
+        limit: Int = 60,
+        includeWebImages: Boolean = true,
+        page: Int = 0,
+        rawWebFirst: Boolean = false
     ): List<CoverArtCandidate> =
         withContext(Dispatchers.IO) {
             val clean = InputSanitizer.sanitizeSearchQuery(query, maxLength = 120)
             if (clean.length < 2) return@withContext emptyList()
+            val safeLimit = limit.coerceIn(1, 120)
+
+            // Pagination pages (page >= 1) fetch fresh raw web images directly
+            if (page > 0) {
+                return@withContext if (includeWebImages) {
+                    searchWebImages(clean, limit = safeLimit, page = page)
+                } else {
+                    emptyList()
+                }
+            }
 
             val combined = ArrayList<CoverArtCandidate>()
             val seenUrls = HashSet<String>()
@@ -574,27 +712,65 @@ object CoverArtFetcher {
 
             if (includeWebImages) {
                 val (web, itunes, deezer) = coroutineScope {
-                    val webDeferred = async { searchWebImages(clean, limit = limit) }
-                    val itunesDeferred = async { searchItunesCovers(clean, limit = limit) }
-                    val deezerDeferred = async { searchDeezerCovers(clean, limit = limit) }
+                    val webDeferred = async { searchWebImages(clean, limit = safeLimit, page = 0) }
+                    val itunesDeferred = async { searchItunesCovers(clean, limit = 16) }
+                    val deezerDeferred = async { searchDeezerCovers(clean, limit = 16) }
                     Triple(webDeferred.await(), itunesDeferred.await(), deezerDeferred.await())
                 }
-                // Interleave web photos + music catalog covers so both general photos and album art appear up front
-                val maxLen = maxOf(web.size, itunes.size, deezer.size)
-                for (i in 0 until maxLen) {
-                    if (i < web.size) appendUnique(listOf(web[i]))
-                    if (i < itunes.size) appendUnique(listOf(itunes[i]))
-                    if (i < deezer.size) appendUnique(listOf(deezer[i]))
+                if (rawWebFirst) {
+                    // Raw exact web search results first, music catalog appended after
+                    appendUnique(web)
+                    appendUnique(itunes)
+                    appendUnique(deezer)
+                } else {
+                    // Interleave web photos + music catalog covers
+                    val maxLen = maxOf(web.size, itunes.size, deezer.size)
+                    for (i in 0 until maxLen) {
+                        if (i < web.size) appendUnique(listOf(web[i]))
+                        if (i < itunes.size) appendUnique(listOf(itunes[i]))
+                        if (i < deezer.size) appendUnique(listOf(deezer[i]))
+                    }
                 }
             } else {
-                appendUnique(searchItunesCovers(clean, limit = limit))
-                appendUnique(searchDeezerCovers(clean, limit = limit))
+                appendUnique(searchItunesCovers(clean, limit = safeLimit))
+                appendUnique(searchDeezerCovers(clean, limit = safeLimit))
                 if (combined.size < 3) {
                     appendUnique(searchMusicBrainzCovers(clean, limit = 4))
                 }
             }
-            combined.take(limit.coerceIn(1, 24))
+            combined.take(safeLimit)
         }
+
+    /**
+     * Fast, memory-safe thumbnail downloader with in-memory LRU caching for scrollable photo grids.
+     * Falls back to [fallbackUrl] if [primaryUrl] fails.
+     */
+    suspend fun downloadPreviewThumbnail(
+        primaryUrl: String,
+        fallbackUrl: String = "",
+        maxDimPx: Int = 360
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val key = primaryUrl.ifBlank { fallbackUrl }
+        if (key.isBlank()) return@withContext null
+        previewThumbCache.get(key)?.let { if (!it.isRecycled) return@withContext it }
+
+        val raw: Bitmap = downloadBitmap(primaryUrl)
+            ?: (if (fallbackUrl.isNotBlank() && fallbackUrl != primaryUrl) downloadBitmap(fallbackUrl) else null)
+            ?: return@withContext null
+
+        val scaled = if (raw.width > maxDimPx || raw.height > maxDimPx) {
+            val ratio = maxDimPx.toFloat() / maxOf(raw.width, raw.height).toFloat()
+            val w = (raw.width * ratio).toInt().coerceAtLeast(1)
+            val h = (raw.height * ratio).toInt().coerceAtLeast(1)
+            runCatching { Bitmap.createScaledBitmap(raw, w, h, true) }.getOrDefault(raw).also {
+                if (it !== raw) raw.recycle()
+            }
+        } else {
+            raw
+        }
+        previewThumbCache.put(key, scaled)
+        scaled
+    }
 
     suspend fun downloadBitmap(imageUrl: String): Bitmap? = withContext(Dispatchers.IO) {
         if (!InputSanitizer.isSafePublicHttpsUrl(imageUrl)) return@withContext null

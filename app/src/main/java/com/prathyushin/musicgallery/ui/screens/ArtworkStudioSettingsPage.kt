@@ -229,11 +229,18 @@ internal fun ArtworkStudioSettingsPage(
                 onlineLoading = false
                 return@launch
             }
-            val raw = CoverArtFetcher.searchCovers(clean, limit = 15, includeWebImages = true)
             val isDefaultQuery = clean.equals(target.defaultSearchQuery.trim(), ignoreCase = true)
-            onlineCandidates = if (!isDefaultQuery) {
-                // Respect the user's exact custom web search order without re-ranking against old track metadata
-                raw.take(12)
+            val rawWebFirst = !isDefaultQuery || target is CoverEditTarget.PlaylistTarget
+            val raw = CoverArtFetcher.searchCovers(
+                query = clean,
+                limit = 60,
+                includeWebImages = true,
+                page = 0,
+                rawWebFirst = rawWebFirst
+            )
+            onlineCandidates = if (rawWebFirst) {
+                // Respect the user's exact custom web search order without re-ranking or truncation
+                raw
             } else {
                 val musicFirst = raw.filter { it.source != "Web" }
                 val webExtra = raw.filter { it.source == "Web" }
@@ -253,7 +260,7 @@ internal fun ArtworkStudioSettingsPage(
                     ).map { it.first }
                     is CoverEditTarget.PlaylistTarget -> musicFirst
                 }
-                (rankedMusic.take(6) + webExtra.take(6)).distinctBy { it.artworkUrl }.take(12)
+                (rankedMusic + webExtra).distinctBy { it.artworkUrl }
             }
             onlineLoading = false
         }
@@ -839,11 +846,11 @@ internal fun ArtworkStudioSettingsPage(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 260.dp)
+                                    .heightIn(min = 220.dp, max = 380.dp)
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                onlineCandidates.take(12).chunked(3).forEach { rowItems ->
+                                onlineCandidates.chunked(3).forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1154,8 +1161,11 @@ internal fun OnlineCoverPreviewTile(
     onSelect: () -> Unit
 ) {
     var bmp by remember(candidate.artworkUrl) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(candidate.artworkUrl) {
-        bmp = CoverArtFetcher.downloadBitmap(candidate.artworkUrl)
+    LaunchedEffect(candidate.artworkUrl, candidate.thumbnailUrl) {
+        bmp = CoverArtFetcher.downloadPreviewThumbnail(
+            primaryUrl = candidate.thumbnailUrl.ifBlank { candidate.artworkUrl },
+            fallbackUrl = candidate.artworkUrl
+        )
     }
     Column(
         modifier = modifier
