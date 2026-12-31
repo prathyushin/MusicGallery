@@ -1176,12 +1176,18 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_YT_FGS_START -> {
+                if (!isValidInternalToken(intent.getStringExtra(EXTRA_INTERNAL_TOKEN))) {
+                    return START_NOT_STICKY
+                }
                 val title = intent.getStringExtra(EXTRA_YT_TITLE).orEmpty().ifBlank { "Streaming World" }
                 val artist = intent.getStringExtra(EXTRA_YT_ARTIST).orEmpty()
                 startYtForegroundSession(title, artist)
                 return START_NOT_STICKY
             }
             ACTION_YT_FGS_STOP -> {
+                if (!isValidInternalToken(intent.getStringExtra(EXTRA_INTERNAL_TOKEN))) {
+                    return START_NOT_STICKY
+                }
                 stopYtForegroundSession(removeNotification = true)
                 return START_NOT_STICKY
             }
@@ -1632,6 +1638,20 @@ class MusicPlaybackService : MediaLibraryService() {
         const val ACTION_YT_FGS_STOP = "com.prathyushin.musicgallery.ACTION_YT_FGS_STOP"
         const val EXTRA_YT_TITLE = "extra_yt_title"
         const val EXTRA_YT_ARTIST = "extra_yt_artist"
+        const val EXTRA_INTERNAL_TOKEN = "extra_internal_token"
+
+        // Process-local cryptographic token preventing external apps from forging FGS/WakeLock intents
+        internal val INTERNAL_AUTH_TOKEN: String = ByteArray(24).also {
+            java.security.SecureRandom().nextBytes(it)
+        }.joinToString("") { "%02x".format(it) }
+
+        internal fun isValidInternalToken(candidate: String?): Boolean {
+            if (candidate.isNullOrBlank()) return false
+            return java.security.MessageDigest.isEqual(
+                candidate.toByteArray(Charsets.UTF_8),
+                INTERNAL_AUTH_TOKEN.toByteArray(Charsets.UTF_8)
+            )
+        }
         private const val YT_FGS_NOTIFICATION_ID = 44211
         const val CHANNEL_ID = "music_gallery_playback"
         const val EXTRA_OPEN_NOW_PLAYING = "com.prathyushin.musicgallery.OPEN_NOW_PLAYING"

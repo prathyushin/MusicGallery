@@ -27,16 +27,22 @@ class OfficialOAuthStore(context: Context) {
     fun getSpotifyClientId(): String = prefs.getString(KEY_SPOTIFY_CLIENT_ID, "").orEmpty()
 
     fun saveSpotifyAccessToken(token: String) {
-        prefs.edit().putString(KEY_SPOTIFY_ACCESS_TOKEN, token.trim()).apply()
+        val clean = token.trim()
+        val stored = if (clean.isEmpty()) "" else SecureCredentialCipher.encrypt(clean)
+        prefs.edit().putString(KEY_SPOTIFY_ACCESS_TOKEN, stored).apply()
     }
 
-    fun getSpotifyAccessToken(): String = prefs.getString(KEY_SPOTIFY_ACCESS_TOKEN, "").orEmpty()
+    fun getSpotifyAccessToken(): String =
+        SecureCredentialCipher.decrypt(prefs.getString(KEY_SPOTIFY_ACCESS_TOKEN, "").orEmpty())
 
     fun saveSpotifyPkceVerifier(verifier: String) {
-        prefs.edit().putString(KEY_SPOTIFY_PKCE_VERIFIER, verifier.trim()).apply()
+        val clean = verifier.trim()
+        val stored = if (clean.isEmpty()) "" else SecureCredentialCipher.encrypt(clean)
+        prefs.edit().putString(KEY_SPOTIFY_PKCE_VERIFIER, stored).apply()
     }
 
-    fun getSpotifyPkceVerifier(): String = prefs.getString(KEY_SPOTIFY_PKCE_VERIFIER, "").orEmpty()
+    fun getSpotifyPkceVerifier(): String =
+        SecureCredentialCipher.decrypt(prefs.getString(KEY_SPOTIFY_PKCE_VERIFIER, "").orEmpty())
 
     fun saveListenBrainzUsername(username: String) {
         prefs.edit().putString(KEY_LB_USERNAME, username.trim()).apply()
@@ -100,7 +106,21 @@ object SpotifyOfficialClient {
         return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 
-    fun buildAuthorizeUrl(clientId: String, codeChallenge: String): String {
+    fun generateOAuthState(): String {
+        val bytes = ByteArray(24)
+        SecureRandom().nextBytes(bytes)
+        return runCatching {
+            Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        }.getOrElse {
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+    }
+
+    fun buildAuthorizeUrl(
+        clientId: String,
+        codeChallenge: String,
+        state: String = generateOAuthState()
+    ): String {
         return Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
             .appendQueryParameter("client_id", clientId.trim())
             .appendQueryParameter("response_type", "code")
@@ -108,6 +128,7 @@ object SpotifyOfficialClient {
             .appendQueryParameter("scope", SCOPES)
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("code_challenge", codeChallenge)
+            .appendQueryParameter("state", state)
             .build()
             .toString()
     }

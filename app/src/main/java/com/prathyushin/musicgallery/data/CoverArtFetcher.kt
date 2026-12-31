@@ -260,21 +260,21 @@ object CoverArtFetcher {
         maxBytes: Int = 1 * 1024 * 1024
     ): String? {
         return runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                requestMethod = "GET"
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                if (!referer.isNullOrBlank()) {
-                    setRequestProperty("Referer", referer)
-                }
-                if (!cookie.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookie)
-                }
+            val headers = buildMap {
+                put("Accept", accept)
+                put("User-Agent", userAgent)
+                put("Accept-Language", "en-US,en;q=0.9")
+                if (!referer.isNullOrBlank()) put("Referer", referer)
+                if (!cookie.isNullOrBlank()) put("Cookie", cookie)
             }
+            val conn = InputSanitizer.openSafePublicHttpsConnection(
+                rawUrl = url,
+                allowHttpStream = false,
+                maxRedirects = 3,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+                headers = headers
+            )
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
                 conn.inputStream.use { InputSanitizer.readBoundedUtf8(it, maxBytes = maxBytes) }
@@ -779,22 +779,43 @@ object CoverArtFetcher {
                 val u = URL(imageUrl)
                 "${u.protocol}://${u.host}/"
             }.getOrNull()
-            val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                requestMethod = "GET"
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", BROWSER_UA)
-                setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                if (!origin.isNullOrBlank()) {
-                    setRequestProperty("Referer", origin)
-                }
+            val headers = buildMap {
+                put("User-Agent", BROWSER_UA)
+                put("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                if (!origin.isNullOrBlank()) put("Referer", origin)
             }
+            val conn = InputSanitizer.openSafePublicHttpsConnection(
+                rawUrl = imageUrl,
+                allowHttpStream = false,
+                maxRedirects = 3,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+                headers = headers
+            )
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
+                val bytes = java.io.ByteArrayOutputStream()
                 conn.inputStream.use { stream ->
-                    BitmapFactory.decodeStream(stream)
+                    InputSanitizer.copyBounded(stream, bytes, maxBytes = 12L * 1024L * 1024L)
                 }
+                val rawBytes = bytes.toByteArray()
+                if (rawBytes.isEmpty()) return@runCatching null
+                // Two-pass bounded decode to block decompression-bomb OOM crashes
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                    bounds.outWidth > 12_000 || bounds.outHeight > 12_000
+                ) {
+                    return@runCatching null
+                }
+                var sample = 1
+                while ((bounds.outWidth / sample) > MAX_CUSTOM_COVER_PX * 2 ||
+                    (bounds.outHeight / sample) > MAX_CUSTOM_COVER_PX * 2
+                ) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
             } finally {
                 conn.disconnect()
             }

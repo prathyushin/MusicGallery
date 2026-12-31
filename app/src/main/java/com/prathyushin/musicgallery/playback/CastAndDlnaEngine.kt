@@ -337,6 +337,7 @@ object DlnaProtocolHelper {
 internal class LanTrackHttpServer(private val appContext: Context) {
     private var serverSocket: ServerSocket? = null
     private val running = AtomicBoolean(false)
+    private val clientPool = java.util.concurrent.Executors.newFixedThreadPool(4)
     @Volatile private var activeToken: String = ""
     @Volatile private var activeTrack: Track? = null
     @Volatile private var activeMimeType: String = "audio/mpeg"
@@ -362,7 +363,7 @@ internal class LanTrackHttpServer(private val appContext: Context) {
             while (running.get() && !socket.isClosed) {
                 try {
                     val client = socket.accept()
-                    Thread({ handleClient(client) }, "MG-DLNA-Client").start()
+                    clientPool.execute { handleClient(client) }
                 } catch (_: Throwable) {
                     if (!running.get()) break
                 }
@@ -380,9 +381,11 @@ internal class LanTrackHttpServer(private val appContext: Context) {
             val path = parts.getOrNull(1).orEmpty()
 
             var rangeHeader: String? = null
-            while (true) {
+            var headerLines = 0
+            while (headerLines < 32) {
                 val line = reader.readLine() ?: break
                 if (line.isBlank()) break
+                headerLines++
                 if (line.startsWith("Range:", ignoreCase = true)) {
                     rangeHeader = line.substringAfter(':').trim()
                 }
@@ -391,7 +394,13 @@ internal class LanTrackHttpServer(private val appContext: Context) {
             val track = activeTrack
             val token = activeToken
             val out = sock.getOutputStream()
-            if (track == null || token.isBlank() || !path.contains(token)) {
+            val cleanPath = path.substringBefore('?').trim('/')
+            val pathToken = cleanPath.substringAfterLast('/').substringBefore('.')
+            val tokenValid = token.isNotBlank() && java.security.MessageDigest.isEqual(
+                pathToken.toByteArray(Charsets.UTF_8),
+                token.toByteArray(Charsets.UTF_8)
+            )
+            if (track == null || !tokenValid) {
                 out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                 out.flush()
                 return

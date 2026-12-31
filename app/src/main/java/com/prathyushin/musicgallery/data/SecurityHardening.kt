@@ -140,6 +140,7 @@ object InputSanitizer {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty() || CONTROL_CHARS.containsMatchIn(trimmed)) return false
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
         val scheme = uri.scheme?.lowercase().orEmpty()
         if (scheme != "https" && !(allowHttpStream && scheme == "http")) return false
         val host = uri.host?.lowercase()?.trim()?.trimEnd('.')?.removePrefix("[")?.removeSuffix("]").orEmpty()
@@ -147,17 +148,48 @@ object InputSanitizer {
         if (host == "localhost" || host == "::1" || host == "::" || host.endsWith(".local") || host.endsWith(".internal")) {
             return false
         }
-        if (host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff:")) {
-            return false
+        // Block obfuscated integer/hex/octal IPv4 literals (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
+        if (host.all { it.isDigit() } || host.startsWith("0x")) return false
+        val dotParts = host.split('.')
+        if (dotParts.size in 2..4 && dotParts.all { p -> p.isNotEmpty() && (p.all { it.isDigit() } || p.startsWith("0x")) }) {
+            if (dotParts.any { p -> p.startsWith("0x") || (p.length > 1 && p.startsWith("0")) }) {
+                return false
+            }
+        }
+        // Block all private/loopback/link-local/unspecified/IPv4-mapped IPv6 literals (expanded or compressed)
+        if (host.contains(':')) {
+            if (host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd") || host.contains("::ffff:")) {
+                return false
+            }
+            val addr = runCatching { java.net.InetAddress.getByName("[$host]") }.getOrNull() ?: return false
+            if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress || addr.isMulticastAddress
+            ) {
+                return false
+            }
+            val rawBytes = addr.address
+            if (rawBytes.size == 16 && (rawBytes[0].toInt() and 0xFE) == 0xFC) return false // fc00::/7 ULA
+            // Check IPv4-mapped IPv6 (::ffff:0:0/96)
+            if (rawBytes.size == 16 &&
+                (0 until 10).all { rawBytes[it].toInt() == 0 } &&
+                rawBytes[10] == 0xFF.toByte() && rawBytes[11] == 0xFF.toByte()
+            ) {
+                return false
+            }
         }
         if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("169.254.") ||
-            host.startsWith("192.168.") || host == "0.0.0.0"
+            host.startsWith("192.168.") || host.startsWith("0.") || host == "0.0.0.0"
         ) {
             return false
         }
         if (host.startsWith("172.")) {
             val second = host.removePrefix("172.").substringBefore('.').toIntOrNull()
             if (second != null && second in 16..31) return false
+        }
+        // Block CGNAT / Tailscale 100.64.0.0/10
+        if (host.startsWith("100.")) {
+            val second = host.removePrefix("100.").substringBefore('.').toIntOrNull()
+            if (second != null && second in 64..127) return false
         }
         return true
     }

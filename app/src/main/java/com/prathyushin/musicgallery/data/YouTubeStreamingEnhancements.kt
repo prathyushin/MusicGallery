@@ -122,17 +122,29 @@ object YouTubeDataApiClient {
         return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
+    fun generateOAuthState(): String {
+        val bytes = ByteArray(24)
+        SecureRandom().nextBytes(bytes)
+        return runCatching {
+            Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }.getOrElse {
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+    }
+
     fun buildGoogleOAuthUrl(
         clientId: String,
         codeChallenge: String,
-        redirectUri: String = DEFAULT_REDIRECT_URI
+        redirectUri: String = DEFAULT_REDIRECT_URI,
+        state: String = generateOAuthState()
     ): String {
         val encClient = URLEncoder.encode(clientId.trim(), "UTF-8")
         val encRedirect = URLEncoder.encode(redirectUri, "UTF-8")
         val encScope = URLEncoder.encode(YOUTUBE_READONLY_SCOPE, "UTF-8")
         val encChallenge = URLEncoder.encode(codeChallenge, "UTF-8")
+        val encState = URLEncoder.encode(state, "UTF-8")
         return "$GOOGLE_OAUTH_AUTH_URL?client_id=$encClient&redirect_uri=$encRedirect" +
-            "&response_type=code&scope=$encScope&access_type=offline&code_challenge=$encChallenge&code_challenge_method=S256"
+            "&response_type=code&scope=$encScope&access_type=offline&code_challenge=$encChallenge&code_challenge_method=S256&state=$encState"
     }
 
     suspend fun searchMusicVideos(

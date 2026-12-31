@@ -424,6 +424,7 @@ class YtClientMediaNotificationBridge(
             runCatching {
                 val intent = Intent(appContext, MusicPlaybackService::class.java).apply {
                     action = MusicPlaybackService.ACTION_YT_FGS_START
+                    putExtra(MusicPlaybackService.EXTRA_INTERNAL_TOKEN, MusicPlaybackService.INTERNAL_AUTH_TOKEN)
                     putExtra(MusicPlaybackService.EXTRA_YT_TITLE, title)
                     putExtra(MusicPlaybackService.EXTRA_YT_ARTIST, artist)
                 }
@@ -434,6 +435,7 @@ class YtClientMediaNotificationBridge(
             runCatching {
                 val intent = Intent(appContext, MusicPlaybackService::class.java).apply {
                     action = MusicPlaybackService.ACTION_YT_FGS_STOP
+                    putExtra(MusicPlaybackService.EXTRA_INTERNAL_TOKEN, MusicPlaybackService.INTERNAL_AUTH_TOKEN)
                 }
                 appContext.startService(intent)
             }
