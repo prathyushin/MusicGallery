@@ -20,29 +20,36 @@ import java.security.SecureRandom
 class OfficialOAuthStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun saveSpotifyClientId(clientId: String) {
-        prefs.edit().putString(KEY_SPOTIFY_CLIENT_ID, clientId.trim()).apply()
+    private fun readEncrypted(key: String): String {
+        val raw = prefs.getString(key, "").orEmpty()
+        if (raw.isEmpty()) return ""
+        val plain = SecureCredentialCipher.decrypt(raw)
+        if (!SecureCredentialCipher.isEncrypted(raw) && plain.isNotEmpty()) {
+            runCatching { prefs.edit().putString(key, SecureCredentialCipher.encrypt(plain)).apply() }
+        }
+        return plain
     }
 
-    fun getSpotifyClientId(): String = prefs.getString(KEY_SPOTIFY_CLIENT_ID, "").orEmpty()
+    fun saveSpotifyClientId(clientId: String) {
+        val clean = clientId.trim()
+        prefs.edit().putString(KEY_SPOTIFY_CLIENT_ID, SecureCredentialCipher.encrypt(clean)).apply()
+    }
+
+    fun getSpotifyClientId(): String = readEncrypted(KEY_SPOTIFY_CLIENT_ID)
 
     fun saveSpotifyAccessToken(token: String) {
         val clean = token.trim()
-        val stored = if (clean.isEmpty()) "" else SecureCredentialCipher.encrypt(clean)
-        prefs.edit().putString(KEY_SPOTIFY_ACCESS_TOKEN, stored).apply()
+        prefs.edit().putString(KEY_SPOTIFY_ACCESS_TOKEN, SecureCredentialCipher.encrypt(clean)).apply()
     }
 
-    fun getSpotifyAccessToken(): String =
-        SecureCredentialCipher.decrypt(prefs.getString(KEY_SPOTIFY_ACCESS_TOKEN, "").orEmpty())
+    fun getSpotifyAccessToken(): String = readEncrypted(KEY_SPOTIFY_ACCESS_TOKEN)
 
     fun saveSpotifyPkceVerifier(verifier: String) {
         val clean = verifier.trim()
-        val stored = if (clean.isEmpty()) "" else SecureCredentialCipher.encrypt(clean)
-        prefs.edit().putString(KEY_SPOTIFY_PKCE_VERIFIER, stored).apply()
+        prefs.edit().putString(KEY_SPOTIFY_PKCE_VERIFIER, SecureCredentialCipher.encrypt(clean)).apply()
     }
 
-    fun getSpotifyPkceVerifier(): String =
-        SecureCredentialCipher.decrypt(prefs.getString(KEY_SPOTIFY_PKCE_VERIFIER, "").orEmpty())
+    fun getSpotifyPkceVerifier(): String = readEncrypted(KEY_SPOTIFY_PKCE_VERIFIER)
 
     fun saveListenBrainzUsername(username: String) {
         prefs.edit().putString(KEY_LB_USERNAME, username.trim()).apply()

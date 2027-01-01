@@ -52,11 +52,18 @@ class CommercialRemotesStore(context: Context) {
         SecureCredentialCipher.decrypt(prefs.getString(KEY_YT_API_KEY, "").orEmpty())
 
     fun saveYouTubeOAuthClientId(clientId: String) {
-        prefs.edit().putString(KEY_YT_OAUTH_CLIENT_ID, clientId.trim()).apply()
+        prefs.edit().putString(KEY_YT_OAUTH_CLIENT_ID, SecureCredentialCipher.encrypt(clientId.trim())).apply()
     }
 
-    fun loadYouTubeOAuthClientId(): String =
-        prefs.getString(KEY_YT_OAUTH_CLIENT_ID, "").orEmpty()
+    fun loadYouTubeOAuthClientId(): String {
+        val raw = prefs.getString(KEY_YT_OAUTH_CLIENT_ID, "").orEmpty()
+        if (raw.isEmpty()) return ""
+        val plain = SecureCredentialCipher.decrypt(raw)
+        if (!SecureCredentialCipher.isEncrypted(raw) && plain.isNotEmpty()) {
+            runCatching { prefs.edit().putString(KEY_YT_OAUTH_CLIENT_ID, SecureCredentialCipher.encrypt(plain)).apply() }
+        }
+        return plain
+    }
 
     fun saveYouTubeOAuthToken(token: String) {
         prefs.edit().putString(KEY_YT_OAUTH_TOKEN, SecureCredentialCipher.encrypt(token.trim())).apply()

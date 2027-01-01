@@ -1,6 +1,7 @@
 package com.prathyushin.musicgallery.youtube.data
 
 import android.content.Context
+import com.prathyushin.musicgallery.explorer.api.SharedCredentialCipher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -18,12 +19,18 @@ object YoutubeCatalogRepository {
 
     fun getApiKey(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_API_KEY, "").orEmpty().trim()
+        val raw = prefs.getString(KEY_API_KEY, "").orEmpty()
+        if (raw.isEmpty()) return ""
+        val plain = SharedCredentialCipher.decrypt(raw).trim()
+        if (!SharedCredentialCipher.isEncrypted(raw) && plain.isNotEmpty()) {
+            runCatching { prefs.edit().putString(KEY_API_KEY, SharedCredentialCipher.encrypt(plain)).apply() }
+        }
+        return plain
     }
 
     fun saveApiKey(context: Context, apiKey: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_API_KEY, apiKey.trim()).apply()
+        prefs.edit().putString(KEY_API_KEY, SharedCredentialCipher.encrypt(apiKey.trim())).apply()
     }
 
     fun buildOfficialSearchUrl(query: String): String {

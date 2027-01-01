@@ -49,14 +49,18 @@ object YoutubeOfficialCatalogClient {
 
     fun getApiKey(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return SecureCredentialCipher.decrypt(prefs.getString(KEY_API_KEY, "").orEmpty()).trim()
+        val raw = prefs.getString(KEY_API_KEY, "").orEmpty()
+        if (raw.isEmpty()) return ""
+        val plain = SecureCredentialCipher.decrypt(raw).trim()
+        if (!SecureCredentialCipher.isEncrypted(raw) && plain.isNotEmpty()) {
+            runCatching { prefs.edit().putString(KEY_API_KEY, SecureCredentialCipher.encrypt(plain)).apply() }
+        }
+        return plain
     }
 
     fun saveApiKey(context: Context, apiKey: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val clean = apiKey.trim()
-        val stored = if (clean.isEmpty()) "" else SecureCredentialCipher.encrypt(clean)
-        prefs.edit().putString(KEY_API_KEY, stored).apply()
+        prefs.edit().putString(KEY_API_KEY, SecureCredentialCipher.encrypt(apiKey.trim())).apply()
         cache.clear()
     }
 
