@@ -228,7 +228,13 @@ object PublicMusicChartsClient {
             )
         }
 
-        val preview = entry.previewUrl?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        val rawPreview = entry.previewUrl?.trim()
+        val upgradedPreview = when {
+            rawPreview.isNullOrBlank() -> null
+            rawPreview.startsWith("http://", ignoreCase = true) -> "https://" + rawPreview.substring(7)
+            else -> rawPreview
+        }
+        val preview = upgradedPreview?.takeIf { InputSanitizer.isSafePublicHttpsUrl(it) }
         if (preview != null) {
             val stableId = -((preview.hashCode().toLong() and 0x7FFFFFFFL) + 800_000_000L)
             val previewTrack = Track(

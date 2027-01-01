@@ -1300,10 +1300,14 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .width(164.dp)
                                                 .clickable {
-                                                    val idx = homeOnlinePicks.indexOfFirst {
-                                                        it.provider == catTrack.provider && it.id == catTrack.id
-                                                    }.coerceAtLeast(0)
-                                                    onPlayTracks(onlineTracks, idx)
+                                                    if (onPlayStreamTrack != null) {
+                                                        onPlayStreamTrack(catTrack.toTrack())
+                                                    } else {
+                                                        val idx = homeOnlinePicks.indexOfFirst {
+                                                            it.provider == catTrack.provider && it.id == catTrack.id
+                                                        }.coerceAtLeast(0)
+                                                        onPlayTracks(onlineTracks, idx)
+                                                    }
                                                 },
                                             shape = RoundedCornerShape(customization.cornerStyle.cardRadius)
                                         ) {

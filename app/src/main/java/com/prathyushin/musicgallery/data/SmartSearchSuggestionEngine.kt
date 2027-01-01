@@ -259,18 +259,32 @@ object SmartSearchSuggestionEngine {
 
         // 1. Typo / phonetic autocorrect candidate
         val corpus = buildList {
-            if (section == SearchSection.PODCAST) {
-                addAll(POPULAR_PODCAST_LEXICON)
-                addAll(podcastTitles)
-            } else {
-                addAll(POPULAR_MUSIC_LEXICON)
-                localTracks.forEach { t ->
-                    if (t.title.isNotBlank()) add(t.title)
-                    if (t.artist.isNotBlank() && !t.artist.equals("Unknown Artist", true)) add(t.artist)
-                    if (t.album.isNotBlank() && !t.album.equals("Unknown Album", true)) add(t.album)
+            when (section) {
+                SearchSection.PODCAST -> {
+                    addAll(podcastTitles)
+                    addAll(POPULAR_PODCAST_LEXICON)
                 }
-                addAll(localAlbums)
-                addAll(localPlaylists)
+                SearchSection.ALBUM -> {
+                    addAll(localAlbums)
+                    localTracks.forEach { t ->
+                        if (t.album.isNotBlank() && !t.album.equals("Unknown Album", true)) add(t.album)
+                    }
+                    addAll(POPULAR_MUSIC_LEXICON)
+                }
+                SearchSection.PLAYLIST -> {
+                    addAll(localPlaylists)
+                    addAll(POPULAR_MUSIC_LEXICON)
+                }
+                else -> {
+                    localTracks.forEach { t ->
+                        if (t.title.isNotBlank()) add(t.title)
+                        if (t.artist.isNotBlank() && !t.artist.equals("Unknown Artist", true)) add(t.artist)
+                        if (t.album.isNotBlank() && !t.album.equals("Unknown Album", true)) add(t.album)
+                    }
+                    addAll(localAlbums)
+                    addAll(localPlaylists)
+                    addAll(POPULAR_MUSIC_LEXICON)
+                }
             }
         }
 
@@ -317,10 +331,16 @@ object SmartSearchSuggestionEngine {
                     .sortedByDescending { it.second }
                     .take(2)
                     .forEach { (name, _) ->
-                        results.putIfAbsent(
-                            name.lowercase(),
-                            SmartSearchSuggestion(text = name, subtitle = "Playlist", kind = SuggestionKind.LOCAL_PLAYLIST)
-                        )
+                        val key = name.lowercase()
+                        val existing = results[key]
+                        if (existing == null || existing.kind == SuggestionKind.DID_YOU_MEAN) {
+                            results[key] = SmartSearchSuggestion(
+                                text = name,
+                                subtitle = "Playlist",
+                                kind = SuggestionKind.LOCAL_PLAYLIST,
+                                isCorrection = existing?.isCorrection == true
+                            )
+                        }
                     }
             }
             // Albums
@@ -333,10 +353,16 @@ object SmartSearchSuggestionEngine {
                     .sortedByDescending { it.second }
                     .take(if (section == SearchSection.ALBUM) 4 else 2)
                     .forEach { (name, _) ->
-                        results.putIfAbsent(
-                            name.lowercase(),
-                            SmartSearchSuggestion(text = name, subtitle = "Album", kind = SuggestionKind.LOCAL_ALBUM)
-                        )
+                        val key = name.lowercase()
+                        val existing = results[key]
+                        if (existing == null || existing.kind == SuggestionKind.DID_YOU_MEAN) {
+                            results[key] = SmartSearchSuggestion(
+                                text = name,
+                                subtitle = "Album",
+                                kind = SuggestionKind.LOCAL_ALBUM,
+                                isCorrection = existing?.isCorrection == true
+                            )
+                        }
                     }
             }
             // Local Artists & Tracks
@@ -503,7 +529,18 @@ object SmartSearchSuggestionEngine {
         if (queryLower.isBlank() || targetLower.isBlank()) return 0.0
         val alias = PHONETIC_CORRECTIONS[queryLower]?.lowercase()
         val aliasScore = if (alias != null && targetLower.contains(alias)) 0.93 else 0.0
-        return maxOf(aliasScore, ElasticFuzzySearchEngine.phraseSimilarity(queryLower, targetLower))
+        val directScore = ElasticFuzzySearchEngine.phraseSimilarity(queryLower, targetLower)
+        // Token-level phonetic/typo expansion (e.g., "late nite" -> "late night")
+        val expandedQuery = queryLower.split(Regex("\\s+")).joinToString(" ") { tok ->
+            when (tok) {
+                "nite" -> "night"
+                else -> PHONETIC_CORRECTIONS[tok]?.lowercase() ?: tok
+            }
+        }
+        val expandedScore = if (expandedQuery != queryLower) {
+            ElasticFuzzySearchEngine.phraseSimilarity(expandedQuery, targetLower)
+        } else 0.0
+        return maxOf(aliasScore, directScore, expandedScore)
     }
 
     internal fun damerauLevenshtein(a: String, b: String): Int {
