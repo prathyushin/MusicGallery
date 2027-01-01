@@ -499,6 +499,25 @@ fun ExtendedScrubberBar(
                 drawLine(Color.White.copy(alpha = 0.2f), Offset(headX, midY), Offset(w, midY), strokeWidth = 4f)
                 drawPath(path, color = accentColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
             }
+            ExtendedScrubberStyle.MATERIAL_3 -> {
+                val gap = 10f
+                val activeEnd = (headX - gap).coerceAtLeast(0f)
+                val path = Path()
+                var x = 0f
+                while (x <= activeEnd) {
+                    val y = midY + sin(x * 0.085f) * 5.5f
+                    if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                    x += 5f
+                }
+                if (activeEnd > 2f) {
+                    drawPath(path, color = accentColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                }
+                val inactiveStart = (headX + gap).coerceAtMost(w)
+                if (inactiveStart < w) {
+                    drawLine(Color.White.copy(alpha = 0.24f), Offset(inactiveStart, midY), Offset(w, midY), strokeWidth = 5f, cap = StrokeCap.Round)
+                }
+                drawLine(accentColor, Offset(headX, midY - 12f), Offset(headX, midY + 12f), strokeWidth = 5f, cap = StrokeCap.Round)
+            }
             ExtendedScrubberStyle.SMOOTH_BAR -> {
                 drawLine(Color.White.copy(alpha = 0.2f), Offset(0f, midY), Offset(w, midY), strokeWidth = 6f, cap = StrokeCap.Round)
                 drawLine(accentColor, Offset(0f, midY), Offset(headX, midY), strokeWidth = 6f, cap = StrokeCap.Round)

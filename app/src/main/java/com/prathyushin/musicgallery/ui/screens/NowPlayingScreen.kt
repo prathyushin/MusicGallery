@@ -167,6 +167,7 @@ import com.prathyushin.musicgallery.ui.components.ImmersiveLowerThirdHeader
 import com.prathyushin.musicgallery.ui.components.formatMonoMetadataFooter
 import com.prathyushin.musicgallery.ui.components.resolveMonoContrastTokens
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
+import com.prathyushin.musicgallery.ui.components.Material3MediaScrubber
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.TrackBadgeRow
 import com.prathyushin.musicgallery.ui.components.formatDuration
@@ -322,6 +323,9 @@ fun NowPlayingScreen(
                 onToggleFavorite = onToggleFavorite,
                 onOpenQueue = { activeSheet = PlayerSheet.QUEUE },
                 onOpenEq = { activeSheet = PlayerSheet.EQ },
+                shuffleEnabled = shuffleEnabled,
+                onToggleShuffle = onToggleShuffle,
+                onOpenMore = { activeSheet = PlayerSheet.TOOLS },
                 audioOutput = audioOutput,
                 onOpenAudioOutput = if (audioOutput != null) { { showOutputSheet = true } } else null,
                 modifier = Modifier.fillMaxSize().zIndex(5f)
@@ -544,6 +548,18 @@ fun NowPlayingScreen(
                     }
                 } else {
                     when (customization.scrubberStyle) {
+                        ScrubberStyle.MATERIAL_3 -> {
+                            Material3MediaScrubber(
+                                value = progress,
+                                playing = playing,
+                                activeColor = Color.White,
+                                inactiveColor = Color.White.copy(alpha = 0.24f),
+                                onValueChange = { fraction ->
+                                    onSeekTo((fraction * effectiveDuration).toLong())
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         ScrubberStyle.WAVEFORM -> {
                             WaveformScrubber(
                                 trackId = track.id,
@@ -1070,6 +1086,18 @@ fun NowPlayingScreen(
                     }
                 } else {
                     when (customization.scrubberStyle) {
+                        ScrubberStyle.MATERIAL_3 -> {
+                            Material3MediaScrubber(
+                                value = progress,
+                                playing = playing,
+                                activeColor = Color.White,
+                                inactiveColor = Color.White.copy(alpha = 0.24f),
+                                onValueChange = { fraction ->
+                                    onSeekTo((fraction * effectiveDuration).toLong())
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         ScrubberStyle.WAVEFORM -> {
                             WaveformScrubber(
                                 trackId = track.id,
@@ -2163,15 +2191,13 @@ fun NowPlayingScreen(
                             .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Slider(
+                        Material3MediaScrubber(
                             value = progress,
+                            playing = playing,
                             onValueChange = { frac -> onSeekTo((frac * safeDur).toLong()) },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(26.dp)
+                            activeColor = Color.White,
+                            inactiveColor = Color.White.copy(alpha = 0.22f),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -79,6 +79,7 @@ import com.prathyushin.musicgallery.data.SessionStore
 import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
+import com.prathyushin.musicgallery.ui.components.Material3MediaScrubber
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.formatDuration
 import kotlinx.coroutines.Dispatchers
@@ -352,8 +353,9 @@ fun GalleryStudioNowPlayingStage(
             Spacer(Modifier.height(10.dp))
 
             // Quiet hairline timeline + elapsed / remaining timestamps
-            Slider(
+            Material3MediaScrubber(
                 value = sliderValue,
+                playing = playing,
                 onValueChange = {
                     dragging = true
                     dragFraction = it
@@ -362,12 +364,10 @@ fun GalleryStudioNowPlayingStage(
                     dragging = false
                     onSeekTo((dragFraction * safeDuration).toLong())
                 },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White.copy(alpha = 0.92f),
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                ),
-                modifier = Modifier.fillMaxWidth().height(24.dp)
+                activeColor = Color.White.copy(alpha = 0.94f),
+                inactiveColor = Color.White.copy(alpha = 0.22f),
+                thumbColor = Color.White,
+                modifier = Modifier.fillMaxWidth()
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

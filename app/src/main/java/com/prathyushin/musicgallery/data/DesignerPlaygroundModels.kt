@@ -271,6 +271,7 @@ data class GlassLabConfig(
 )
 
 enum class ExtendedScrubberStyle(val label: String) {
+    MATERIAL_3("Material 3"),
     WAVEFORM("Acoustic Waveform"),
     SMOOTH_BAR("Smooth Liquid Bar"),
     WAVY("Expressive Wave"),
@@ -279,6 +280,7 @@ enum class ExtendedScrubberStyle(val label: String) {
     SEGMENTED_CHAPTERS("Segmented Chapter Bars");
 
     fun toCoreScrubberStyle(): ScrubberStyle = when (this) {
+        MATERIAL_3 -> ScrubberStyle.MATERIAL_3
         WAVEFORM, DOTTED_MATRIX, PARTICLE_TRAIL -> ScrubberStyle.WAVEFORM
         WAVY -> ScrubberStyle.WAVY
         SMOOTH_BAR, SEGMENTED_CHAPTERS -> ScrubberStyle.SMOOTH_BAR
@@ -547,7 +549,7 @@ object DesignerPlaygroundEngine {
                             ),
                             scrubber = runCatching {
                                 ExtendedScrubberStyle.valueOf(obj.optString("scrubber"))
-                            }.getOrDefault(ExtendedScrubberStyle.WAVEFORM),
+                            }.getOrDefault(ExtendedScrubberStyle.MATERIAL_3),
                             bindStartHour = if (obj.has("bindStartHour")) obj.optInt("bindStartHour") else null,
                             bindEndHour = if (obj.has("bindEndHour")) obj.optInt("bindEndHour") else null,
                             bindBluetoothName = obj.optString("bindBluetoothName").takeIf { it.isNotBlank() }

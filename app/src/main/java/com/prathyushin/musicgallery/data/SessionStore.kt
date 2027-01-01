@@ -121,8 +121,8 @@ class SessionStore(context: Context) {
                 PlayerCoverStyle.valueOf(prefs.getString(KEY_COVER_STYLE, PlayerCoverStyle.COVER_FLOW.name)!!)
             }.getOrDefault(PlayerCoverStyle.COVER_FLOW),
             scrubberStyle = runCatching {
-                ScrubberStyle.valueOf(prefs.getString(KEY_SCRUBBER_STYLE, ScrubberStyle.WAVEFORM.name)!!)
-            }.getOrDefault(ScrubberStyle.WAVEFORM),
+                ScrubberStyle.valueOf(prefs.getString(KEY_SCRUBBER_STYLE, ScrubberStyle.MATERIAL_3.name)!!)
+            }.getOrDefault(ScrubberStyle.MATERIAL_3),
             showQuickPicks = prefs.getBoolean(KEY_SHOW_QUICK_PICKS, true),
             showSmartMixes = prefs.getBoolean(KEY_SHOW_SMART_MIXES, true),
             showAlbumsRail = prefs.getBoolean(KEY_SHOW_ALBUMS, true),

@@ -106,6 +106,7 @@ enum class PlayerCoverStyle(val label: String) {
 }
 
 enum class ScrubberStyle(val label: String) {
+    MATERIAL_3("Material 3"),
     WAVEFORM("Waveform"),
     WAVY("Expressive Wave"),
     SMOOTH_BAR("Smooth Bar")
@@ -123,7 +124,7 @@ data class AppCustomization(
     val accentPreset: AccentPreset = AccentPreset.DYNAMIC,
     val cornerStyle: CornerStyle = CornerStyle.BALANCED,
     val playerCoverStyle: PlayerCoverStyle = PlayerCoverStyle.COVER_FLOW,
-    val scrubberStyle: ScrubberStyle = ScrubberStyle.WAVEFORM,
+    val scrubberStyle: ScrubberStyle = ScrubberStyle.MATERIAL_3,
     val showQuickPicks: Boolean = true,
     val showSmartMixes: Boolean = true,
     val showAlbumsRail: Boolean = true,

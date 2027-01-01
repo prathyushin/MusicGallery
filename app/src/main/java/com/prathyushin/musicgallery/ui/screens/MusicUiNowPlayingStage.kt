@@ -70,6 +70,7 @@ import com.prathyushin.musicgallery.model.LyricLine
 import com.prathyushin.musicgallery.data.LyricsRepository
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.ui.LiquidColors
+import com.prathyushin.musicgallery.ui.components.Material3MediaScrubber
 import com.prathyushin.musicgallery.ui.components.TrackArtwork
 import com.prathyushin.musicgallery.ui.components.ArtworkPalette
 import com.prathyushin.musicgallery.ui.components.LiquidGlassContainer
@@ -324,14 +325,13 @@ fun MusicUiNowPlayingStage(
         Spacer(Modifier.height(10.dp))
 
         // Clean Scrubber + Time & Quiet Audio Quality Spec
-        Slider(
+        Material3MediaScrubber(
             value = sliderFraction,
+            playing = playing,
             onValueChange = { onSeekTo((it * safeDuration).toLong()) },
-            colors = SliderDefaults.colors(
-                thumbColor = primaryText,
-                activeTrackColor = primaryText,
-                inactiveTrackColor = secondaryText.copy(alpha = 0.24f)
-            ),
+            activeColor = primaryText,
+            inactiveColor = secondaryText.copy(alpha = 0.24f),
+            thumbColor = primaryText,
             modifier = Modifier.fillMaxWidth()
         )
         Row(

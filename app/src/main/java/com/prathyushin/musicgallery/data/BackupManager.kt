@@ -243,7 +243,7 @@ object BackupManager {
             accentPreset = enumOrDefault(custMap["accentPreset"] as? String, AccentPreset.DYNAMIC),
             cornerStyle = enumOrDefault(custMap["cornerStyle"] as? String, CornerStyle.BALANCED),
             playerCoverStyle = enumOrDefault(custMap["playerCoverStyle"] as? String, PlayerCoverStyle.COVER_FLOW),
-            scrubberStyle = enumOrDefault(custMap["scrubberStyle"] as? String, ScrubberStyle.WAVEFORM),
+            scrubberStyle = enumOrDefault(custMap["scrubberStyle"] as? String, ScrubberStyle.MATERIAL_3),
             showQuickPicks = custMap["showQuickPicks"] as? Boolean ?: true,
             showSmartMixes = custMap["showSmartMixes"] as? Boolean ?: true,
             showAlbumsRail = custMap["showAlbumsRail"] as? Boolean ?: true,
