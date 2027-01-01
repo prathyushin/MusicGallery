@@ -488,7 +488,67 @@ object RadioMusicCatalogClient {
             }
         }
 
-    internal fun parseStationsAsCatalogTracks(rawJson: String): List<LegalCatalogTrack> {
+    /**
+     * Searches live verified HTTPS Lossless FLAC radio stations worldwide via Radio Browser
+     * (`codec=FLAC`), prepending curated 24/7 commercial-free Radio Paradise FLAC channels.
+     */
+    suspend fun searchLosslessFlacStations(
+        query: String = "",
+        limit: Int = 20,
+        offset: Int = 0
+    ): Result<List<LegalCatalogTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val clean = InputSanitizer.sanitizeSearchQuery(query).lowercase().trim()
+                val safeLimit = limit.coerceIn(5, 40)
+                val safeOffset = offset.coerceAtLeast(0)
+                val fetchLimit = (safeLimit * 2).coerceAtMost(60)
+
+                val collected = LinkedHashMap<String, LegalCatalogTrack>()
+                if (safeOffset == 0) {
+                    val curated = AudiophileLosslessCatalog.CURATED_LOSSLESS_FLAC_STATIONS
+                    val matched = if (clean.isBlank()) {
+                        curated
+                    } else {
+                        curated.filter {
+                            it.title.contains(clean, ignoreCase = true) ||
+                                it.artist.contains(clean, ignoreCase = true)
+                        }
+                    }
+                    matched.forEach { collected[it.streamUrl] = it }
+                }
+
+                val paths = if (clean.isBlank()) {
+                    listOf("/json/stations/search?codec=FLAC&hidebroken=true&lastcheckok=1&order=votes&reverse=true&limit=$fetchLimit&offset=$safeOffset")
+                } else {
+                    listOf(
+                        "/json/stations/search?codec=FLAC&tag=${urlEnc(clean)}&hidebroken=true&lastcheckok=1&order=votes&reverse=true&limit=$fetchLimit&offset=$safeOffset",
+                        "/json/stations/search?codec=FLAC&name=${urlEnc(clean)}&hidebroken=true&lastcheckok=1&order=votes&reverse=true&limit=$fetchLimit&offset=$safeOffset"
+                    )
+                }
+
+                for (path in paths) {
+                    if (collected.size >= safeLimit) break
+                    for (mirror in MIRRORS.shuffled()) {
+                        val parsed = runCatching {
+                            parseStationsAsCatalogTracks(httpGet("$mirror$path"), forceFlacBadge = true)
+                        }.getOrNull()
+                        if (!parsed.isNullOrEmpty()) {
+                            parsed.forEach { collected.putIfAbsent(it.streamUrl, it) }
+                            break
+                        }
+                    }
+                }
+
+                if (collected.isEmpty() && safeOffset == 0) {
+                    AudiophileLosslessCatalog.CURATED_LOSSLESS_FLAC_STATIONS
+                } else {
+                    collected.values.take(safeLimit)
+                }
+            }
+        }
+
+    internal fun parseStationsAsCatalogTracks(rawJson: String, forceFlacBadge: Boolean = false): List<LegalCatalogTrack> {
         val arr = JSONArray(rawJson)
         val seen = HashSet<String>()
         return buildList {

@@ -173,7 +173,12 @@ object OpenMusicCatalog {
         } else {
             " AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*)"
         }
-        val base = "mediatype:audio AND $collections AND format:MP3$licenseClause"
+        val formatClause = if (category == OpenMusicCategory.HI_RES_FLAC) {
+            """(format:"24bit Flac" OR format:Flac)"""
+        } else {
+            "format:MP3"
+        }
+        val base = "mediatype:audio AND $collections AND $formatClause$licenseClause"
         return when {
             cleanQuery.isNotEmpty() -> "$base AND (title:($cleanQuery) OR creator:($cleanQuery) OR subject:($cleanQuery))"
             category == OpenMusicCategory.FREE_MUSIC_ARCHIVE ||

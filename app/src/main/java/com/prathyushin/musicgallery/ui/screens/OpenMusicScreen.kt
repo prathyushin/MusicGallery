@@ -97,6 +97,8 @@ import com.prathyushin.musicgallery.data.OnlineFeedFreshnessEngine
 import com.prathyushin.musicgallery.data.MusopenCommonsClient
 import com.prathyushin.musicgallery.data.OpenMusicCatalog
 import com.prathyushin.musicgallery.data.OpenMusicCategory
+import com.prathyushin.musicgallery.data.AudiophileCollection
+import com.prathyushin.musicgallery.data.AudiophileLosslessCatalog
 import android.widget.Toast
 import com.prathyushin.musicgallery.data.ChartResolutionOutcome
 import com.prathyushin.musicgallery.data.OpenMusicItem
@@ -151,6 +153,7 @@ private enum class OpenCatalogProvider(val label: String) {
     SONGS("All Songs"),
     YT_CLIENT("YT Client"),
     JIO_SAAVN("JioSaavn"),
+    HI_RES_FLAC("Hi-Res FLAC"),
     SELF_HOSTED("My Server"),
     SOUNDCLOUD("SoundCloud"),
     PLUGINS("Plugins"),
@@ -262,6 +265,7 @@ fun OpenMusicScreen(
     var resolvingPlaylistTrackRank by remember { mutableStateOf<Int?>(null) }
     var versionsClusterDialog by remember { mutableStateOf<VerifiedTrackCluster?>(null) }
     var selectedCategory by remember { mutableStateOf(OpenMusicCategory.MALAYALAM) }
+    var selectedAudiophileCollection by remember { mutableStateOf(AudiophileCollection.ALL_HIRES) }
     var searchInput by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<OpenMusicItem>>(emptyList()) }
@@ -362,6 +366,13 @@ fun OpenMusicScreen(
                     RadioMusicCatalogClient.searchMusicStations(radioQuery, 20, offset)
                 }
             }
+            OpenCatalogProvider.HI_RES_FLAC ->
+                AudiophileLosslessCatalog.fetchLosslessCatalog(
+                    collection = selectedAudiophileCollection,
+                    userQuery = songQuery,
+                    limit = 16,
+                    page = pageIndex
+                )
             OpenCatalogProvider.LIVE_RADIO ->
                 RadioMusicCatalogClient.searchMusicStations(radioQuery, pageSize, offset)
             OpenCatalogProvider.OPENVERSE ->
@@ -762,7 +773,7 @@ fun OpenMusicScreen(
         }
     }
 
-    LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery) {
+    LaunchedEffect(selectedProvider, selectedCategory, selectedQuickFilter, activeQuery, selectedAudiophileCollection) {
         loadCatalog(selectedCategory, activeQuery, selectedProvider, selectedQuickFilter)
     }
     var unifiedChip by remember { mutableStateOf("All") }
@@ -1592,6 +1603,7 @@ fun OpenMusicScreen(
                     topRegionalFilters.forEach { add(it.label) }
                     if (showYtClientCatalog) add("YT")
                     if (showJioSaavnCatalog) add("JioSaavn")
+                    add("Hi-Res FLAC")
                     add("Open")
                     add("More")
                 }
@@ -1649,6 +1661,12 @@ fun OpenMusicScreen(
                                         unifiedChip = "JioSaavn"
                                         selectedProvider = OpenCatalogProvider.JIO_SAAVN
                                     }
+                                    "Hi-Res FLAC" -> {
+                                        unifiedChip = "Hi-Res FLAC"
+                                        activeQuery = ""
+                                        searchInput = ""
+                                        selectedProvider = OpenCatalogProvider.HI_RES_FLAC
+                                    }
                                     "Open" -> {
                                         unifiedChip = "Open"
                                         selectedProvider = OpenCatalogProvider.SONGS
@@ -1687,7 +1705,7 @@ fun OpenMusicScreen(
             item(key = "extra_sources_row") {
                 val extraProviders = remember(visibleProviders) {
                     visibleProviders.filterNot {
-                        it == OpenCatalogProvider.SONGS || it == OpenCatalogProvider.YT_CLIENT || it == OpenCatalogProvider.JIO_SAAVN
+                        it == OpenCatalogProvider.SONGS || it == OpenCatalogProvider.YT_CLIENT || it == OpenCatalogProvider.JIO_SAAVN || it == OpenCatalogProvider.HI_RES_FLAC
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1707,6 +1725,36 @@ fun OpenMusicScreen(
                             Text(
                                 text = prov.label,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (selected) accentColor else LiquidColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedProvider == OpenCatalogProvider.HI_RES_FLAC) {
+            item(key = "audiophile_collection_chips") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AudiophileCollection.entries, key = { it.name }) { col ->
+                        val selected = col == selectedAudiophileCollection
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) accentColor.copy(alpha = 0.24f) else Color(0x1AFFFFFF))
+                                .border(
+                                    0.75.dp,
+                                    if (selected) accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    selectedAudiophileCollection = col
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = col.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (selected) accentColor else LiquidColors.TextSecondary
                             )
                         }

@@ -172,8 +172,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                // Preserve full 24-bit/32-bit dynamic range and high sample rates (96kHz/192kHz)
+                // for Hi-Res FLAC/WAV masters and USB-C DACs instead of truncating to 16-bit PCM.
+                val useFloatOutput = enableFloatOutput || Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableFloatOutput(useFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(teeBufferSink)))
                     .build()
