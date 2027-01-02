@@ -131,6 +131,8 @@ import com.prathyushin.musicgallery.data.plugins.PluginStore
 import com.prathyushin.musicgallery.data.sources.MusicSourceRegistry
 import com.prathyushin.musicgallery.model.Track
 import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
+import com.prathyushin.musicgallery.webshield.YtMusicRichCatalogEngine
+import com.prathyushin.musicgallery.webshield.YtMusicRichSearchResult
 import com.prathyushin.musicgallery.webshield.JioSaavnPlaylist
 import com.prathyushin.musicgallery.webshield.JioSaavnTrack
 import com.prathyushin.musicgallery.ui.LiquidColors
@@ -1135,6 +1137,22 @@ fun OpenMusicScreen(
     var ytContinuationToken by remember { mutableStateOf<String?>(null) }
     var ytPageIndex by remember { mutableStateOf(1) }
     var ytReloadTick by remember { mutableStateOf(0) }
+    var ytRichResult by remember { mutableStateOf<YtMusicRichSearchResult?>(null) }
+    var activeYtEntity by remember { mutableStateOf<YtEntityTarget?>(null) }
+    activeYtEntity?.let { entityTarget ->
+        YtMusicEntityBrowserModal(
+            initialTarget = entityTarget,
+            accentColor = accentColor,
+            onPlayTrackWithQueue = { queue, idx ->
+                val chosen = queue.getOrNull(idx) ?: return@YtMusicEntityBrowserModal
+                ytClientController.mergeTracks(queue, prioritizeIncoming = true)
+                ytClientController.playTrack(chosen)
+            },
+            onDismiss = { activeYtEntity = null }
+        )
+    }
+
+
     var showYtApiKeyDialog by remember { mutableStateOf(false) }
     var ytApiKeyDraft by remember { mutableStateOf(runCatching { YoutubeOfficialCatalogClient.getApiKey(context) }.getOrDefault("")) }
     var ytSearchSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1307,6 +1325,20 @@ fun OpenMusicScreen(
             // Non-fatal
         } finally {
             selectedPublicPlaylistLoading = false
+        }
+    }
+
+    LaunchedEffect(showYtClientCatalog, selectedProvider, activeQuery, selectedQuickFilter.label, ytReloadTick) {
+        if (showYtClientCatalog && selectedProvider == OpenCatalogProvider.YT_CLIENT) {
+            val richQ = activeQuery.trim().ifBlank {
+                when (selectedQuickFilter.label.lowercase()) {
+                    "trending", "" -> "top trending indian songs"
+                    else -> "${selectedQuickFilter.label} songs"
+                }
+            }
+            ytRichResult = runCatching { YtMusicRichCatalogEngine.searchRich(richQ) }.getOrNull()
+        } else {
+            ytRichResult = null
         }
     }
 
@@ -2104,6 +2136,24 @@ fun OpenMusicScreen(
                     }
                 }
             } else if (displayYtTracks.isNotEmpty()) {
+                val richExplore = ytRichResult
+                if (richExplore != null && (richExplore.artists.isNotEmpty() || richExplore.albums.isNotEmpty() || richExplore.playlists.isNotEmpty())) {
+                    item(key = "yt_explore_rich_discovery") {
+                        YtMusicRichDiscoveryShelves(
+                            richResult = richExplore,
+                            accentColor = accentColor,
+                            onOpenArtist = { artist ->
+                                activeYtEntity = YtEntityTarget.Artist(artist.browseId, artist.name, artist.artworkUrl)
+                            },
+                            onOpenAlbum = { album ->
+                                activeYtEntity = YtEntityTarget.Collection(album.browseId, album.title, album.artworkUrl, isAlbum = true)
+                            },
+                            onOpenPlaylist = { pl ->
+                                activeYtEntity = YtEntityTarget.Collection(pl.browseId, pl.title, pl.artworkUrl, isAlbum = false)
+                            }
+                        )
+                    }
+                }
                 item(key = "yt_client_top_charts") {
                     YtClientTopChartsShelf(
                         tracks = displayYtTracks,

@@ -96,6 +96,8 @@ import com.prathyushin.musicgallery.webshield.JioSaavnDomBridge
 import com.prathyushin.musicgallery.webshield.JioSaavnTrack
 import com.prathyushin.musicgallery.webshield.YtClientDomBridge
 import com.prathyushin.musicgallery.webshield.YtClientTrack
+import com.prathyushin.musicgallery.webshield.YtMusicRichCatalogEngine
+import com.prathyushin.musicgallery.webshield.YtMusicRichSearchResult
 
 private val SearchTurquoise = Color(0xFF64DBE8)
 private val SearchFlushOrange = Color(0xFFFF6D04)
@@ -160,6 +162,8 @@ fun SearchScreen(
     var onlineOpenHits by remember { mutableStateOf<List<LegalCatalogTrack>>(emptyList()) }
     var registryStreamHits by remember { mutableStateOf<List<Track>>(emptyList()) }
     var ytStreamHits by remember { mutableStateOf<List<YtClientTrack>>(emptyList()) }
+    var ytRichResult by remember { mutableStateOf<YtMusicRichSearchResult?>(null) }
+    var activeYtEntity by remember { mutableStateOf<YtEntityTarget?>(null) }
     var jioSaavnHits by remember { mutableStateOf<List<JioSaavnTrack>>(emptyList()) }
     var ytContinuationToken by remember { mutableStateOf<String?>(null) }
     var ytPageIndex by remember { mutableStateOf(1) }
@@ -211,6 +215,7 @@ fun SearchScreen(
             onlineOpenHits = emptyList()
             registryStreamHits = emptyList()
             ytStreamHits = emptyList()
+            ytRichResult = null
             jioSaavnHits = emptyList()
             ytContinuationToken = null
             ytPageIndex = 1
@@ -304,6 +309,15 @@ fun SearchScreen(
                     }
                 }
             }
+            val ytRichJob = async {
+                if (showYtClientCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
+                    ytRichResult = withTimeoutOrNull(7_000L) {
+                        YtMusicRichCatalogEngine.searchRich(onlineQuery)
+                    }
+                } else {
+                    ytRichResult = null
+                }
+            }
             val jioJob = async {
                 if (showJioSaavnCatalog && (selectedScope == SearchScope.ALL || selectedScope == SearchScope.STREAMING)) {
                     val fetched = withTimeoutOrNull(6_500L) {
@@ -316,7 +330,7 @@ fun SearchScreen(
                     jioSaavnHits = emptyList()
                 }
             }
-            listOf(radioJob, openJob, registryJob, ytJob, jioJob).awaitAll()
+            listOf(radioJob, openJob, registryJob, ytJob, ytRichJob, jioJob).awaitAll()
         }
         loadingOnline = false
     }
@@ -707,6 +721,29 @@ fun SearchScreen(
                         }
                     }
 
+                    val richSnap = ytRichResult
+                    if (showYtClientCatalog && richSnap != null && (richSnap.artists.isNotEmpty() || richSnap.albums.isNotEmpty() || richSnap.playlists.isNotEmpty()) && onPlayYtClientTrack != null) {
+                        item(key = "yt_rich_discovery_shelves") {
+                            YtMusicRichDiscoveryShelves(
+                                richResult = richSnap,
+                                accentColor = LiquidColors.Accent,
+                                onOpenArtist = { artist ->
+                                    dismissSearchDropdown()
+                                    activeYtEntity = YtEntityTarget.Artist(artist.browseId, artist.name, artist.artworkUrl)
+                                },
+                                onOpenAlbum = { album ->
+                                    dismissSearchDropdown()
+                                    activeYtEntity = YtEntityTarget.Collection(album.browseId, album.title, album.artworkUrl, isAlbum = true)
+                                },
+                                onOpenPlaylist = { pl ->
+                                    dismissSearchDropdown()
+                                    activeYtEntity = YtEntityTarget.Collection(pl.browseId, pl.title, pl.artworkUrl, isAlbum = false)
+                                },
+                                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+
                     if (ytStreamHits.isNotEmpty() && onPlayYtClientTrack != null) {
                         item(key = "yt_search_section_header") {
                             Text(
@@ -1055,6 +1092,19 @@ fun SearchScreen(
                 }
             }
         }
+    }
+
+    activeYtEntity?.let { entityTarget ->
+        YtMusicEntityBrowserModal(
+            initialTarget = entityTarget,
+            accentColor = LiquidColors.Accent,
+            onPlayTrackWithQueue = { queue, idx ->
+                val chosen = queue.getOrNull(idx) ?: return@YtMusicEntityBrowserModal
+                onSeedYtPool?.invoke(queue)
+                onPlayYtClientTrack?.invoke(chosen)
+            },
+            onDismiss = { activeYtEntity = null }
+        )
     }
 
     cleanOriginalTarget?.let { target ->
