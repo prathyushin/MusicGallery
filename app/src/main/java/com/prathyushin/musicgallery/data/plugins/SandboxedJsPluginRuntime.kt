@@ -259,7 +259,7 @@ object SandboxedJsPluginRuntime {
                         }
                     }
                 }
-                val responseBody = executeAllowlistedHttpsGet(targetUrl, reqHeaders)
+                val responseBody = executeAllowlistedHttpsGet(targetUrl, manifest.allowedDomains, reqHeaders)
                 val parsePayload = JSONObject().apply {
                     put("arg", argJson)
                     put("responseBody", responseBody)
@@ -297,23 +297,82 @@ object SandboxedJsPluginRuntime {
         }
     }
 
-    private fun executeAllowlistedHttpsGet(url: String, headers: Map<String, String>): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 8_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", AppVersion.USER_AGENT)
-            setRequestProperty("Accept", "application/json, text/plain, */*")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+    private val blockedPluginHeaders = setOf(
+        "host",
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "proxy-authorization",
+        "transfer-encoding",
+        "content-length",
+        "connection",
+        "upgrade",
+        "x-forwarded-for",
+        "x-real-ip"
+    )
+
+    internal fun sanitizePluginHeaders(headers: Map<String, String>): Map<String, String> {
+        val clean = linkedMapOf<String, String>()
+        for ((rawKey, rawVal) in headers) {
+            if (clean.size >= 12) break
+            val key = rawKey.trim()
+            val value = rawVal.trim()
+            if (key.isEmpty() || key.length > 64 || value.length > 512) continue
+            if (key.any { it == '\r' || it == '\n' || it == ':' } || value.any { it == '\r' || it == '\n' }) continue
+            if (!key.all { it.isLetterOrDigit() || it == '-' || it == '_' }) continue
+            if (key.lowercase() in blockedPluginHeaders) continue
+            clean[key] = value
         }
-        return try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.use { InputSanitizer.readBoundedUtf8(it, MAX_FETCH_BYTES) }.orEmpty()
-            if (code !in 200..299) error("Plugin upstream HTTP $code")
-            body
-        } finally {
-            conn.disconnect()
+        return clean
+    }
+
+    internal fun executeAllowlistedHttpsGet(
+        url: String,
+        allowedDomains: List<String>,
+        headers: Map<String, String>,
+        maxRedirects: Int = 3
+    ): String {
+        val safeHeaders = sanitizePluginHeaders(headers)
+        var currentUrl = url.trim()
+        var hops = 0
+        while (true) {
+            require(PluginSignatureVerifier.isUrlAllowedForPlugin(currentUrl, allowedDomains)) {
+                "Blocked plugin network request outside manifest allowedDomains: $currentUrl"
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", AppVersion.USER_AGENT)
+                setRequestProperty("Accept", "application/json, text/plain, */*")
+                safeHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val code = try {
+                conn.responseCode
+            } catch (t: Throwable) {
+                conn.disconnect()
+                throw t
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")?.trim()
+                conn.disconnect()
+                if (location.isNullOrBlank() || hops >= maxRedirects) {
+                    error("Blocked excessive or empty plugin redirect")
+                }
+                currentUrl = runCatching { URI(currentUrl).resolve(location).toString() }
+                    .getOrElse { error("Invalid plugin redirect target") }
+                hops++
+                continue
+            }
+            return try {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.use { InputSanitizer.readBoundedUtf8(it, MAX_FETCH_BYTES) }.orEmpty()
+                if (code !in 200..299) error("Plugin upstream HTTP $code")
+                body
+            } finally {
+                conn.disconnect()
+            }
         }
     }
 }

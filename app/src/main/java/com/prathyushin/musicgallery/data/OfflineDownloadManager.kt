@@ -560,12 +560,43 @@ object OfflineDownloadManager {
         }
     }
 
+    internal fun resolveSafeArtworkFile(artDir: File, taskId: String): File? {
+        val safeId = taskId.trim()
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+            .trim('_')
+            .take(96)
+        if (safeId.isBlank()) return null
+        val baseCanonical = runCatching { artDir.canonicalPath }.getOrNull() ?: return null
+        val candidate = File(artDir, "$safeId.jpg")
+        val candidateCanonical = runCatching { candidate.canonicalPath }.getOrNull() ?: return null
+        if (!candidateCanonical.startsWith(baseCanonical + File.separator)) return null
+        return candidate
+    }
+
+    internal fun readBoundedArtworkBytes(
+        input: java.io.InputStream,
+        minBytes: Int = 256,
+        maxBytes: Int = 4 * 1024 * 1024
+    ): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return if (total >= minBytes) out.toByteArray() else null
+    }
+
     private fun cacheArtworkLocally(context: Context, taskId: String, artworkUrl: String?): String? {
         val clean = artworkUrl?.trim().orEmpty()
         if (clean.isBlank() || !InputSanitizer.isSafePublicHttpsUrl(clean, allowHttpStream = false)) return null
         return runCatching {
             val artDir = File(context.filesDir, "downloaded_art").apply { if (!exists()) mkdirs() }
-            val outFile = File(artDir, "${taskId}.jpg")
+            val outFile = resolveSafeArtworkFile(artDir, taskId) ?: return@runCatching null
             val conn = InputSanitizer.openSafePublicHttpsConnection(
                 rawUrl = clean,
                 allowHttpStream = false,
@@ -575,11 +606,9 @@ object OfflineDownloadManager {
             )
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
-                val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.size in 256..(4 * 1024 * 1024)) {
-                    outFile.writeBytes(bytes)
-                    outFile.absolutePath
-                } else null
+                val bytes = conn.inputStream.use { readBoundedArtworkBytes(it) } ?: return@runCatching null
+                outFile.writeBytes(bytes)
+                outFile.absolutePath
             } finally {
                 conn.disconnect()
             }

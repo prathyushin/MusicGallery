@@ -38,9 +38,12 @@ data class JioSaavnTrack(
         return -(2_000_000_000L + (h % 900_000_000L) + 1L)
     }
 
-    fun watchUrl(): String =
-        permaUrl.takeIf { it.startsWith("https://", ignoreCase = true) }
-            ?: "https://www.jiosaavn.com/song/-/$songId"
+    fun watchUrl(): String {
+        val validated = permaUrl.trim().takeIf { JioSaavnDomBridge.isAllowedJioSaavnUrl(it) }
+        if (validated != null) return validated
+        val safeId = URLEncoder.encode(songId.trim(), "UTF-8")
+        return "https://www.jiosaavn.com/song/-/$safeId"
+    }
 
     fun toTrack(liveDurationSec: Double = 0.0): Track {
         val resolvedDurMs = when {
@@ -116,17 +119,35 @@ object JioSaavnDomBridge {
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private val permaUrlCache = ConcurrentHashMap<String, String>()
 
+    /**
+     * Strict HTTPS origin allowlist for JioSaavn WebView navigation.
+     * Prevents tampered API responses or crafted track objects from loading arbitrary origins.
+     */
+    fun isAllowedJioSaavnUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return false
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.userInfo.isNullOrBlank()) return false
+        val host = uri.host?.lowercase()?.trim().orEmpty()
+        if (host.isBlank()) return false
+        return host == "jiosaavn.com" ||
+            host.endsWith(".jiosaavn.com") ||
+            host == "saavn.com" ||
+            host.endsWith(".saavn.com")
+    }
+
     internal fun rememberPermaUrl(songId: String, permaUrl: String) {
         val cleanId = songId.trim()
         val cleanUrl = permaUrl.trim()
-        if (cleanId.isNotBlank() && cleanUrl.startsWith("https://", ignoreCase = true)) {
+        if (cleanId.isNotBlank() && isAllowedJioSaavnUrl(cleanUrl)) {
             permaUrlCache[cleanId] = cleanUrl
         }
     }
 
     fun buildSongUrl(track: JioSaavnTrack): String {
         val cached = permaUrlCache[track.songId.trim()]
-        if (!cached.isNullOrBlank()) return cached
+        if (!cached.isNullOrBlank() && isAllowedJioSaavnUrl(cached)) return cached
         return track.watchUrl()
     }
 
@@ -156,12 +177,12 @@ object JioSaavnDomBridge {
             for (i in 0 until songsArr.length()) {
                 val obj = songsArr.optJSONObject(i) ?: continue
                 val pu = obj.optString("perma_url").trim()
-                if (pu.startsWith("https://", ignoreCase = true)) return pu
+                if (isAllowedJioSaavnUrl(pu)) return pu
             }
         }
         val keyed = root.optJSONObject(songId)
         val keyedUrl = keyed?.optString("perma_url")?.trim().orEmpty()
-        if (keyedUrl.startsWith("https://", ignoreCase = true)) return keyedUrl
+        if (isAllowedJioSaavnUrl(keyedUrl)) return keyedUrl
         return null
     }
 

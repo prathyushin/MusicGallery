@@ -347,7 +347,8 @@ internal class LanTrackHttpServer(private val appContext: Context) {
         ensureStarted()
         val port = serverSocket?.localPort ?: return null
         val token = UUID.randomUUID().toString().replace("-", "")
-        val ext = track.filePath.substringAfterLast('.', "").takeIf { it.length in 2..5 } ?: "mp3"
+        val ext = track.filePath.substringAfterLast('.', "")
+            .takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) } ?: "mp3"
         activeToken = token
         activeTrack = track
         activeMimeType = DlnaProtocolHelper.inferMimeType(track.filePath.ifBlank { track.contentUri.orEmpty() })
@@ -374,11 +375,36 @@ internal class LanTrackHttpServer(private val appContext: Context) {
     private fun handleClient(client: Socket) {
         client.use { sock ->
             sock.soTimeout = 10_000
+            val out = sock.getOutputStream()
+            if (!isAllowedLanClient(sock.inetAddress)) {
+                out.write(
+                    ("HTTP/1.1 403 Forbidden\r\n" +
+                        "X-Content-Type-Options: nosniff\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Content-Length: 0\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray()
+                )
+                out.flush()
+                return
+            }
             val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
             val requestLine = reader.readLine() ?: return
             val parts = requestLine.split(' ')
             val method = parts.getOrNull(0)?.uppercase(Locale.US) ?: return
             val path = parts.getOrNull(1).orEmpty()
+
+            if (!isAllowedHttpMethod(method)) {
+                out.write(
+                    ("HTTP/1.1 405 Method Not Allowed\r\n" +
+                        "Allow: GET, HEAD\r\n" +
+                        "X-Content-Type-Options: nosniff\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Content-Length: 0\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray()
+                )
+                out.flush()
+                return
+            }
 
             var rangeHeader: String? = null
             var headerLines = 0
@@ -393,7 +419,6 @@ internal class LanTrackHttpServer(private val appContext: Context) {
 
             val track = activeTrack
             val token = activeToken
-            val out = sock.getOutputStream()
             val cleanPath = path.substringBefore('?').trim('/')
             val pathToken = cleanPath.substringAfterLast('/').substringBefore('.')
             val tokenValid = token.isNotBlank() && java.security.MessageDigest.isEqual(
@@ -401,14 +426,26 @@ internal class LanTrackHttpServer(private val appContext: Context) {
                 token.toByteArray(Charsets.UTF_8)
             )
             if (track == null || !tokenValid) {
-                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(
+                    ("HTTP/1.1 404 Not Found\r\n" +
+                        "X-Content-Type-Options: nosniff\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Content-Length: 0\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray()
+                )
                 out.flush()
                 return
             }
 
             val opened = openTrackStream(track)
             if (opened == null) {
-                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(
+                    ("HTTP/1.1 404 Not Found\r\n" +
+                        "X-Content-Type-Options: nosniff\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Content-Length: 0\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray()
+                )
                 out.flush()
                 return
             }
@@ -438,6 +475,8 @@ internal class LanTrackHttpServer(private val appContext: Context) {
                     append("$statusLine\r\n")
                     append("Content-Type: $activeMimeType\r\n")
                     append("Accept-Ranges: bytes\r\n")
+                    append("X-Content-Type-Options: nosniff\r\n")
+                    append("Cache-Control: no-store\r\n")
                     append("transferMode.dlna.org: Streaming\r\n")
                     append("contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n")
                     if (contentLength >= 0L) {
@@ -506,6 +545,16 @@ internal class LanTrackHttpServer(private val appContext: Context) {
     }
 
     companion object {
+        internal fun isAllowedLanClient(address: InetAddress?): Boolean {
+            if (address == null) return false
+            return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress
+        }
+
+        internal fun isAllowedHttpMethod(method: String): Boolean {
+            val normalized = method.trim().uppercase(Locale.US)
+            return normalized == "GET" || normalized == "HEAD"
+        }
+
         fun findLocalIpv4Address(): String? {
             return runCatching {
                 val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
